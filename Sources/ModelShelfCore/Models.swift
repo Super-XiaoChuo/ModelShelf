@@ -165,6 +165,12 @@ public struct TransferJob: Codable, Identifiable {
   public var hashes: [String: String] = [:], cleaned: [String] = [], reused: [String] = []
   public var published: Bool = false, publishIntent: Bool = false
   public var payloadStamp: Stamp? = nil
+  /// Identity of the package directory this task created exclusively on a
+  /// volume without exclusive rename. Set and persisted before any verified
+  /// member is moved into it; nil for exclusive-rename publication.
+  public var claimStamp: Stamp? = nil
+  /// The directory identity that proves the final target belongs to this task.
+  public var finalIdentity: Stamp? { claimStamp ?? payloadStamp }
   public var completedBytes: UInt64 = 0, rate: Double = 0, copySeconds: Double = 0,
     verifySeconds: Double = 0
   // Display-only checkpoints. They never authorize reuse or byte-range resume;

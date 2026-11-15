@@ -89,6 +89,57 @@ int ms_rename(int src,const char *from,int dst,const char *to){
     if(!r && fsync(y)<0){r=-1;e=errno;}
     close(x);close(y);errno=e;return r;
 }
+int ms_mkdir_exclusive(int root,const char *path){
+    char l[PATH_MAX];int p=parent(root,path,l);if(p<0)return -1;
+    int r=mkdirat(p,l,0700),e=errno;
+    if(!r && fsync(p)<0){r=-1;e=errno;}
+    close(p);errno=e;return r;
+}
+static int finish_rename(int x,int y,int r,int e){
+    if(!r && fsync(x)<0){r=-1;e=errno;}
+    if(!r && fsync(y)<0){r=-1;e=errno;}
+    close(x);close(y);errno=e;return r;
+}
+static int exclusive_unavailable(int e){return e==ENOTSUP||e==EINVAL;}
+int ms_rename_owned(int src,const char *from,int dst,const char *to,int allow_exclusive){
+    char a[PATH_MAX],b[PATH_MAX];int x=parent(src,from,a);if(x<0)return -1;
+    int y=parent(dst,to,b);if(y<0){int e=errno;close(x);errno=e;return -1;}
+    int r=-1,e=ENOTSUP;
+    if(allow_exclusive){r=renameatx_np(x,a,y,b,RENAME_EXCL);e=errno;}
+    if(r<0 && exclusive_unavailable(e)){
+        struct stat s;
+        if(fstatat(y,b,&s,AT_SYMLINK_NOFOLLOW)==0){r=-1;e=EEXIST;}
+        else if(errno!=ENOENT){r=-1;e=errno;}
+        else {r=renameat(x,a,y,b);e=errno;}
+    }
+    return finish_rename(x,y,r,e);
+}
+int ms_rename_claiming_file(int src,const char *from,int dst,const char *to,int allow_exclusive){
+    char a[PATH_MAX],b[PATH_MAX];int x=parent(src,from,a);if(x<0)return -1;
+    int y=parent(dst,to,b);if(y<0){int e=errno;close(x);errno=e;return -1;}
+    int r=-1,e=ENOTSUP;
+    if(allow_exclusive){r=renameatx_np(x,a,y,b,RENAME_EXCL);e=errno;}
+    if(r<0 && exclusive_unavailable(e)){
+        struct stat from_stat,claim,now;
+        if(fstatat(x,a,&from_stat,AT_SYMLINK_NOFOLLOW)<0){e=errno;return finish_rename(x,y,-1,e);}
+        if(!S_ISREG(from_stat.st_mode)){return finish_rename(x,y,-1,EINVAL);}
+        int c=openat(y,b,O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW|O_CLOEXEC,0600);
+        if(c<0){e=errno;return finish_rename(x,y,-1,e);}
+        if(fstat(c,&claim)<0){e=errno;close(c);return finish_rename(x,y,-1,e);}
+        close(c);
+        // Replace only the empty claim this call created.
+        if(fstatat(y,b,&now,AT_SYMLINK_NOFOLLOW)<0 || now.st_ino!=claim.st_ino || now.st_size!=0 || !S_ISREG(now.st_mode)){
+            return finish_rename(x,y,-1,EBUSY);
+        }
+        r=renameat(x,a,y,b);e=errno;
+        if(r<0){
+            int saved=e;
+            if(fstatat(y,b,&now,AT_SYMLINK_NOFOLLOW)==0 && now.st_ino==claim.st_ino && now.st_size==0) unlinkat(y,b,0);
+            e=saved;
+        }
+    }
+    return finish_rename(x,y,r,e);
+}
 int ms_unlink(int root,const char *path,int directory){char l[PATH_MAX];int p=parent(root,path,l);if(p<0)return -1;
     int r=unlinkat(p,l,directory?AT_REMOVEDIR:0),e=errno;
     if(!r && fsync(p)<0){r=-1;e=errno;}close(p);errno=e;return r;}

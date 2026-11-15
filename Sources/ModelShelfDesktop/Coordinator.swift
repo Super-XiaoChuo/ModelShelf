@@ -18,7 +18,7 @@ public final class Coordinator {
   public var finishingJobs = Set<String>()
   public let smbFactory: SMBTransportFactory
   private static func publicationUncertain(_ job: TransferJob) -> Bool {
-    !job.published && (job.state == .publicationUnknown ||
+    !job.published && (job.state == .publicationUnknown || job.claimStamp != nil ||
       (job.smb != nil && (job.publishIntent || job.smb?.phase == .intentPersisted || job.smb?.phase == .unknown)))
   }
   private static func directSMBRoot(_ root: LibraryRoot) -> Bool {

@@ -574,8 +574,14 @@ final class DeletionIntentTests: XCTestCase {
       child.currentDirectoryURL = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
       // xctest prints its environment on invocation errors. Never forward host
       // credentials or the rest of the interactive environment into this child.
-      child.environment = ["PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
+      var environment = ["PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
         "MODELSHELF_INTENT_PROCESS_ROOT": base, phaseKey: phase]
+      // Only the toolchain location is forwarded, so xcrun can find xctest when
+      // the system default is the Command Line Tools.
+      if let developer = ProcessInfo.processInfo.environment["DEVELOPER_DIR"] {
+        environment["DEVELOPER_DIR"] = developer
+      }
+      child.environment = environment
       let output = Pipe()
       child.standardOutput = output
       child.standardError = output

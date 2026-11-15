@@ -6,6 +6,7 @@ import Foundation
 public enum TransferEvent: String {
   case preflight, copyChunk, afterFile, afterCopy, beforeVerify, beforePublish,
     afterPublishBeforePersist, afterPublish, beforeCleanup, afterCleanupMember,
+    afterClaimBeforePersist, afterClaimedMember,
     beforeDestinationCapabilityCheck, beforeSourceCapabilityCheck
 }
 public final class TransferEngine {
@@ -80,7 +81,9 @@ public final class TransferEngine {
       // Resolve the rename/journal crash gap using the saved payload identity, never by name alone.
       // Do this read-only reconciliation before checking capabilities for new mutations:
       // a changed mount capability must not hide an already published complete target.
-      if try job.publishIntent && !job.published && dst.exists(job.targetName) {
+      if try job.publishIntent && !job.published
+        && (job.claimStamp != nil || dst.exists(job.targetName))
+      {
         // An offline source must not prevent proving that the complete target
         // was published. This branch only reads the verified destination and
         // persists the result; all source mutations still require both roots.
@@ -91,19 +94,21 @@ public final class TransferEngine {
         try LibraryRoot.validatePair(job.source, job.destination)
         let src = try job.source.openVerified()
         try hook?(.beforeSourceCapabilityCheck, job)
-        try src.requireExclusiveRename("源")
+        _ = try src.publishStrategy("源")
         job.error = nil
         try cleanSource(&job, src: src, dst: dst, control: control)
         return job
       }
       try LibraryRoot.validatePair(job.source, job.destination)
       let src = try job.source.openVerified()
-      // New transfers still require both opened volumes to support exclusive rename
-      // before staging/copying. A published target needs no further destination rename.
+      // Decide how each volume can publish/clean without overwriting before any
+      // staging. A capability query that fails for permission or I/O reasons
+      // still stops here; a volume that merely lacks exclusive rename uses the
+      // exclusively created package directory instead.
       try hook?(.beforeDestinationCapabilityCheck, job)
-      try dst.requireExclusiveRename("目标")
+      let strategy = try dst.publishStrategy("目标")
       try hook?(.beforeSourceCapabilityCheck, job)
-      try src.requireExclusiveRename("源")
+      _ = try src.publishStrategy("源")
       try control.check()
       job.error = nil
       try emit(&job, .preflight)
@@ -112,8 +117,12 @@ public final class TransferEngine {
         throw ShelfError.message(fresh.issues.joined(separator: "\n"))
       }
       try requireUnchanged(job.package, fresh, source: job.source)
-      guard !(try dst.exists(job.targetName)) else {
-        throw ShelfError.message("同名冲突：\(job.finalPath)。请选择跳过、改名后移动或取消；不会覆盖或合并。")
+      if try dst.exists(job.targetName) {
+        let existing = try dst.stamp(job.targetName)
+        let emptyDirectory = try existing.directory && dst.names(job.targetName).isEmpty
+        throw ShelfError.message(
+          "同名冲突：\(job.finalPath)。请选择跳过、改名后移动或取消；不会覆盖或合并。"
+            + (emptyDirectory ? "该同名项是空目录；若确认它是上次发布中断留下的占位，可在访达中删除后重试。" : ""))
       }
       let vol = try dst.volume()
       guard vol.available >= job.package.size, vol.available - job.package.size >= reserveBytes
@@ -218,7 +227,7 @@ public final class TransferEngine {
         }
         close(input)
         close(output)
-        try dst.rename(part, toRoot: dst, to: target)
+        try dst.renameOwned(part, toRoot: dst, to: target)
         job.hashes[m.relative] = hasher.finalize().map { String(format: "%02x", $0) }.joined()
         job.currentMember = nil
         job.currentMemberBytes = nil
@@ -238,11 +247,15 @@ public final class TransferEngine {
       try checkpoint(job, control: control)
       job.publishIntent = true
       job.payloadStamp = try dst.stamp(job.payload)
+      job.claimStamp = nil
       try emit(&job, .publishing)
       try hook?(.beforePublish, job)
       try checkpoint(job, control: control)
       do {
-        try dst.rename(job.payload, toRoot: dst, to: job.targetName)
+        switch strategy {
+        case .exclusiveRename: try dst.rename(job.payload, toRoot: dst, to: job.targetName)
+        case .claimedDirectory: try publishClaimed(&job, dst: dst)
+        }
       } catch {
         // EXCL may reject a late competing target. Conversely, rename can have
         // succeeded before a directory fsync reports failure. Reconcile only
@@ -283,6 +296,72 @@ public final class TransferEngine {
       progress?(job)
     }
     return job
+  }
+  /// Publication for volumes without exclusive rename. The package directory
+  /// is created exclusively (an existing name fails, nothing is overwritten or
+  /// merged), its identity is persisted, and only then are the verified members
+  /// moved from this task's payload into it. Not a single atomic step: an
+  /// interruption leaves a persisted claim that `completeClaimed` finishes.
+  func publishClaimed(_ job: inout TransferJob, dst: SafeRoot) throws {
+    do { try dst.mkdirExclusive(job.targetName) } catch {
+      if case ShelfError.posix(_, let code) = error, code == EEXIST {
+        throw ShelfError.message(
+          "同名冲突：\(job.finalPath) 在发布时已存在。请选择跳过、改名后移动或取消；不会覆盖或合并。")
+      }
+      throw error
+    }
+    job.claimStamp = try dst.stamp(job.targetName)
+    try hook?(.afterClaimBeforePersist, job)
+    try emit(&job)
+    try completeClaimed(job, dst: dst)
+  }
+  /// Idempotent: moves whatever verified members remain in the payload into
+  /// the claimed directory. A member present at both places, or at neither,
+  /// is never resolved by guessing.
+  func completeClaimed(_ job: TransferJob, dst: SafeRoot) throws {
+    guard let claim = job.claimStamp,
+      claim.sameIdentity(try dst.stamp(job.targetName), ignoreDevice: job.destination.isSMB),
+      try dst.read(job.incoming + "/owner") == Data(job.token.utf8)
+    else { throw ShelfError.message("已占位的正式目标或任务暂存身份变化；保留两端") }
+    let expectedFiles = Set(job.package.members.map(\.relative))
+    let expectedDirs = Set(job.package.directories.map(\.relative).filter { !$0.isEmpty })
+    func requireOnlyExpected(_ path: String, _ rel: String) throws {
+      for n in try dst.names(path) {
+        let r = join(rel, n)
+        let s = try dst.stamp(join(path, n))
+        if s.directory {
+          guard expectedDirs.contains(r) else { throw ShelfError.message("已占位目标出现未知目录：\(r)；保留两端") }
+          try requireOnlyExpected(join(path, n), r)
+        } else {
+          guard s.regular, expectedFiles.contains(r) else {
+            throw ShelfError.message("已占位目标出现未知成员：\(r)；保留两端")
+          }
+        }
+      }
+    }
+    try requireOnlyExpected(job.targetName, "")
+    for d in job.package.directories.map(\.relative).filter({ !$0.isEmpty }).sorted() {
+      try dst.mkdir(join(job.targetName, d))
+    }
+    for m in job.package.members {
+      _ = try job.destination.openVerified()
+      let from = join(job.payload, m.relative)
+      let to = join(job.targetName, m.relative)
+      if try dst.exists(from) {
+        guard !(try dst.exists(to)) else {
+          throw ShelfError.message("发布状态不明：成员同时存在于暂存与正式目标：\(m.relative)；保留两端")
+        }
+        if !parentPath(to).isEmpty { try dst.mkdir(parentPath(to)) }
+        try dst.renameOwned(from, toRoot: dst, to: to)
+        try hook?(.afterClaimedMember, job)
+      } else {
+        guard try dst.exists(to) else {
+          throw ShelfError.message("发布状态不明：成员在暂存与正式目标均不存在：\(m.relative)；保留源")
+        }
+      }
+    }
+    guard claim.sameIdentity(try dst.stamp(job.targetName), ignoreDevice: job.destination.isSMB)
+    else { throw ShelfError.message("正式目标目录在发布期间被替换；保留两端") }
   }
   func checkpoint(_ job: TransferJob, control: TaskControl, requireSource: Bool = true) throws {
     try control.check()
@@ -337,7 +416,12 @@ public final class TransferEngine {
       !job.targetName.hasPrefix(".modelshelf-")
     else { throw ShelfError.message("目标包名称无效") }
     let dst = try job.destination.openVerified()
-    if !job.published {
+    if !job.published, job.claimStamp != nil {
+      // The exclusive claim is durable, so publication has begun. Finishing the
+      // remaining moves into this task's own directory is the only consistent
+      // outcome; the complete target is then verified below like any other.
+      try completeClaimed(job, dst: dst)
+    } else if !job.published {
       if try dst.exists(job.payload) {
         guard let expected = job.payloadStamp,
           expected.sameIdentity(try dst.stamp(job.payload), ignoreDevice: job.destination.isSMB),
@@ -353,6 +437,7 @@ public final class TransferEngine {
         // untouched, while this task can safely be renamed or cancelled.
         job.publishIntent = false
         job.payloadStamp = nil
+        job.claimStamp = nil
         job.updated = Date()
         try store.saveJob(job)
         progress?(job)
@@ -398,7 +483,7 @@ public final class TransferEngine {
     requireSource: Bool = true
   ) throws {
     if base == job.targetName {
-      guard let identity = job.payloadStamp,
+      guard let identity = job.finalIdentity,
         identity.sameIdentity(try fs.stamp(base), ignoreDevice: job.destination.isSMB)
       else { throw ShelfError.message("正式目标目录身份变化；禁止源清理") }
     }
@@ -460,13 +545,13 @@ public final class TransferEngine {
           try timedHash(src, m.source, job, control) == hash
         else { throw ShelfError.message("源变化：\(m.source)") }
         // Exclusive quarantine + post-rename validation closes the check/unlink replacement race.
-        try src.rename(m.source, toRoot: src, to: held)
+        try src.renameOwned(m.source, toRoot: src, to: held)
       }
       let heldStamp = try src.stamp(held)
       guard m.stamp.sameFile(heldStamp, ignoreDevice: job.source.isSMB),
         try timedHash(src, held, job, control) == hash
       else {
-        if !(try src.exists(m.source)) { try? src.rename(held, toRoot: src, to: m.source) }
+        if !(try src.exists(m.source)) { try? src.renameClaimingFile(held, toRoot: src, to: m.source) }
         throw ShelfError.message("源变化：清理暂存成员不匹配，已保留 \(held)")
       }
       try control.check()

@@ -60,8 +60,22 @@ public struct ExclusiveRenameCapabilityError: Error, LocalizedError {
   }
 }
 
+public enum PublishStrategy: String, Codable {
+  case exclusiveRename, claimedDirectory
+}
 public final class SafeRoot {
   public let fd: Int32, path: String
+  /// Test-only: roots under these path prefixes behave like a volume without
+  /// exclusive rename, so the claimed-directory path can run on local APFS.
+  /// Also settable through MODELSHELF_SIMULATE_NO_EXCL (colon-separated) for
+  /// the acceptance probe. Never set by the application itself.
+  public static var noExclusiveRenamePrefixes: [String] = {
+    (ProcessInfo.processInfo.environment["MODELSHELF_SIMULATE_NO_EXCL"] ?? "")
+      .split(separator: ":").map(String.init)
+  }()
+  static func simulatesNoExclusiveRename(_ path: String) -> Bool {
+    noExclusiveRenamePrefixes.contains { path == $0 || path.hasPrefix($0 + "/") }
+  }
   public init(path: String) throws {
     self.path = path
     fd = ms_root(path)
@@ -139,9 +153,44 @@ public final class SafeRoot {
   public func requireExclusiveRename(_ role: String) throws {
     try exclusiveRenameSupport().requireSupported(role: role, path: path)
   }
+  /// How a complete package can be published on this volume without overwriting.
+  /// A volume that lacks exclusive rename (macOS smbfs) uses an exclusively
+  /// created package directory instead. Permission or I/O failures of the
+  /// capability query still stop new mutations.
+  public func publishStrategy(_ role: String) throws -> PublishStrategy {
+    let support = exclusiveRenameSupport()
+    switch support.status {
+    case .supported: return .exclusiveRename
+    case .unsupported: return .claimedDirectory
+    case .unknown:
+      if support.errorCode == ENOTSUP { return .claimedDirectory }
+      throw ExclusiveRenameCapabilityError(role: role, path: path, capability: support)
+    }
+  }
+  var allowExclusive: Int32 { SafeRoot.simulatesNoExclusiveRename(path) ? 0 : 1 }
+  /// Exclusive creation of one directory; an existing name is an error.
+  public func mkdirExclusive(_ relative: String) throws {
+    guard relativeSafe(relative) else { throw ShelfError.message("不安全路径") }
+    try check(ms_mkdir_exclusive(fd, relative), "独占建立目录 \(relative)")
+  }
+  /// Rename whose destination parent is a directory owned by the calling task
+  /// (staging, quarantine or a claimed package directory).
+  public func renameOwned(_ from: String, toRoot: SafeRoot, to: String) throws {
+    try check(
+      ms_rename_owned(fd, from, toRoot.fd, to, min(allowExclusive, toRoot.allowExclusive)),
+      "任务目录内改名 \(to)")
+  }
+  /// Non-overwriting move of one regular file to a name outside task-owned
+  /// directories. Without exclusive rename the name is claimed first.
+  public func renameClaimingFile(_ from: String, toRoot: SafeRoot, to: String) throws {
+    try check(
+      ms_rename_claiming_file(fd, from, toRoot.fd, to, min(allowExclusive, toRoot.allowExclusive)),
+      "不覆盖放回 \(to)")
+  }
   // Read-only diagnostic of the opened volume. Unknown is never treated as support.
   // This is not a claim that a real SMB transfer or server durability has been tested.
   public func exclusiveRenameSupport() -> ExclusiveRenameSupport {
+    if SafeRoot.simulatesNoExclusiveRename(path) { return ExclusiveRenameSupport(status: .unsupported) }
     let value = ms_exclusive_rename_capability(fd)
     let code = errno
     return ExclusiveRenameSupport.fromQueryResult(value, errorCode: code)

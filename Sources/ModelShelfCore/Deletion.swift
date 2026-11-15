@@ -176,7 +176,7 @@ public final class DeletionService {
     var result = plan
     do {
       let fs = try plan.root.openVerified()
-      if plan.permanent { try fs.requireExclusiveRename("删除所在") }
+      if plan.permanent { _ = try fs.publishStrategy("删除所在") }
       let fresh = try Scanner.inspect(plan.root, spec: plan.package.spec, fs: fs)
       guard fresh.issues.isEmpty, fresh.members == plan.package.members,
         fresh.directories.count == plan.package.directories.count,
@@ -212,9 +212,9 @@ public final class DeletionService {
           }
           result.staged?[m.source] = held
           try save(result)
-          try fs.rename(m.source, toRoot: fs, to: held)
+          try fs.renameOwned(m.source, toRoot: fs, to: held)
           guard m.stamp.sameFile(try fs.stamp(held)), try fs.hash(held) == hash else {
-            try? fs.rename(held, toRoot: fs, to: m.source)
+            try? fs.renameClaimingFile(held, toRoot: fs, to: m.source)
             throw ShelfError.message("源变化；保留清理暂存 \(held)")
           }
           try afterStage?(i)
@@ -493,7 +493,11 @@ public final class DeletionService {
         }
         try verifyRecovery(record, hashes: hashes, fs: src, path: path, original: original)
         // The rename itself must reject a target created after preflight.
-        try src.rename(path, toRoot: dst, to: original)
+        if try src.stamp(path).regular {
+          try src.renameClaimingFile(path, toRoot: dst, to: original)
+        } else {
+          try src.rename(path, toRoot: dst, to: original)
+        }
         try verifyRecovery(record, hashes: hashes, fs: dst, path: original, original: original)
         next.recoveryActions?[original] = .movedByApplication
       }

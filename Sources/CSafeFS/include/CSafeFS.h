@@ -14,6 +14,15 @@ int ms_volume(int fd, MSVolume *result);
 int ms_exclusive_rename_capability(int fd);
 int ms_mkdir(int root, const char *path);
 int ms_rename(int src, const char *from, int dst, const char *to);
+// Exclusive directory creation: fails with EEXIST when anything has the name.
+int ms_mkdir_exclusive(int root, const char *path);
+// Rename into a directory owned by the calling task. Uses RENAME_EXCL when the
+// volume has it (and allow_exclusive != 0); otherwise verifies the destination
+// name is absent and uses plain rename. Only for task-owned destinations.
+int ms_rename_owned(int src, const char *from, int dst, const char *to, int allow_exclusive);
+// Regular files only. Without RENAME_EXCL the destination name is first claimed
+// with O_CREAT|O_EXCL, then the caller's own empty claim is replaced.
+int ms_rename_claiming_file(int src, const char *from, int dst, const char *to, int allow_exclusive);
 int ms_unlink(int root, const char *path, int directory);
 int ms_time(int fd, int64_t seconds, int64_t nanos);
 int ms_sync(int fd);
