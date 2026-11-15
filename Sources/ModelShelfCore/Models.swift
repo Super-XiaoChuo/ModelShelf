@@ -66,6 +66,15 @@ public struct VolumeInfo: Codable, Equatable {
 public struct LibraryRoot: Codable, Equatable, Identifiable {
   public var id: String, path: String, stamp: Stamp, volume: VolumeInfo
   public var isSMB: Bool { volume.type == "smbfs" }
+  /// Short label for choosing between saved locations: the share (or volume)
+  /// name followed by the directory inside it.
+  public var displayName: String {
+    let inside = path.hasPrefix(volume.mount) ? String(path.dropFirst(volume.mount.count)) : ""
+    let volumeName = isSMB
+      ? (volume.source as NSString).lastPathComponent : (volume.mount as NSString).lastPathComponent
+    let base = volumeName.isEmpty || volume.mount == "/" ? path : volumeName + inside
+    return base.isEmpty ? path : base
+  }
   public static func capture(_ path: String, id: String = UUID().uuidString) throws -> LibraryRoot {
     let canonical = URL(fileURLWithPath: path).resolvingSymlinksInPath().standardizedFileURL.path
     let fs = try SafeRoot(path: canonical)
@@ -250,5 +259,14 @@ public struct Configuration: Codable {
     registrations: [String: [PackageSpec]] = [:]
   public var smbEndpoint: SMBEndpoint? = nil
   public var smbNamespace: SMBNamespaceIdentity? = nil
+  /// Every NAS-side library the user has added (for example one directory on
+  /// an SSD volume and one on an HDD volume). `remote` is the one currently
+  /// shown and used as the destination of new moves.
+  public var remoteLocations: [LibraryRoot]? = nil
+  public var savedRemotes: [LibraryRoot] {
+    var all = remoteLocations ?? []
+    if let remote, !all.contains(where: { $0.id == remote.id }) { all.append(remote) }
+    return all
+  }
   public init() {}
 }

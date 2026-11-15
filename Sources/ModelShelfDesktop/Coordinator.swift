@@ -161,9 +161,11 @@ public final class Coordinator {
     var cfg = config
     work.async {
       do {
-        let old = side == 0 ? cfg.local : cfg.remote
         var new = try LibraryRoot.capture(path)
-        if let old = old, old.canRebind(to: new) {
+        // Re-selecting a known library (possibly at a new mountpoint) keeps its
+        // identity so cached listings and pending tasks stay attached to it.
+        let known = side == 0 ? [cfg.local].compactMap { $0 } : cfg.savedRemotes
+        if let old = known.first(where: { $0.canRebind(to: new) }) {
           new.id = old.id
         }
         if side == 0 {
@@ -174,13 +176,19 @@ public final class Coordinator {
           cfg.local = new
         } else {
           if let other = cfg.local { try LibraryRoot.validatePair(other, new) }
+          var saved = cfg.savedRemotes.filter { !Self.directSMBRoot($0) && $0.id != new.id }
+          saved.append(new)
+          cfg.remoteLocations = saved
           cfg.remote = new
           cfg.smbEndpoint = nil
           cfg.smbNamespace = nil
         }
         try self.store.saveConfig(cfg)
+        let cached = side == 1
+          ? (try? self.store.read([ModelPackage].self, name: "cache-\(new.id).json")) ?? [] : nil
         DispatchQueue.main.async {
           self.config = cfg
+          if let cached { self.remotePackages = cached }
           self.operationBusy = false
           self.refresh()
           self.schedule()
@@ -194,6 +202,78 @@ public final class Coordinator {
         }
       }
     }
+  }
+  /// NAS-side libraries the user can switch between.
+  public var remoteLocations: [LibraryRoot] {
+    config.savedRemotes.filter { !Self.directSMBRoot($0) }
+  }
+  /// Show another saved NAS location. New moves go to the location shown;
+  /// tasks already created keep the location they were created for.
+  public func selectRemote(id: String) {
+    guard activeID == nil, !operationBusy else {
+      errorHandler?("请先暂停当前操作，再切换 NAS 位置。")
+      return
+    }
+    guard config.smbEndpoint == nil, id != config.remote?.id,
+      let location = remoteLocations.first(where: { $0.id == id })
+    else { return }
+    operationBusy = true
+    onChange?()
+    var cfg = config
+    work.async {
+      do {
+        if let local = cfg.local {
+          do { try LibraryRoot.validatePair(local, location) } catch {
+            // An unmounted location may still be shown as offline; a reachable
+            // one that overlaps the Mac library must not be selected.
+            if (try? location.openVerified()) != nil { throw error }
+          }
+        }
+        cfg.remoteLocations = cfg.savedRemotes
+        cfg.remote = location
+        try self.store.saveConfig(cfg)
+        let cached = (try? self.store.read([ModelPackage].self, name: "cache-\(location.id).json")) ?? []
+        DispatchQueue.main.async {
+          self.config = cfg
+          self.remotePackages = cached
+          self.volumes[1] = nil
+          self.operationBusy = false
+          self.refresh()
+          self.schedule()
+        }
+      } catch {
+        DispatchQueue.main.async {
+          self.operationBusy = false
+          self.errorHandler?(error.localizedDescription)
+          self.onChange?()
+          self.schedule()
+        }
+      }
+    }
+  }
+  /// Forget a saved NAS location. Only the saved setting is removed; no file
+  /// on the NAS is touched.
+  public func removeRemote(id: String) {
+    guard activeID == nil, !operationBusy else {
+      errorHandler?("请先暂停当前操作，再移除 NAS 位置。")
+      return
+    }
+    guard id != config.remote?.id else {
+      errorHandler?("正在显示的 NAS 位置不能移除；请先切换到其他位置。")
+      return
+    }
+    guard !jobs.contains(where: { !$0.state.terminal && ($0.source.id == id || $0.destination.id == id) })
+    else {
+      errorHandler?("该位置还有未结束的任务；请先在任务面板处理。")
+      return
+    }
+    var cfg = config
+    cfg.remoteLocations = cfg.savedRemotes.filter { $0.id != id }
+    do {
+      try store.saveConfig(cfg)
+      config = cfg
+      onChange?()
+    } catch { errorHandler?(error.localizedDescription) }
   }
   public func enqueue(_ package: ModelPackage, from: Int, targetName: String? = nil) {
     guard let src = root(from), let dst = root(1 - from), online[from], online[1 - from] else {
@@ -349,7 +429,7 @@ public final class Coordinator {
     // A user can reselect the same SMB library after the system changes its
     // mountpoint. Preserve task identities, but never adopt a different share,
     // relative directory or inode; openVerified rechecks the live mount in run().
-    for selected in [config.local, config.remote].compactMap({ $0 }) {
+    for selected in [config.local].compactMap({ $0 }) + config.savedRemotes {
       // A direct-SMB job remains bound to its journalled endpoint and namespace.
       // Only its local half can use filesystem mountpoint rebinding.
       if Self.directSMBRoot(selected) { continue }

@@ -236,6 +236,9 @@ final class LibraryPanel: FlippedView {
     dropField = label("", size: ShelfStyle.captionSize, color: .systemBlue)
   let scroll = NSScrollView(), document = FlippedView(), chooseButton: ActionButton,
     registerButton: ActionButton
+  /// NAS side only: switch between saved storage locations (e.g. SSD / HDD).
+  var locationButton: ActionButton?
+  var locationMenu: (() -> NSMenu)?
   var drop: ((String, Int) -> Void)?, preview: ((String, Int) -> String?)?, cards = [CardView](),
     empty = multilineLabel("", size: ShelfStyle.bodySize, lines: 4, color: .secondaryLabelColor)
   var rejectionReason: ((String, Int) -> String?)?
@@ -246,6 +249,15 @@ final class LibraryPanel: FlippedView {
     registerButton = ActionButton("登记模型包…", register)
     super.init(frame: .zero)
     wantsLayer = true
+    if side == 1 {
+      let button = ActionButton("切换位置 ▾") { [weak self] in
+        guard let self, let button = self.locationButton, let menu = self.locationMenu?() else { return }
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.height + 4), in: button)
+      }
+      button.setAccessibilityLabel("切换 NAS 存储位置")
+      locationButton = button
+      addSubview(button)
+    }
     for v in [
       titleField, statusField, pathField, capacityField, dropField, scroll, chooseButton,
       registerButton,
@@ -295,6 +307,7 @@ final class LibraryPanel: FlippedView {
     empty.maximumNumberOfLines = 4
     chooseButton.frame = NSRect(x: 4, y: h - 32, width: 100, height: ShelfStyle.buttonHeight)
     registerButton.frame = NSRect(x: 116, y: h - 32, width: 126, height: ShelfStyle.buttonHeight)
+    locationButton?.frame = NSRect(x: 254, y: h - 32, width: 126, height: ShelfStyle.buttonHeight)
   }
   override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { feedback(sender) }
   override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation { feedback(sender) }

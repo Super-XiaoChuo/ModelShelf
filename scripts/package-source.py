@@ -9,12 +9,12 @@ import re
 import tempfile
 import zipfile
 
-VERSION = '0.1.10'
+VERSION = '0.2.0'
 PROJECT = pathlib.Path(__file__).resolve().parents[1]
 SOURCE_DIRS = ['Sources', 'Tests', 'scripts', 'docs', 'evidence', 'Vendor',
                'experiments/smb_loopback_v3', 'experiments/cancel_reconnect_v018',
                'experiments/ui_header_font_v019', 'experiments/ui_a06_a21_v019']
-ROOT_FILES = ['Package.swift', 'Dependency.lock.json', 'README.md', 'LICENSES.md', '.gitignore']
+ROOT_FILES = ['Package.swift', 'Dependency.lock.json', 'README.md', 'CHANGELOG.md', 'LICENSES.md', '.gitignore']
 
 
 def sha(path):

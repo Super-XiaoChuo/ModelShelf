@@ -111,7 +111,7 @@ final class TaskRowView: FlippedView {
   }
   required init?(coder: NSCoder) { fatalError() }
   static func publicationUncertain(_ job: TransferJob) -> Bool {
-    !job.published && (job.state == .publicationUnknown
+    !job.published && (job.state == .publicationUnknown || job.claimStamp != nil
       || (job.smb != nil && (job.publishIntent
         || job.smb?.phase == .intentPersisted || job.smb?.phase == .unknown)))
   }

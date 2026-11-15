@@ -48,6 +48,7 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
       p.drop = { [weak self] token, dest in self?.performDrop(token, destination: dest) }
       p.preview = { [weak self] token, dest in self?.preview(token, destination: dest) }
       p.rejectionReason = { [weak self] token, dest in self?.dropRejection(token, destination: dest) }
+      p.locationMenu = { [weak self] in self?.locationMenu() ?? NSMenu() }
       panels.append(p)
       rootView.addSubview(p)
     }
@@ -113,6 +114,12 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
       panel.statusField.stringValue = model.status[side]
       panel.statusField.toolTip = model.status[side]
       panel.pathField.stringValue = root?.path ?? "尚未选择模型库"
+      if side == 1 {
+        let count = model.remoteLocations.count
+        panel.titleField.stringValue =
+          count > 1 ? "NAS 模型库 · \(root?.displayName ?? "") · 共 \(count) 个位置" : "NAS 模型库"
+        panel.titleField.toolTip = count > 1 ? "用下方“切换位置”在已保存的 NAS 位置间切换" : nil
+      }
       panel.pathField.toolTip = root?.path
       if let v = model.volumes[side], model.online[side] {
         let total = v.total == 0 ? "总容量未提供" : "总容量 \(bytesText(Int64(v.total)))"
@@ -133,7 +140,7 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
         filtered.map { $0.id + String($0.size) + $0.issues.joined() }.joined()
         + incoming.map { $0.id + $0.state.rawValue }.joined()
         + model.jobs.map { $0.id + $0.state.rawValue + $0.displayStateLabel(active: model.activeID == $0.id) }.joined() + String(model.online[side])
-        + String(model.operationBusy) + q
+        + String(model.operationBusy) + q + (root?.id ?? "")
       if key != panelKeys[side] {
         panelKeys[side] = key
         var cards = [CardView]()
@@ -235,9 +242,45 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
     }
     model.enqueue(p, from: side)
   }
+  /// Saved NAS locations, so models can be sent to a chosen volume (for
+  /// example an SSD share instead of an HDD share).
+  func locationMenu() -> NSMenu {
+    let menu = NSMenu(title: "NAS 位置")
+    menu.autoenablesItems = false
+    let current = model.root(1)?.id
+    for location in model.remoteLocations {
+      let item = ActionItem("\(location.displayName)  —  \(location.path)") { [weak self] in
+        self?.model.selectRemote(id: location.id)
+      }
+      item.state = location.id == current ? .on : .off
+      menu.addItem(item)
+    }
+    if !model.remoteLocations.isEmpty { menu.addItem(.separator()) }
+    menu.addItem(ActionItem("添加 NAS 位置…") { [weak self] in self?.choose(1) })
+    let removable = model.remoteLocations.filter { $0.id != current }
+    if !removable.isEmpty {
+      let parent = NSMenuItem(title: "移除已保存的位置", action: nil, keyEquivalent: "")
+      let sub = NSMenu(title: "移除已保存的位置")
+      sub.autoenablesItems = false
+      for location in removable {
+        sub.addItem(ActionItem(location.displayName) { [weak self] in
+          guard let self else { return }
+          let a = NSAlert()
+          a.messageText = "不再显示这个 NAS 位置？"
+          a.informativeText = "\(location.path)\n\n只移除 ModelShelf 里保存的位置，NAS 上的文件不会被改动或删除。"
+          a.addButton(withTitle: "移除位置")
+          a.addButton(withTitle: "取消")
+          if a.runModal() == .alertFirstButtonReturn { self.model.removeRemote(id: location.id) }
+        })
+      }
+      parent.submenu = sub
+      menu.addItem(parent)
+    }
+    return menu
+  }
   func choose(_ side: Int) {
     let dialog = NSOpenPanel()
-    dialog.title = side == 0 ? "选择 Mac 本地模型库" : "选择已挂载 SMB / 外置卷目录"
+    dialog.title = side == 0 ? "选择 Mac 本地模型库" : "添加 NAS 位置：选择已挂载 SMB / 外置卷里的目录"
     dialog.canChooseDirectories = true
     dialog.canChooseFiles = false
     dialog.canCreateDirectories = false
@@ -273,9 +316,9 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
     let a = NSAlert()
     a.messageText = "ModelShelf 设置"
     a.informativeText =
-      "左侧固定 Mac，右侧固定 NAS。日常拖拽执行移动：所有成员复制并逐文件 SHA-256 校验、完整目标发布后，才永久清理源。\n\n本地手动删除使用系统废纸篓；NAS 手动删除每次确认永久删除。\n\n选择已挂载共享；系统保管认证信息，应用不保存密码。"
+      "左侧固定 Mac，右侧固定 NAS。日常拖拽执行移动：所有成员复制并逐文件 SHA-256 校验、完整目标发布后，才永久清理源。\n\n本地手动删除使用系统废纸篓；NAS 手动删除每次确认永久删除。\n\nNAS 侧可以保存多个位置（例如 SSD 卷和 HDD 卷上的目录），在 NAS 面板下方“切换位置”选择；拖到 NAS 的模型进入当前显示的位置。\n\n选择已挂载共享；系统保管认证信息，应用不保存密码。"
     a.addButton(withTitle: "选择本地库")
-    a.addButton(withTitle: "选择 NAS 库")
+    a.addButton(withTitle: "添加 NAS 位置")
     a.addButton(withTitle: "查看待恢复记录")
     a.addButton(withTitle: "关闭")
     let response = a.runModal()

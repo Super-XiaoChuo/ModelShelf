@@ -25,7 +25,15 @@
 
 NAS 根除了路径还保存 smbfs 类型、去除用户名的共享来源、挂载点及目录 inode。每个操作重新检查实际挂载；同名普通本地目录不能冒充 NAS。挂载点改名后可以在设置重新选择；只有相同共享、相同库内相对路径和相同目录身份可重绑定任务，恢复仍重新核验真实根及成员。服务器重建文件身份或共享改名时保留两端并拒绝自动接管。实际 SMB 离线、假路径拒绝、换挂载点和取消清理已验证；传输中断连因无法开始安全复制未验。
 
-复制及永久删除前检查 `VOL_CAP_INT_RENAME_EXCL`。本机实际 smbfs 文件和目录独占改名均 errno 45；不回退到“检查不存在后普通 rename”。该能力门禁不是 NAS 搬运通过，A08/A18 为 FAIL。调查与后续条件见 evidence/SMB_LIMITATION.md。
+发布方式按目标卷的能力选择（`SafeRoot.publishStrategy`）。卷声明支持 `VOL_CAP_INT_RENAME_EXCL` 时，整个 payload 目录一次不覆盖改名发布。macOS smbfs 不支持（实测 errno 45），这类卷走“独占建目录发布”：`mkdirat` 独占创建正式包目录（已存在即 EEXIST）→ 把目录身份存入任务的 `claimStamp` 并落盘 → `completeClaimed` 把 payload 里已校验的成员逐个移入 → 整包重新校验后才标记已发布。`completeClaimed` 可重复执行：成员只在暂存或只在正式目标是正常状态，两处都有或都没有则停止。占位身份落盘前退出会留下空目录，按同名冲突处理，不自动接管。能力查询因权限或 I/O 失败时仍然停止，不回退。
+
+任务自有目录内的改名（`.part` → 成员、源成员 → 清源暂存、payload 成员 → 已占位目录）用 `renameOwned`：有 `RENAME_EXCL` 就用，没有则确认目标名不存在后普通改名。放回用户目录的单个文件用 `renameClaimingFile`：没有 `RENAME_EXCL` 时先 `O_CREAT|O_EXCL` 占位，再替换自己的空占位。
+
+真实 NAS 上观察到的两个行为已在代码里处理：刚写入的文件改名时修改时间会被重盖（`keepModified` 在最终路径重设并核对）；inode 由路径派生，改名后变化（`Stamp.sameMovedFile` 在 SMB 上只比大小和类型，调用处都紧跟 SHA-256 比对）。
+
+单元测试用 `SafeRoot.noExclusiveRenamePrefixes`（或环境变量 `MODELSHELF_SIMULATE_NO_EXCL`）让本地 APFS 目录走无 `RENAME_EXCL` 的路径。真实共享的验收用 `scripts/nas-acceptance.py --nas-dir <共享内专用的 ModelShelf-Synthetic-* 目录>`。
+
+NAS 侧可保存多个位置：`Configuration.remoteLocations` 是已保存列表，`remote` 是当前显示并接收新搬运的那个；`Coordinator.selectRemote` / `removeRemote` 切换和移除。任务记录自带源和目标根，切换位置不影响已有任务。
 
 Coordinator 将取消意图先持久化为 temporaryCleanupPending；初始化保留该状态，继续按钮只运行清理。重新选择同一 SMB 根后的绑定规则也用于取消。任务 sourceSide 保存创建时方向，旧日志只在端点匹配时推断，防止更换库后把历史方向倒置。
 
@@ -35,7 +43,7 @@ Coordinator 将取消意图先持久化为 temporaryCleanupPending；初始化�
 
 ```sh
 ./scripts/build-macos.sh
-./scripts/test.sh
+./scripts/test.sh          # 需要已安装 Xcode（XCTest）；脚本会自动选用
 python3 scripts/package-source.py
 python3 scripts/verify-delivery.py --run-name new-check
 ```
@@ -86,4 +94,4 @@ open -n "$PWD/dist/ModelShelf.app" --args --state "$PWD/.test-data/ui-new/state"
 
 ## 当前限制
 
-用户已解锁并完成系统 SMB 认证，旧锁屏/认证阻塞已解除。剩余是实际挂载接口缺少安全发布能力，以及应用直接读取废纸篓受 TCC 限制。专用断连测试挂载 v1/v2/v3 均已卸载，用户 /Volumes/Share 保留；所有合成废纸篓条目已恢复。见 evidence/environment-blockers.md 和 NEXT_SESSION.md。不得把重新登录或再次解锁当作解决 ENOTSUP 的条件。
+见 `docs/ACCEPTANCE.md`。应用直接从系统废纸篓恢复受 TCC 限制，界面给出原路径由用户在访达放回。
