@@ -55,7 +55,7 @@ final class SettingsView: FlippedView {
     if current {
       let pill = Pill()
       pill.showsDot = false
-      pill.set("当前", .controlAccentColor)
+      pill.set("当前", ShelfStyle.accent)
       pill.frame = NSRect(x: name.frame.maxX + 6, y: y + 8, width: pill.fittingWidth, height: 18)
       group.addSubview(pill)
     }
@@ -160,6 +160,20 @@ final class SettingsView: FlippedView {
     note("无论是否开启：每个文件写入后都会从目标真正读回（不经本机缓存）做 SHA-256 校验，全部通过并发布完整目标后才清理源。默认在清理前再确认两侧的大小和修改时间没有变化；不一致时自动改为重新哈希。", &y, indent: 20)
 
     y += 6
+    section("外观", &y)
+    let tint = label("底色", size: 13)
+    tint.frame = NSRect(x: inset, y: y + 4, width: 40, height: 18)
+    addSubview(tint)
+    let picker = NSPopUpButton(frame: NSRect(x: inset + 44, y: y, width: 150, height: 26))
+    picker.addItems(withTitles: Backdrop.allCases.map(\.title))
+    picker.selectItem(at: Backdrop.allCases.firstIndex(of: Backdrop.current) ?? 0)
+    picker.target = self
+    picker.action = #selector(pickBackdrop(_:))
+    picker.setAccessibilityLabel("底色")
+    addSubview(picker)
+    y += 38
+
+    y += 6
     section("删除与恢复", &y)
     let recover = ActionButton("查看待恢复记录…", symbol: "arrow.uturn.backward") { [weak main] in main?.recoveryPicker() }
     recover.frame = NSRect(x: inset, y: y, width: recover.fittingWidth, height: 28)
@@ -176,6 +190,10 @@ final class SettingsView: FlippedView {
       window.setFrame(frame, display: true)
     }
     setFrameSize(NSSize(width: width, height: preferredHeight))
+  }
+  @objc private func pickBackdrop(_ sender: NSPopUpButton) {
+    Backdrop.current = Backdrop.allCases[max(0, sender.indexOfSelectedItem)]
+    main?.applyBackdrop()
   }
   @objc private func toggleStrict(_ sender: NSButton) {
     guard let main else { return }

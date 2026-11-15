@@ -3,9 +3,9 @@ import ModelShelfCore
 import ModelShelfDesktop
 
 final class MainWindow: NSWindowController, NSSearchFieldDelegate {
-  let model: Coordinator, rootView = FlippedView(), backdrop = NSVisualEffectView(),
-    search = NSSearchField(), brandIcon = IconTile(),
-    heading = label("ModelShelf", size: ShelfStyle.titleSize, bold: true),
+  let model: Coordinator, rootView = FlippedView(), backdrop = BackdropView(),
+    search = NSSearchField(), brandIcon = LedView(),
+    heading = label("MODELSHELF", size: 12.5, bold: true),
     notice = label(
       "逐文件 SHA-256 校验并发布完整目标后才清理源 · 显示逻辑大小，不代表实际释放空间",
       size: ShelfStyle.captionSize, color: .tertiaryLabelColor),
@@ -13,8 +13,11 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
   var panels = [LibraryPanel](), panelKeys = ["", ""], detailsWindows = [NSWindowController]()
   private var taskCountAtLastLayout = -1
   private var visibleTasks: [TransferJob] {
-    model.jobs.filter { !$0.state.terminal }.sorted { $0.created < $1.created }
-      + model.jobs.filter { $0.state.terminal }.sorted { $0.updated > $1.updated }.prefix(3)
+    let pending = model.jobs.filter { !$0.state.terminal }.sorted { $0.created < $1.created }
+    // Keep the shelves tall: little history while something is still running.
+    return pending
+      + model.jobs.filter { $0.state.terminal }.sorted { $0.updated > $1.updated }
+      .prefix(pending.isEmpty ? 2 : 1)
   }
   /// Changes whenever the task strip needs a different height.
   private var visibleTaskCount: Int {
@@ -24,7 +27,7 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
   let taskHeading = label("传输任务", size: 13.5, bold: true), taskCount = Pill()
   let taskHint = label(
     "单包顺序搬运 · 未完成成员从头重传", size: ShelfStyle.captionSize, color: .tertiaryLabelColor)
-  let taskEmpty = label("把一张卡片拖到另一侧，或点卡片上的“移到…”，移动整个模型包。", color: .secondaryLabelColor)
+  let taskEmpty = label("把一块模块拖到另一层，或把鼠标停在模块上点箭头按钮，移动整个模型包。", color: .secondaryLabelColor)
   private var taskRows = [String: TaskRowView]()
   var refreshButton: ActionButton!, settingsButton: ActionButton!, connectButton: ActionButton!,
     sortButton: ActionButton!
@@ -52,11 +55,10 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
     window.isReleasedWhenClosed = false
     super.init(window: window)
     window.contentView = rootView
-    backdrop.material = .underWindowBackground
-    backdrop.blendingMode = .behindWindow
-    backdrop.state = .followsWindowActiveState
     rootView.addSubview(backdrop)
-    brandIcon.set(.systemIndigo, .systemBlue, "shippingbox.fill")
+    heading.attributedStringValue = NSAttributedString(
+      string: "MODELSHELF",
+      attributes: [.font: ShelfStyle.mono(12.5, .semibold), .kern: 2.6])
     rootView.addSubview(brandIcon)
     rootView.addSubview(heading)
     search.placeholderString = "搜索两侧模型包"
@@ -108,6 +110,7 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
     model.errorHandler = { [weak self] in self?.alert($0) }
     model.noticeHandler = { [weak self] in self?.alert($0) }
     window.center()
+    applyBackdrop()
     layout()
     refreshUI()
   }
@@ -119,8 +122,8 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
     backdrop.frame = rootView.bounds
     // Header row, vertically centered on the window buttons.
     let rowY: CGFloat = 12
-    brandIcon.frame = NSRect(x: 88, y: rowY, width: 28, height: 28)
-    heading.frame = NSRect(x: 124, y: rowY + 4, width: 120, height: 20)
+    brandIcon.frame = NSRect(x: 88, y: rowY + 7, width: 14, height: 14)
+    heading.frame = NSRect(x: 108, y: rowY + 5, width: 150, height: 18)
     var right = w - inset
     for button in [settingsButton!, refreshButton!, connectButton!, sortButton!] {
       let width = button.title.isEmpty ? 32 : button.fittingWidth
@@ -141,12 +144,24 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
       taskContentHeight, min(2 * ShelfStyle.taskRowHeight + ShelfStyle.taskRowGap + 24, max(ShelfStyle.taskRowHeight, h * 0.27)))
     let footerTop = h - 30
     let taskTop = footerTop - 10 - taskBodyHeight - 30
-    let panelWidth = (w - inset * 2 - ShelfStyle.columnGap) / 2
+    // Mac shelf above, NAS shelf below.
+    // A shelf with few packages gives its spare height to the fuller one.
+    let shelfWidth = w - inset * 2 + 12
+    let total = taskTop - 12 - ShelfStyle.headerHeight - 6
+    let step = ShelfStyle.moduleWidth + ShelfStyle.moduleGap
+    let columns = max(1, Int((shelfWidth - 28 + ShelfStyle.moduleGap) / step))
+    let needs = panels.map {
+      38 + CGFloat(max(1, ($0.cards.count + columns - 1) / columns)) * ShelfStyle.shelfRow
+    }
+    var heights = [total / 2, total / 2]
+    for side in 0...1 where needs[side] < total / 2 && needs[1 - side] > total / 2 {
+      heights[side] = needs[side]
+      heights[1 - side] = total - needs[side]
+    }
+    var shelfY = ShelfStyle.headerHeight
     for side in 0...1 {
-      panels[side].frame = NSRect(
-        x: inset + CGFloat(side) * (panelWidth + ShelfStyle.columnGap),
-        y: ShelfStyle.headerHeight, width: panelWidth,
-        height: taskTop - 14 - ShelfStyle.headerHeight)
+      panels[side].frame = NSRect(x: inset - 6, y: shelfY, width: shelfWidth, height: heights[side])
+      shelfY += heights[side] + 6
     }
     taskHeading.frame = NSRect(x: inset + 6, y: taskTop, width: 62, height: 20)
     self.taskCount.frame = NSRect(
@@ -160,6 +175,15 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
     renderTasks()
   }
   func controlTextDidChange(_ obj: Notification) { refreshUI() }
+  /// Applies the background preset chosen in settings.
+  func applyBackdrop() {
+    window?.appearance = Backdrop.current.dark.map { NSAppearance(named: $0 ? .darkAqua : .aqua) } ?? nil
+    backdrop.needsDisplay = true
+    for panel in panels {
+      panel.document.needsDisplay = true
+      panel.cards.forEach { $0.needsDisplay = true }
+    }
+  }
   @objc private func volumesChanged() {
     // Let the system finish the mount table change before rescanning.
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in self?.model.refresh() }
@@ -213,7 +237,7 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
         panel.titleField.stringValue =
           count > 1
           ? "NAS · \(((root?.path ?? "") as NSString).lastPathComponent) · 位置 \((model.remoteLocations.firstIndex { $0.id == root?.id } ?? 0) + 1)/\(count)"
-          : "NAS 模型库"
+          : "NAS"
         panel.titleField.toolTip = count > 1 ? "用右侧“位置”在已保存的 NAS 位置间切换" : nil
       }
       let shown = model.packagesForDisplay(side)
@@ -224,7 +248,7 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
         let used = v.total == 0 ? 0 : 1 - Double(v.available) / Double(v.total)
         panel.capacityBar.fraction = used
         panel.capacityBar.color =
-          used > 0.92 ? .systemRed : (used > 0.8 ? .systemOrange : .controlAccentColor)
+          used > 0.92 ? .systemRed : (used > 0.8 ? .systemOrange : .secondaryLabelColor)
       } else {
         panel.capacityField.stringValue = root == nil ? "容量：尚未选择目录" : "容量：未连接"
         panel.capacityBar.fraction = 0
@@ -293,13 +317,13 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
         // a second card with the same name would only confuse.
         for j in incoming
         where !(j.completedBytes == 0 && shown.contains { $0.name == j.package.name }) {
-          cards.insert(
-            CardView(
-              package: j.package, side: side,
-              state: "正在接收 · \(j.displayStateLabel(active: model.activeID == j.id)) · 尚未完成",
-              tone: tone(j),
-              enabled: false, details: { [weak self] in self?.taskDetails(j) }, delete: {}, move: {}
-            ), at: 0)
+          let slot = CardView(
+            package: j.package, side: side,
+            state: "正在接收 · \(j.displayStateLabel(active: model.activeID == j.id)) · 尚未完成",
+            tone: tone(j),
+            enabled: false, details: { [weak self] in self?.taskDetails(j) }, delete: {}, move: {})
+          slot.receiving = true
+          cards.insert(slot, at: 0)
         }
         let message: String, symbol: String
         if root == nil {
@@ -309,7 +333,7 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
           message = model.status[side]
           symbol = "wifi.slash"
         } else if q.isEmpty {
-          message = "这里还没有模型包。从另一侧拖一张卡片过来即可移动。"
+          message = "这一层还没有模型包。从另一层拖一块模块过来即可移动。"
           symbol = "tray"
         } else {
           message = "没有匹配“\(q)”的模型包"
@@ -333,7 +357,7 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
       }
       panel.needsLayout = true
     }
-    if taskCountAtLastLayout != visibleTaskCount { layout() } else { renderTasks() }
+    layout()
   }
   func renderTasks() {
     let visible = visibleTasks
@@ -341,7 +365,7 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
     let running = pending.contains { $0.id == model.activeID }
     taskCount.set(
       pending.isEmpty ? "空闲" : running ? "\(pending.count) 个进行中" : "\(pending.count) 个待处理",
-      pending.isEmpty ? .systemGray : running ? .controlAccentColor : .systemOrange)
+      pending.isEmpty ? .systemGray : running ? ShelfStyle.accent : .systemOrange)
     taskCount.frame.size.width = max(24, taskCount.fittingWidth)
     let width = taskScroll.contentSize.width
     taskDocument.frame = NSRect(

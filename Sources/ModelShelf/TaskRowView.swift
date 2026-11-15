@@ -18,7 +18,7 @@ final class PhaseStrip: NSView {
   static let names = ["预检", "复制", "校验", "发布", "清源"]
   /// Index of the stage in progress; `names.count` when everything is done.
   var current = -1 { didSet { needsDisplay = true } }
-  var color: NSColor = .controlAccentColor { didSet { needsDisplay = true } }
+  var color: NSColor = ShelfStyle.accent { didSet { needsDisplay = true } }
   override var isFlipped: Bool { true }
   override func draw(_ dirtyRect: NSRect) {
     var x: CGFloat = 0
@@ -173,7 +173,7 @@ final class TaskRowView: SurfaceView {
       accent = .systemOrange
       symbol = job.state == .paused ? "pause.fill" : "exclamationmark"
     } else {
-      accent = .controlAccentColor
+      accent = ShelfStyle.accent
       symbol = direction.hasPrefix("NAS") ? "arrow.left" : "arrow.right"
     }
     icon.set(accent, accent.blended(withFraction: 0.35, of: .systemIndigo) ?? accent, symbol)
