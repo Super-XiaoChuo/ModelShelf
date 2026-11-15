@@ -98,6 +98,12 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
     for view in [taskHeading, taskCount, taskHint] as [NSView] { rootView.addSubview(view) }
     NotificationCenter.default.addObserver(
       self, selector: #selector(layout), name: NSWindow.didResizeNotification, object: window)
+    // A share that is mounted or unmounted while the app is open shows up
+    // right away instead of at the next manual refresh.
+    for name in [NSWorkspace.didMountNotification, NSWorkspace.didUnmountNotification] {
+      NSWorkspace.shared.notificationCenter.addObserver(
+        self, selector: #selector(volumesChanged), name: name, object: nil)
+    }
     model.onChange = { [weak self] in self?.refreshUI() }
     model.errorHandler = { [weak self] in self?.alert($0) }
     model.noticeHandler = { [weak self] in self?.alert($0) }
@@ -154,6 +160,10 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
     renderTasks()
   }
   func controlTextDidChange(_ obj: Notification) { refreshUI() }
+  @objc private func volumesChanged() {
+    // Let the system finish the mount table change before rescanning.
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in self?.model.refresh() }
+  }
   private func showSortMenu() {
     let menu = NSMenu()
     for (key, title) in [("name", "按名称"), ("size", "按大小（大的在前）"), ("date", "按修改时间（新的在前）")] {
@@ -182,6 +192,7 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
     return .busy
   }
   func refreshUI() {
+    (settingsController?.window?.contentView as? SettingsView)?.reloadIfChanged()
     for side in 0...1 {
       let panel = panels[side]
       let root = model.root(side)
@@ -222,7 +233,9 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
       panel.countField.stringValue =
         root == nil
         ? ""
-        : "\(shown.count) 个模型包 · \(bytesText(Int64(shown.reduce(0) { $0 + $1.size })))"
+        : (shown.isEmpty
+          ? "暂无模型包"
+          : "\(shown.count) 个模型包 · \(bytesText(Int64(shown.reduce(0) { $0 + $1.size })))")
       let q = search.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
       let filtered = sorted(
         shown.filter { q.isEmpty || $0.name.localizedCaseInsensitiveContains(q) })

@@ -122,7 +122,7 @@ final class TaskRowView: SurfaceView {
       speed =
         total > 0
         ? "复制 \(String(format: "%.1f", job.copySeconds)) 秒 · 校验 \(String(format: "%.1f", job.verifySeconds)) 秒"
-          + (job.copySeconds > 0.05
+ + (job.copySeconds > 0.05 && job.package.size >= 1 << 20
             ? " · 平均 \(bytesText(Int64(Double(job.package.size) / job.copySeconds)))/s" : "")
         : job.state.label
     } else if job.state.terminal {

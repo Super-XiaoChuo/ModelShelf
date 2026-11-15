@@ -47,6 +47,8 @@ final class SettingsView: FlippedView {
       right -= bw + 6
     }
     let name = label(title, size: 13, bold: true)
+    name.lineBreakMode = .byTruncatingMiddle
+    name.toolTip = title
     let nameWidth = min(ceil(name.attributedStringValue.size().width) + 6, right - 60 - 60)
     name.frame = NSRect(x: 52, y: y + 8, width: nameWidth, height: 18)
     group.addSubview(name)
@@ -68,10 +70,21 @@ final class SettingsView: FlippedView {
       group.addSubview(line)
     }
   }
+  private var shown = ""
+  private func signature() -> String {
+    guard let model = main?.model else { return "" }
+    return ([model.config.local?.path ?? "", model.root(1)?.id ?? "",
+      "\(model.config.strictRecheck ?? false)"] + model.remoteLocations.map { $0.id + $0.path })
+      .joined(separator: "|")
+  }
+  /// Configuration changes land asynchronously; the main window calls this on
+  /// every model refresh so the list never shows a stale set of locations.
+  func reloadIfChanged() { if signature() != shown { reload() } }
   func reload() {
     subviews.forEach { $0.removeFromSuperview() }
     guard let main else { return }
     let model = main.model
+    shown = signature()
     var y: CGFloat = 20
     section("模型库位置", &y)
     let locations = model.remoteLocations

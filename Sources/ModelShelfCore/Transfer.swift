@@ -192,10 +192,17 @@ public final class TransferEngine {
         let target = join(job.payload, m.relative)
         let part = target + ".modelshelf-part-" + job.id
         if try dst.exists(target) {
+          let seen = try dst.stamp(target)
           let actual = try timedHash(dst, target, job, control)
           if let expected = job.hashes[m.relative], actual == expected,
             try timedHash(src, m.source, job, control) == expected
           {
+            // Hashed just now: the verification pass need not read it again
+            // unless its size or modification time moves.
+            let now = try dst.stamp(target)
+            if now.size == seen.size, now.seconds == seen.seconds, now.nanos == seen.nanos {
+              verifiedStamps[m.relative] = now
+            }
             job.reused.append(m.relative)
             job.completedBytes += m.stamp.size
             job.currentMember = nil
@@ -581,6 +588,10 @@ public final class TransferEngine {
         try confirmTarget(job, fs, target, m, control, requireSource: requireSource)
         continue
       }
+      if recheck == .stamps, job.hashes[m.relative] != nil, stamp.size == m.stamp.size,
+        let seen = verifiedStamps[m.relative], seen.size == stamp.size,
+        seen.seconds == stamp.seconds, seen.nanos == stamp.nanos
+      { continue }
       guard let expected = job.hashes[m.relative], stamp.size == m.stamp.size,
         try timedHash(fs, target, job, control, requireSource: requireSource) == expected
       else { throw ShelfError.message("SHA-256 内容校验失败：\(m.relative)") }
