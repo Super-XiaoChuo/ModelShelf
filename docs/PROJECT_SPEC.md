@@ -20,7 +20,7 @@
 
 ## 测试与真实 NAS
 
-- 允许使用 `my-nas.local` 的共享做验收，但只在共享内专用的 `ModelShelf-Synthetic-…` 目录里读写；该目录之外只读，不碰已有文件。
+- 真实 NAS 验收只在 `my-nas.local` 的 **SSD 共享**（挂载为 `/Volumes/Models`）里做，并且只在其中专用的 `ModelShelf-Synthetic-…` 目录里读写；该目录之外只读，不碰已有文件。**不在 `New` 共享（HDD）里创建或修改任何东西。**
 - 永久删除类测试只对合成夹具执行。
 - 单元测试和夹具都写在项目 `.test-data/` 下。
 

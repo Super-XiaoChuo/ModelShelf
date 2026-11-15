@@ -202,7 +202,9 @@ public final class TransferEngine {
                 offset += wrote
               }
             }
-            hasher.update(data: Data(buffer[0..<n]))
+            buffer.withUnsafeBytes {
+              hasher.update(bufferPointer: UnsafeRawBufferPointer(rebasing: $0[0..<n]))
+            }
             job.completedBytes += UInt64(n)
             job.currentMemberBytes = (job.currentMemberBytes ?? 0) + UInt64(n)
             copiedThisRun += UInt64(n)

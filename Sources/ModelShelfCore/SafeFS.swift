@@ -272,7 +272,9 @@ func streamHash(_ fd: Int32, checkpoint: () throws -> Void = {}) throws -> Strin
       throw ShelfError.posix("SHA-256 读取", errno)
     }
     if n == 0 { break }
-    hasher.update(data: Data(buffer[0..<n]))
+    buffer.withUnsafeBytes {
+      hasher.update(bufferPointer: UnsafeRawBufferPointer(rebasing: $0[0..<n]))
+    }
   }
   return hasher.finalize().map { String(format: "%02x", $0) }.joined()
 }

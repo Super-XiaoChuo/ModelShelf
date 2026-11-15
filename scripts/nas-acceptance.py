@@ -14,10 +14,12 @@ parser = argparse.ArgumentParser()
 parser.add_argument('--nas-dir', required=True, help='existing dedicated ModelShelf-Synthetic-* directory on the mounted share')
 parser.add_argument('--run-name', default=time.strftime('nas-%Y%m%d-%H%M%S'))
 parser.add_argument('--large-mib', type=int, default=256)
+parser.add_argument('--probe', default='', help='ModelShelfProbe binary; defaults to the release build if present, else debug')
 args = parser.parse_args()
 
 project = pathlib.Path(__file__).resolve().parents[1]
-probe = project / '.build/debug/ModelShelfProbe'
+release_probe = project / '.build/arm64-apple-macosx/release/ModelShelfProbe'
+probe = pathlib.Path(args.probe) if args.probe else (release_probe if release_probe.exists() else project / '.build/debug/ModelShelfProbe')
 nas_dir = pathlib.Path(args.nas_dir)
 if not nas_dir.is_dir() or not nas_dir.name.startswith('ModelShelf-Synthetic-'):
     raise SystemExit('NAS directory must be an existing dedicated ModelShelf-Synthetic-* directory')
@@ -274,6 +276,7 @@ summary = {
     'client': subprocess.run(['sw_vers', '-productVersion'], capture_output=True, text=True).stdout.strip(),
     'share': cap['volume']['source'], 'mount': cap['volume']['mount'], 'filesystem': cap['volume']['type'],
     'exclusiveRename': cap['exclusiveRename'],
+    'probe': str(probe.relative_to(project)) if probe.is_relative_to(project) else str(probe),
     'steps': steps, 'timings': timings,
     'passed': sum(s['pass'] for s in steps), 'failed': sum(not s['pass'] for s in steps),
 }
