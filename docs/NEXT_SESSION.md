@@ -1,3 +1,19 @@
+# 当前：0.3.0 已完成必需验收 · 2026-11-15
+
+范围和规范见 `PROJECT_SPEC.md`，逐项状态见 `ACCEPTANCE.md`，本轮改动见 `../CHANGELOG.md`。
+
+A01–A23 全部 PASS（B01–B03 按约定不做）。0.3.0 重做了界面并提速传输。真实 NAS 的测试只在 SSD 共享的 `ModelShelf-Synthetic-…` 目录里做，不要在 HDD 共享操作。
+
+做界面验收的方法：`scripts/build-macos.sh` 后用 `open dist/ModelShelf.app` 启动（从后台 shell 直接运行可执行文件不会出窗口），`scripts/ui-drive.swift` 发真实鼠标事件，`screencapture -l <窗口号>` 截图。引擎回归：先 `scripts/build-macos.sh`，再 `python3 scripts/nas-acceptance.py --nas-dir /Volumes/Models/ModelShelf-Synthetic-…`；加环境变量 `MODELSHELF_RECHECK=full` 跑严格模式。
+
+可选的后续工作：
+
+1. 有线或万兆链路上复测速度（B01）。当前上传复制阶段已接近链路上限，剩余开销是一次读回校验。
+2. 换挂载点、假目录两个场景在 0.3.0 界面上没有重做（逻辑未改，沿用 0.2.0 记录）。
+3. 服务器端直接改坏文件的场景做不了：同一共享不能用另一个主机名再挂一次。等长损坏是通过同一挂载注入的。
+
+以下为旧版本的历史检查点，不作为当前继续动作。
+
 # 当前：0.2.0 已完成必需验收 · 2026-11-15
 
 范围和规范见 `PROJECT_SPEC.md`，逐项状态见 `ACCEPTANCE.md`，本轮改动见 `../CHANGELOG.md`。此前“禁止连接真实 NAS”“不得变更发布合同”的限制已被 `PROJECT_SPEC.md` 取代。
