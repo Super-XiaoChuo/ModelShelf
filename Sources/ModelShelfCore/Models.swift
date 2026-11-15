@@ -40,6 +40,20 @@ public struct Stamp: Codable, Equatable {
     (ignoreDevice || device == other.device) && inode == other.inode && size == other.size
       && seconds == other.seconds && nanos == other.nanos && mode == other.mode
   }
+  /// For a file this task has just moved to another name. A mounted SMB share
+  /// may derive inode numbers from the path and may restamp the modification
+  /// time when a recently written file is renamed (both observed on a real
+  /// NAS), so there only size and type are compared. Callers always pair this
+  /// with a SHA-256 comparison before deleting anything.
+  public func sameMovedFile(_ other: Stamp, smb: Bool) -> Bool {
+    if !smb { return sameFile(other) }
+    return size == other.size && (mode & 0o170000) == (other.mode & 0o170000)
+  }
+  /// Whether a copied file kept this modification time, allowing for the
+  /// coarser timestamp resolution of network and FAT-style volumes.
+  public func modifiedWithinTolerance(_ other: Stamp) -> Bool {
+    abs((Double(seconds) + Double(nanos) / 1e9) - (Double(other.seconds) + Double(other.nanos) / 1e9)) < 2
+  }
   public func sameIdentity(_ other: Stamp, ignoreDevice: Bool = false) -> Bool {
     (ignoreDevice || device == other.device) && inode == other.inode
       && (mode & 0o170000) == (other.mode & 0o170000)

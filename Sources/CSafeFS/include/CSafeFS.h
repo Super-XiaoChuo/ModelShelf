@@ -25,6 +25,7 @@ int ms_rename_owned(int src, const char *from, int dst, const char *to, int allo
 int ms_rename_claiming_file(int src, const char *from, int dst, const char *to, int allow_exclusive);
 int ms_unlink(int root, const char *path, int directory);
 int ms_time(int fd, int64_t seconds, int64_t nanos);
+int ms_time_path(int root, const char *path, int64_t seconds, int64_t nanos);
 int ms_sync(int fd);
 int ms_has_ancestor(int fd, uint64_t device, uint64_t inode);
 #endif

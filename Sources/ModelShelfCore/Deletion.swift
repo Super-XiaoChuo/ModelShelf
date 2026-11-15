@@ -213,7 +213,7 @@ public final class DeletionService {
           result.staged?[m.source] = held
           try save(result)
           try fs.renameOwned(m.source, toRoot: fs, to: held)
-          guard m.stamp.sameFile(try fs.stamp(held)), try fs.hash(held) == hash else {
+          guard m.stamp.sameMovedFile(try fs.stamp(held), smb: plan.root.isSMB), try fs.hash(held) == hash else {
             try? fs.renameClaimingFile(held, toRoot: fs, to: m.source)
             throw ShelfError.message("源变化；保留清理暂存 \(held)")
           }
@@ -223,8 +223,8 @@ public final class DeletionService {
           // recoverable instead of being deleted under the old confirmation.
           _ = try plan.root.openVerified()
           guard try fs.read(owned + "/owner") == Data(result.id.utf8),
-            m.stamp.sameFile(try fs.stamp(held)), try fs.hash(held) == hash,
-            m.stamp.sameFile(try fs.stamp(held)) else {
+            m.stamp.sameMovedFile(try fs.stamp(held), smb: plan.root.isSMB), try fs.hash(held) == hash,
+            m.stamp.sameMovedFile(try fs.stamp(held), smb: plan.root.isSMB) else {
             throw ShelfError.message("删除暂存归属、身份或内容变化；保留待处理：\(held)")
           }
           try fs.unlink(held)
@@ -334,10 +334,16 @@ public final class DeletionService {
           throw ShelfError.message("恢复目录在核对期间变化：\(expected)")
         }
       } else {
+        // At a holding path on SMB the inode may differ from the original
+        // path's; content, size and time are still compared.
+        let moved = record.root.isSMB && actual != expected
+        func same(_ a: Stamp, _ b: Stamp) -> Bool {
+          moved ? a.sameMovedFile(b, smb: true) : a.sameFile(b, ignoreDevice: record.root.isSMB)
+        }
         guard let member = members[expected], stamp.regular,
-          member.stamp.sameFile(stamp, ignoreDevice: record.root.isSMB),
+          same(member.stamp, stamp),
           let hash = hashes[expected], try fs.hash(actual) == hash,
-          member.stamp.sameFile(try fs.stamp(actual), ignoreDevice: record.root.isSMB)
+          same(member.stamp, try fs.stamp(actual))
         else { throw ShelfError.message("恢复成员身份或内容变化：\(expected)，保留现状") }
         seenFiles.insert(expected)
       }

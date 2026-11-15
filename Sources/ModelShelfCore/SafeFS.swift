@@ -195,6 +195,9 @@ public final class SafeRoot {
     let code = errno
     return ExclusiveRenameSupport.fromQueryResult(value, errorCode: code)
   }
+  public func setModified(_ relative: String, seconds: Int64, nanos: Int64) throws {
+    try check(ms_time_path(fd, relative, seconds, nanos), "保留修改时间 \(relative)")
+  }
   public func unlink(_ relative: String, directory: Bool = false) throws {
     try check(ms_unlink(fd, relative, directory ? 1 : 0), "移除 \(relative)")
   }

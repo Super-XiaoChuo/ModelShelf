@@ -216,10 +216,12 @@ public final class TransferEngine {
           guard m.stamp.sameFile(try stampFD(input), ignoreDevice: job.source.isSMB),
             m.stamp.sameFile(try src.stamp(m.source), ignoreDevice: job.source.isSMB)
           else { throw ShelfError.message("源变化：\(m.source)") }
+          // Flush first: a network volume may stamp the file again when the
+          // buffered data reaches the server, undoing an earlier time update.
+          guard ms_sync(output) == 0 else { throw ShelfError.posix("同步目标 \(m.relative)", errno) }
           guard ms_time(output, m.stamp.seconds, m.stamp.nanos) == 0 else {
             throw ShelfError.posix("保留修改时间 \(m.relative)", errno)
           }
-          guard ms_sync(output) == 0 else { throw ShelfError.posix("同步目标 \(m.relative)", errno) }
         } catch {
           close(input)
           close(output)
@@ -228,6 +230,7 @@ public final class TransferEngine {
         close(input)
         close(output)
         try dst.renameOwned(part, toRoot: dst, to: target)
+        try keepModified(dst, target, m)
         job.hashes[m.relative] = hasher.finalize().map { String(format: "%02x", $0) }.joined()
         job.currentMember = nil
         job.currentMemberBytes = nil
@@ -353,15 +356,26 @@ public final class TransferEngine {
         }
         if !parentPath(to).isEmpty { try dst.mkdir(parentPath(to)) }
         try dst.renameOwned(from, toRoot: dst, to: to)
+        try keepModified(dst, to, m)
         try hook?(.afterClaimedMember, job)
       } else {
         guard try dst.exists(to) else {
           throw ShelfError.message("发布状态不明：成员在暂存与正式目标均不存在：\(m.relative)；保留源")
         }
+        try keepModified(dst, to, m)
       }
     }
     guard claim.sameIdentity(try dst.stamp(job.targetName), ignoreDevice: job.destination.isSMB)
     else { throw ShelfError.message("正式目标目录在发布期间被替换；保留两端") }
+  }
+  /// A network volume can restamp a file when it is closed or renamed, so the
+  /// source modification time is re-applied at the file's settled path.
+  func keepModified(_ fs: SafeRoot, _ path: String, _ member: Member) throws {
+    if member.stamp.modifiedWithinTolerance(try fs.stamp(path)) { return }
+    try fs.setModified(path, seconds: member.stamp.seconds, nanos: member.stamp.nanos)
+    guard member.stamp.modifiedWithinTolerance(try fs.stamp(path)) else {
+      throw ShelfError.message("目标卷未能保留修改时间：\(member.relative)；保留源文件")
+    }
   }
   func checkpoint(_ job: TransferJob, control: TaskControl, requireSource: Bool = true) throws {
     try control.check()
@@ -548,7 +562,7 @@ public final class TransferEngine {
         try src.renameOwned(m.source, toRoot: src, to: held)
       }
       let heldStamp = try src.stamp(held)
-      guard m.stamp.sameFile(heldStamp, ignoreDevice: job.source.isSMB),
+      guard m.stamp.sameMovedFile(heldStamp, smb: job.source.isSMB),
         try timedHash(src, held, job, control) == hash
       else {
         if !(try src.exists(m.source)) { try? src.renameClaimingFile(held, toRoot: src, to: m.source) }

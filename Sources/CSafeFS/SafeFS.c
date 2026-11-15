@@ -144,6 +144,11 @@ int ms_unlink(int root,const char *path,int directory){char l[PATH_MAX];int p=pa
     int r=unlinkat(p,l,directory?AT_REMOVEDIR:0),e=errno;
     if(!r && fsync(p)<0){r=-1;e=errno;}close(p);errno=e;return r;}
 int ms_time(int fd,int64_t seconds,int64_t nanos){struct timespec t[2]={{0,UTIME_OMIT},{seconds,nanos}};return futimens(fd,t);}
+int ms_time_path(int root,const char *path,int64_t seconds,int64_t nanos){
+    char l[PATH_MAX];int p=parent(root,path,l);if(p<0)return -1;
+    struct timespec t[2]={{0,UTIME_OMIT},{seconds,nanos}};
+    int r=utimensat(p,l,t,AT_SYMLINK_NOFOLLOW),e=errno;close(p);errno=e;return r;
+}
 int ms_sync(int fd){return fsync(fd);}
 int ms_has_ancestor(int root, uint64_t device, uint64_t inode) {
     int current=dup(root); if(current<0)return -1;
