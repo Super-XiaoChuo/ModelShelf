@@ -237,7 +237,7 @@ public final class SafeRoot {
     // Verification must read what the volume actually stores. Without this a
     // file that was just written is served from the local cache (measured on
     // a mounted SMB share: the read-back never reached the server).
-    _ = fcntl(f, F_NOCACHE, 1)
+    guard fcntl(f, F_NOCACHE, 1) == 0 else { throw ShelfError.posix("关闭读缓存 \(relative)", errno) }
     return try streamHash(f, checkpoint: checkpoint)
   }
   public func removeOwnedTree(_ relative: String) throws {  // Only callers that validated the per-job ownership token may call this.

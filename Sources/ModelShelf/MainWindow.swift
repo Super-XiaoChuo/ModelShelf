@@ -246,7 +246,7 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
       let key =
         filtered.map { $0.id + String($0.size) + $0.issues.joined() }.joined()
         + incoming.map { $0.id + $0.state.rawValue }.joined()
-        + model.jobs.map { $0.id + $0.state.rawValue + $0.displayStateLabel(active: model.activeID == $0.id) }.joined() + String(online)
+        + model.jobs.map { $0.id + $0.state.rawValue + $0.displayStateLabel(active: model.activeID == $0.id) }.joined() + String(online) + String(model.online[1 - side])
         + String(model.operationBusy) + q + (root?.id ?? "") + sortKey
       if key != panelKeys[side] {
         panelKeys[side] = key
@@ -254,16 +254,29 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
         for p in filtered {
           let job = model.pendingJob(for: p)
           let cleanup = model.sourceCleanupJob(for: p)
+          // A package that merely shares its name with an unfinished task on
+          // the other side is not that task's package: keep its own state and
+          // only say why it is locked.
+          let bystander = job.map { $0.source.id != p.rootID && !$0.published } ?? false
+          let own = p.issues.first ?? "完整"
           let phase =
             !online
-            ? "离线缓存 · 禁止操作" : job.map { $0.displayStateLabel(active: model.activeID == $0.id) }
-              ?? (p.issues.first ?? "完整 · 可移动")
+            ? "离线缓存 · 禁止操作"
+            : bystander
+              ? "\(own) · 同名任务未结束，暂不可操作"
+              : job.map { $0.displayStateLabel(active: model.activeID == $0.id) }
+                ?? (p.issues.first ?? "完整 · 可移动")
           let state = phase + (cleanup == nil ? "" : " · 原整包清单 · 剩余源/暂存待核对")
           let tone: CardTone =
-            !online ? .offline : job.map { self.tone($0) } ?? (p.issues.isEmpty ? .ready : .error)
+            !online
+            ? .offline
+            : bystander
+              ? (p.issues.isEmpty ? .attention : .error)
+              : job.map { self.tone($0) } ?? (p.issues.isEmpty ? .ready : .error)
           let card = CardView(
             package: p, side: side, state: state, tone: tone,
-            enabled: online && !model.busy(p) && p.movable,
+            enabled: online && model.online[1 - side] && model.root(1 - side) != nil
+              && !model.busy(p) && p.movable,
             details: { [weak self] in self?.details(p, side: side) },
             delete: { [weak self] in self?.confirmDelete(p, side: side) },
             move: { [weak self] in self?.model.enqueue(p, from: side) })
@@ -276,7 +289,10 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
           }
           cards.append(card)
         }
-        for j in incoming {
+        // Nothing has been written for a task stopped by a name conflict;
+        // a second card with the same name would only confuse.
+        for j in incoming
+        where !(j.completedBytes == 0 && shown.contains { $0.name == j.package.name }) {
           cards.insert(
             CardView(
               package: j.package, side: side,
@@ -322,7 +338,10 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
   func renderTasks() {
     let visible = visibleTasks
     let pending = visible.filter { !$0.state.terminal }
-    taskCount.set(pending.isEmpty ? "空闲" : "\(pending.count) 个进行中", pending.isEmpty ? .systemGray : .controlAccentColor)
+    let running = pending.contains { $0.id == model.activeID }
+    taskCount.set(
+      pending.isEmpty ? "空闲" : running ? "\(pending.count) 个进行中" : "\(pending.count) 个待处理",
+      pending.isEmpty ? .systemGray : running ? .controlAccentColor : .systemOrange)
     taskCount.frame.size.width = max(24, taskCount.fittingWidth)
     let width = taskScroll.contentSize.width
     taskDocument.frame = NSRect(
@@ -485,6 +504,10 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
     if let view = settingsController?.window?.contentView as? SettingsView { view.reload() }
   }
   func recoveryPicker() {
+    guard model.activeID == nil, !model.operationBusy else {
+      alert("有任务或操作正在进行，结束后再查看待恢复记录。")
+      return
+    }
     model.loadRecoveryRecords { [weak self] records in
       guard let self else { return }
       guard !records.isEmpty else { self.alert("没有待恢复记录。"); return }

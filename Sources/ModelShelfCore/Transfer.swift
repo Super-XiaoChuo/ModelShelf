@@ -28,6 +28,9 @@ public final class TransferEngine {
   /// Size and modification time of each target member as observed around its
   /// SHA-256 read-back in this run.
   private var verifiedStamps = [String: Stamp]()
+  /// Members whose source content was hashed in this run. Only these may be
+  /// removed on the strength of an unchanged size and modification time.
+  private var sourceHashed = Set<String>()
   /// Light confirmation of an already hashed target member: unchanged size and
   /// exact modification time. Anything else (including a server that restamped
   /// the file while it was moved into place) is settled by hashing it again.
@@ -104,6 +107,7 @@ public final class TransferEngine {
     var job = initial
     contentVerified = false
     verifiedStamps = [:]
+    sourceHashed = []
     copyElapsed = 0
     verifyElapsed = 0
     baseCopy = initial.copySeconds
@@ -203,6 +207,7 @@ public final class TransferEngine {
             if now.size == seen.size, now.seconds == seen.seconds, now.nanos == seen.nanos {
               verifiedStamps[m.relative] = now
             }
+            sourceHashed.insert(m.relative)
             job.reused.append(m.relative)
             job.completedBytes += m.stamp.size
             job.currentMember = nil
@@ -260,6 +265,9 @@ public final class TransferEngine {
           guard m.stamp.sameFile(try stampFD(input), ignoreDevice: job.source.isSMB),
             m.stamp.sameFile(try src.stamp(m.source), ignoreDevice: job.source.isSMB)
           else { throw ShelfError.message("源变化：\(m.source)") }
+          guard (job.currentMemberBytes ?? 0) == m.stamp.size else {
+            throw ShelfError.message("复制读取 \(m.source)：读到的长度与源文件大小不一致")
+          }
           // Flush first: a network volume may stamp the file again when the
           // buffered data reaches the server, undoing an earlier time update.
           guard ms_sync(output) == 0 else { throw ShelfError.posix("同步目标 \(m.relative)", errno) }
@@ -276,6 +284,7 @@ public final class TransferEngine {
         try dst.renameOwned(part, toRoot: dst, to: target)
         try keepModified(dst, target, m)
         job.hashes[m.relative] = hasher.finish()
+        sourceHashed.insert(m.relative)
         job.currentMember = nil
         job.currentMemberBytes = nil
         try emit(&job)
@@ -637,16 +646,28 @@ public final class TransferEngine {
           throw ShelfError.message("正式目标已损坏；停止源清理：\(m.relative)")
         }
       }
+      // The source may only skip its SHA-256 when this very run hashed it and
+      // it is quarantined now. A member left in quarantine by an earlier
+      // process, or a source this run never read, is always hashed.
+      var lightSource = light && sourceHashed.contains(m.relative)
       if !(try src.exists(held)) {
         guard m.stamp.sameFile(try src.stamp(m.source), ignoreDevice: job.source.isSMB),
-          try light || timedHash(src, m.source, job, control) == hash
+          try lightSource || timedHash(src, m.source, job, control) == hash
         else { throw ShelfError.message("源变化：\(m.source)") }
         // Exclusive quarantine + post-rename validation closes the check/unlink replacement race.
         try src.renameOwned(m.source, toRoot: src, to: held)
+      } else {
+        lightSource = false
       }
       let heldStamp = try src.stamp(held)
+      // Identity alone is weak on SMB (size and type): without a hash the
+      // quarantined file must still carry the exact recorded time.
+      if lightSource,
+        heldStamp.size != m.stamp.size || heldStamp.seconds != m.stamp.seconds
+          || heldStamp.nanos != m.stamp.nanos
+      { lightSource = false }
       guard m.stamp.sameMovedFile(heldStamp, smb: job.source.isSMB),
-        try light || timedHash(src, held, job, control) == hash
+        try lightSource || timedHash(src, held, job, control) == hash
       else {
         if !(try src.exists(m.source)) { try? src.renameClaimingFile(held, toRoot: src, to: m.source) }
         throw ShelfError.message("源变化：清理暂存成员不匹配，已保留 \(held)")

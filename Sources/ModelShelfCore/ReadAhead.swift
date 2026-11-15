@@ -43,9 +43,20 @@ final class ReadAhead {
       nextClaim += 1
       let buffer = free.removeLast()
       cond.unlock()
-      var n = 0
-      repeat { n = pread(fd, buffer, chunk, off_t(index) * off_t(chunk)) } while n < 0 && errno == EINTR
-      let code = errno
+      // Fill the chunk: a short read is only the end of the file when the
+      // next read at that offset returns nothing.
+      var n = 0, code: Int32 = 0
+      while n < chunk {
+        let got = pread(fd, buffer.advanced(by: n), chunk - n, off_t(index) * off_t(chunk) + off_t(n))
+        if got < 0 {
+          if errno == EINTR { continue }
+          code = errno
+          n = -1
+          break
+        }
+        if got == 0 { break }
+        n += got
+      }
       cond.lock()
       if n > 0 {
         ready[index] = (buffer, n)

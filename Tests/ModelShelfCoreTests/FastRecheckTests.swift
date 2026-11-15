@@ -101,6 +101,30 @@ final class FastRecheckTests: XCTestCase {
     XCTAssertTrue(result.error?.contains("SHA-256") == true, result.error ?? "")
     XCTAssertTrue(try local.openVerified().exists("Model/config.json"))
   }
+  func testResumedPublishedTaskHashesSourceAgain() throws {
+    let p = try package()
+    engine.hook = { event, _ in
+      if event == .afterPublish { throw ShelfError.message("模拟发布后退出") }
+    }
+    let stopped = engine.run(TransferJob(source: local, destination: remote, package: p))
+    XCTAssertEqual(stopped.state, .cleanupPending)
+    // Change the source in place, keeping size and modification time. The new
+    // process never read this source, so only a content hash can protect it.
+    let path = join(local.path, "Model/config.json")
+    var info = stat()
+    XCTAssertEqual(stat(path, &info), 0)
+    let fd = open(path, O_WRONLY)
+    _ = "[]".withCString { write(fd, $0, 2) }
+    var times = [info.st_atimespec, info.st_mtimespec]
+    XCTAssertEqual(futimens(fd, &times), 0)
+    close(fd)
+    let next = TransferEngine(store: store)
+    next.recheck = .stamps
+    let result = next.run(stopped)
+    XCTAssertNotEqual(result.state, .completed)
+    XCTAssertTrue(result.error?.contains("源变化") == true, result.error ?? "")
+    XCTAssertEqual(try local.openVerified().read("Model/config.json"), Data("[]".utf8))
+  }
   func testReadErrorAndEmptyFileThroughPipeline() throws {
     let fs = try local.openVerified()
     try fs.mkdir("Tiny")

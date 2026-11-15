@@ -27,7 +27,8 @@ public func relativeSafe(_ path: String) -> Bool {
 public func join(_ a: String, _ b: String) -> String { a.isEmpty ? b : a + "/" + b }
 public func parentPath(_ path: String) -> String { (path as NSString).deletingLastPathComponent }
 public func bytesText(_ bytes: Int64) -> String {
-  ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+  if bytes == 0 { return "0 bytes" }
+  return ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
 }
 public struct Stamp: Codable, Equatable {
   public var device: UInt64, inode: UInt64, size: UInt64, seconds: Int64, nanos: Int64,

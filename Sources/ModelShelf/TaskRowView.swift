@@ -64,7 +64,7 @@ final class TaskRowView: SurfaceView {
 
   init() {
     infoButton = ActionButton("", symbol: "info.circle", look: .bare, {})
-    pauseButton = ActionButton("", look: .tinted, {})
+    pauseButton = ActionButton("", look: .accent, {})
     cancelButton = ActionButton("", {})
     renameButton = ActionButton("改名", symbol: "pencil", {})
     super.init(frame: .zero)
