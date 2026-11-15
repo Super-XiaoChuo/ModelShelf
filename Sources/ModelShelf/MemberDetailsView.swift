@@ -42,8 +42,8 @@ final class MemberDetailsView: FlippedView, NSTableViewDataSource, NSTableViewDe
       issue, size: ShelfStyle.captionSize, lines: 2,
       color: package.issues.isEmpty ? .systemGreen : .systemRed)
     integrity.toolTip = issue
-    moveButton = ActionButton(side == 0 ? "移到 NAS" : "移到 Mac", move)
-    deleteButton = ActionButton("删除当前侧模型包…", delete)
+    moveButton = ActionButton(side == 0 ? "移到 NAS" : "移到 Mac", symbol: side == 0 ? "arrow.right" : "arrow.left", look: .accent, move)
+    deleteButton = ActionButton("删除当前侧模型包…", symbol: "trash", look: .danger, delete)
     super.init(frame: .zero)
     for view in [heading, summary, location, integrity, scroll, moveButton, deleteButton] {
       addSubview(view)

@@ -1,0 +1,174 @@
+import AppKit
+import ModelShelfCore
+
+/// Settings window: library locations, verification strength, recovery.
+final class SettingsView: FlippedView {
+  private weak var main: MainWindow?
+  private(set) var preferredHeight: CGFloat = 400
+  private let width: CGFloat = 560, inset: CGFloat = 24
+  init(main: MainWindow) {
+    self.main = main
+    super.init(frame: NSRect(x: 0, y: 0, width: 560, height: 400))
+    reload()
+  }
+  required init?(coder: NSCoder) { fatalError() }
+
+  private func section(_ title: String, _ y: inout CGFloat) {
+    let field = label(title, size: 12, bold: true, color: .secondaryLabelColor)
+    field.frame = NSRect(x: inset, y: y, width: width - inset * 2, height: 16)
+    addSubview(field)
+    y += 24
+  }
+  private func note(_ text: String, _ y: inout CGFloat, indent: CGFloat = 0) {
+    let field = multilineLabel(text, size: ShelfStyle.captionSize, lines: 6, color: .secondaryLabelColor)
+    let w = width - inset * 2 - indent
+    field.preferredMaxLayoutWidth = w
+    let h = ceil(field.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: w, height: 400)).height ?? 32)
+    field.frame = NSRect(x: inset + indent, y: y, width: w, height: h)
+    addSubview(field)
+    y += h + 10
+  }
+  /// One location row inside a rounded group.
+  private func row(
+    _ group: SurfaceView, _ index: Int, tile: (NSColor, NSColor, String), title: String,
+    path: String, current: Bool, buttons: [ActionButton]
+  ) {
+    let y = CGFloat(index) * 52
+    let w = group.bounds.width
+    let icon = IconTile()
+    icon.set(tile.0, tile.1, tile.2)
+    icon.frame = NSRect(x: 12, y: y + 11, width: 30, height: 30)
+    group.addSubview(icon)
+    var right = w - 10
+    for button in buttons {
+      let bw = button.fittingWidth
+      button.frame = NSRect(x: right - bw, y: y + 13, width: bw, height: 26)
+      group.addSubview(button)
+      right -= bw + 6
+    }
+    let name = label(title, size: 13, bold: true)
+    let nameWidth = min(ceil(name.attributedStringValue.size().width) + 6, right - 60 - 60)
+    name.frame = NSRect(x: 52, y: y + 8, width: nameWidth, height: 18)
+    group.addSubview(name)
+    if current {
+      let pill = Pill()
+      pill.showsDot = false
+      pill.set("当前", .controlAccentColor)
+      pill.frame = NSRect(x: name.frame.maxX + 6, y: y + 8, width: pill.fittingWidth, height: 18)
+      group.addSubview(pill)
+    }
+    let detail = label(path, size: ShelfStyle.captionSize, color: .secondaryLabelColor)
+    detail.lineBreakMode = .byTruncatingMiddle
+    detail.toolTip = path
+    detail.frame = NSRect(x: 52, y: y + 28, width: right - 60, height: 15)
+    group.addSubview(detail)
+    if index > 0 {
+      let line = SurfaceView(frame: NSRect(x: 52, y: y, width: w - 52, height: 1))
+      line.fill = ShelfStyle.hairline
+      group.addSubview(line)
+    }
+  }
+  func reload() {
+    subviews.forEach { $0.removeFromSuperview() }
+    guard let main else { return }
+    let model = main.model
+    var y: CGFloat = 20
+    section("模型库位置", &y)
+    let locations = model.remoteLocations
+    let rows = 1 + max(1, locations.count)
+    let group = SurfaceView(
+      frame: NSRect(x: inset, y: y, width: width - inset * 2, height: CGFloat(rows) * 52))
+    group.radius = 12
+    group.fill = ShelfStyle.surface
+    group.stroke = ShelfStyle.hairline
+    addSubview(group)
+    row(
+      group, 0, tile: (.systemBlue, .systemIndigo, "laptopcomputer"), title: "Mac 模型库",
+      path: model.config.local?.path ?? "尚未选择", current: false,
+      buttons: [
+        ActionButton(model.config.local == nil ? "选择…" : "更改…") { [weak main] in
+          main?.choose(0)
+          main?.settingsChanged()
+        }
+      ])
+    if locations.isEmpty {
+      row(
+        group, 1, tile: (.systemTeal, .systemBlue, "externaldrive.fill"), title: "NAS 位置",
+        path: "尚未添加；先在访达连接 NAS 共享", current: false, buttons: [])
+    }
+    let currentID = model.root(1)?.id
+    for (i, location) in locations.enumerated() {
+      var buttons = [ActionButton]()
+      if location.id != currentID {
+        buttons.append(
+          ActionButton("移除", look: .danger) { [weak main] in
+            let a = NSAlert()
+            a.messageText = "不再显示这个 NAS 位置？"
+            a.informativeText = "\(location.path)\n\n只移除 ModelShelf 里保存的位置，NAS 上的文件不会被改动或删除。"
+            a.addButton(withTitle: "移除位置")
+            a.addButton(withTitle: "取消")
+            if a.runModal() == .alertFirstButtonReturn {
+              main?.model.removeRemote(id: location.id)
+              main?.settingsChanged()
+            }
+          })
+        buttons.append(
+          ActionButton("设为当前") { [weak main] in
+            main?.model.selectRemote(id: location.id)
+            main?.settingsChanged()
+          })
+      }
+      row(
+        group, 1 + i, tile: (.systemTeal, .systemBlue, "externaldrive.fill"),
+        title: location.displayName, path: location.path, current: location.id == currentID,
+        buttons: buttons)
+    }
+    y += group.frame.height + 10
+    let add = ActionButton("添加 NAS 位置…", symbol: "plus") { [weak main] in
+      main?.choose(1)
+      main?.settingsChanged()
+    }
+    add.frame = NSRect(x: inset, y: y, width: add.fittingWidth, height: 28)
+    addSubview(add)
+    let connect = ActionButton("连接 NAS 共享…", symbol: "network") { [weak main] in main?.connectNAS() }
+    connect.frame = NSRect(x: add.frame.maxX + 8, y: y, width: connect.fittingWidth, height: 28)
+    addSubview(connect)
+    y += 38
+    note("可以保存多个 NAS 位置（例如 SSD 卷和 HDD 卷上的目录）。拖到 NAS 的模型进入“当前”位置；已有任务保持创建时的位置。密码由系统保管，应用不保存。", &y)
+
+    y += 6
+    section("校验", &y)
+    let strict = NSButton(checkboxWithTitle: "清理源之前，把目标和源再各完整哈希一遍（更慢）", target: self, action: #selector(toggleStrict(_:)))
+    strict.state = (model.config.strictRecheck ?? false) ? .on : .off
+    strict.font = .systemFont(ofSize: 13)
+    strict.frame = NSRect(x: inset, y: y, width: width - inset * 2, height: 20)
+    addSubview(strict)
+    y += 26
+    note("无论是否开启：每个文件写入后都会从目标真正读回（不经本机缓存）做 SHA-256 校验，全部通过并发布完整目标后才清理源。默认在清理前再确认两侧的大小和修改时间没有变化；不一致时自动改为重新哈希。", &y, indent: 20)
+
+    y += 6
+    section("删除与恢复", &y)
+    let recover = ActionButton("查看待恢复记录…", symbol: "arrow.uturn.backward") { [weak main] in main?.recoveryPicker() }
+    recover.frame = NSRect(x: inset, y: y, width: recover.fittingWidth, height: 28)
+    addSubview(recover)
+    y += 38
+    note("Mac 侧删除进入系统废纸篓；NAS 侧删除每次确认后永久删除。拖拽或“移到…”执行的是移动：目标校验通过后源会被清理。", &y)
+
+    preferredHeight = y + 14
+    if let window, abs(window.contentLayoutRect.height - preferredHeight) > 0.5 {
+      var frame = window.frame
+      let target = window.frameRect(forContentRect: NSRect(x: 0, y: 0, width: width, height: preferredHeight))
+      frame.origin.y += frame.height - target.height
+      frame.size = target.size
+      window.setFrame(frame, display: true)
+    }
+    setFrameSize(NSSize(width: width, height: preferredHeight))
+  }
+  @objc private func toggleStrict(_ sender: NSButton) {
+    guard let main else { return }
+    main.model.config.strictRecheck = sender.state == .on
+    do { try main.model.store.saveConfig(main.model.config) } catch {
+      main.alert(error.localizedDescription)
+    }
+  }
+}

@@ -3,44 +3,76 @@ import ModelShelfCore
 import ModelShelfDesktop
 
 final class MainWindow: NSWindowController, NSSearchFieldDelegate {
-  let model: Coordinator, rootView = FlippedView(), search = NSSearchField(),
-    heading = label("模型库", size: ShelfStyle.titleSize, bold: true),
+  let model: Coordinator, rootView = FlippedView(), backdrop = NSVisualEffectView(),
+    search = NSSearchField(), brandIcon = IconTile(),
+    heading = label("ModelShelf", size: ShelfStyle.titleSize, bold: true),
     notice = label(
-      "逐文件校验并发布完整目标后才清源 · 显示逻辑大小，不代表实际释放空间", size: ShelfStyle.captionSize,
-      color: .secondaryLabelColor)
+      "逐文件 SHA-256 校验并发布完整目标后才清理源 · 显示逻辑大小，不代表实际释放空间",
+      size: ShelfStyle.captionSize, color: .tertiaryLabelColor),
+    noticeIcon = NSImageView()
   var panels = [LibraryPanel](), panelKeys = ["", ""], detailsWindows = [NSWindowController]()
   private var taskCountAtLastLayout = -1
-  private var visibleTaskCount: Int {
-    model.jobs.filter { !$0.state.terminal }.count
-      + min(3, model.jobs.filter { $0.state.terminal }.count)
+  private var visibleTasks: [TransferJob] {
+    model.jobs.filter { !$0.state.terminal }.sorted { $0.created < $1.created }
+      + model.jobs.filter { $0.state.terminal }.sorted { $0.updated > $1.updated }.prefix(3)
   }
-  let taskScroll = NSScrollView(), taskDocument = FlippedView(), taskDivider = NSBox()
-  let taskHeading = label("传输任务", bold: true)
+  /// Changes whenever the task strip needs a different height.
+  private var visibleTaskCount: Int {
+    visibleTasks.reduce(0) { $0 + Int(TaskRowView.height($1)) + 1000 }
+  }
+  let taskScroll = NSScrollView(), taskDocument = FlippedView()
+  let taskHeading = label("传输任务", size: 13.5, bold: true), taskCount = Pill()
   let taskHint = label(
-    "单包顺序搬运 · 未完成成员从头重传", size: ShelfStyle.captionSize, color: .secondaryLabelColor)
-  var refreshButton: ActionButton!, settingsButton: ActionButton!, connectButton: ActionButton!
+    "单包顺序搬运 · 未完成成员从头重传", size: ShelfStyle.captionSize, color: .tertiaryLabelColor)
+  let taskEmpty = label("把一张卡片拖到另一侧，或点卡片上的“移到…”，移动整个模型包。", color: .secondaryLabelColor)
+  private var taskRows = [String: TaskRowView]()
+  var refreshButton: ActionButton!, settingsButton: ActionButton!, connectButton: ActionButton!,
+    sortButton: ActionButton!
+  private var settingsController: NSWindowController?
+  /// "name", "size" or "date"; remembered between launches.
+  private var sortKey: String {
+    get { UserDefaults.standard.string(forKey: "packageSort") ?? "name" }
+    set { UserDefaults.standard.set(newValue, forKey: "packageSort") }
+  }
   init(model: Coordinator) {
     self.model = model
     let window = NSWindow(
       contentRect: NSRect(x: 0, y: 0, width: 1440, height: 960),
-      styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false
+      styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+      backing: .buffered, defer: false
     )
     window.title = "ModelShelf · 模型库"
+    window.titleVisibility = .hidden
+    window.titlebarAppearsTransparent = true
+    // An empty unified toolbar gives the taller title bar that centers the
+    // window buttons on the header row.
+    window.toolbar = NSToolbar(identifier: "main")
+    window.toolbarStyle = .unified
     window.minSize = NSSize(width: 1200, height: 780)
     window.isReleasedWhenClosed = false
     super.init(window: window)
     window.contentView = rootView
-    rootView.wantsLayer = true
-    rootView.layer?.backgroundColor = NSColor(calibratedWhite: 0.985, alpha: 1).cgColor
-    window.appearance = NSAppearance(named: .aqua)
+    backdrop.material = .underWindowBackground
+    backdrop.blendingMode = .behindWindow
+    backdrop.state = .followsWindowActiveState
+    rootView.addSubview(backdrop)
+    brandIcon.set(.systemIndigo, .systemBlue, "shippingbox.fill")
+    rootView.addSubview(brandIcon)
     rootView.addSubview(heading)
     search.placeholderString = "搜索两侧模型包"
     search.delegate = self
+    search.controlSize = .large
     rootView.addSubview(search)
-    refreshButton = ActionButton("刷新") { [weak self] in self?.model.refresh() }
-    settingsButton = ActionButton("设置") { [weak self] in self?.settings() }
-    connectButton = ActionButton("连接 NAS") { [weak self] in self?.connectNAS() }
-    [refreshButton!, settingsButton!, connectButton!].forEach { rootView.addSubview($0) }
+    refreshButton = ActionButton("", symbol: "arrow.clockwise") { [weak self] in self?.model.refresh() }
+    refreshButton.toolTip = "重新扫描两侧模型库"
+    refreshButton.setAccessibilityLabel("刷新")
+    settingsButton = ActionButton("", symbol: "gearshape") { [weak self] in self?.settings() }
+    settingsButton.toolTip = "设置"
+    settingsButton.setAccessibilityLabel("设置")
+    connectButton = ActionButton("连接 NAS", symbol: "network") { [weak self] in self?.connectNAS() }
+    sortButton = ActionButton("排序", symbol: "arrow.up.arrow.down") { [weak self] in self?.showSortMenu() }
+    sortButton.toolTip = "模型包排序方式"
+    [refreshButton!, settingsButton!, connectButton!, sortButton!].forEach { rootView.addSubview($0) }
     for side in 0...1 {
       let p = LibraryPanel(
         side: side, choose: { [weak self] in self?.choose(side) },
@@ -54,12 +86,16 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
     }
     ShelfStyle.configureScroll(taskScroll)
     taskScroll.documentView = taskDocument
+    taskDocument.addSubview(taskEmpty)
     rootView.addSubview(taskScroll)
+    noticeIcon.image = NSImage(systemSymbolName: "checkmark.shield", accessibilityDescription: nil)
+    noticeIcon.contentTintColor = .tertiaryLabelColor
+    rootView.addSubview(noticeIcon)
     rootView.addSubview(notice)
     notice.toolTip = notice.stringValue
-    taskDivider.boxType = .separator
     taskHint.alignment = .right
-    for view in [taskHeading, taskHint, taskDivider] { rootView.addSubview(view) }
+    taskCount.showsDot = false
+    for view in [taskHeading, taskCount, taskHint] as [NSView] { rootView.addSubview(view) }
     NotificationCenter.default.addObserver(
       self, selector: #selector(layout), name: NSWindow.didResizeNotification, object: window)
     model.onChange = { [weak self] in self?.refreshUI() }
@@ -74,66 +110,122 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
     let w = rootView.bounds.width
     let h = rootView.bounds.height
     let inset = ShelfStyle.pageInset
-    heading.frame = NSRect(x: inset, y: 20, width: 180, height: 32)
-    settingsButton.frame = NSRect(
-      x: w - inset - 88, y: 20, width: 88, height: ShelfStyle.buttonHeight)
-    refreshButton.frame = NSRect(
-      x: settingsButton.frame.minX - 84, y: 20, width: 72, height: ShelfStyle.buttonHeight)
-    connectButton.frame = NSRect(
-      x: refreshButton.frame.minX - 116, y: 20, width: 104, height: ShelfStyle.buttonHeight)
-    let searchWidth = min(380, max(280, w * 0.25))
-    search.frame = NSRect(
-      x: connectButton.frame.minX - 16 - searchWidth, y: 22,
-      width: searchWidth, height: 28)
+    backdrop.frame = rootView.bounds
+    // Header row, vertically centered on the window buttons.
+    let rowY: CGFloat = 12
+    brandIcon.frame = NSRect(x: 88, y: rowY, width: 28, height: 28)
+    heading.frame = NSRect(x: 124, y: rowY + 4, width: 120, height: 20)
+    var right = w - inset
+    for button in [settingsButton!, refreshButton!, connectButton!, sortButton!] {
+      let width = button.title.isEmpty ? 32 : button.fittingWidth
+      button.frame = NSRect(x: right - width, y: rowY, width: width, height: ShelfStyle.buttonHeight)
+      right -= width + 8
+    }
+    let searchWidth = min(360, max(240, w * 0.24))
+    search.frame = NSRect(x: right - 4 - searchWidth, y: rowY - 1, width: searchWidth, height: 30)
     let taskCount = visibleTaskCount
     taskCountAtLastLayout = taskCount
-    let taskContentHeight: CGFloat = taskCount == 0 ? 48
-      : CGFloat(taskCount) * (ShelfStyle.taskRowHeight + ShelfStyle.taskRowGap) - ShelfStyle.taskRowGap
+    let rows = visibleTasks
+    let taskContentHeight: CGFloat =
+      rows.isEmpty
+      ? 44
+      : rows.reduce(0) { $0 + TaskRowView.height($1) + ShelfStyle.taskRowGap } - ShelfStyle.taskRowGap
     // Give unused task space back to the libraries; multiple tasks still scroll.
-    let taskBodyHeight = min(taskContentHeight, min(256, max(ShelfStyle.taskRowHeight, h * 0.24)))
-    let footerTop = h - 40
-    let taskTop = footerTop - 16 - taskBodyHeight - 32
-    let panelWidth = (w - 48 - ShelfStyle.columnGap) / 2
+    let taskBodyHeight = min(
+      taskContentHeight, min(2 * ShelfStyle.taskRowHeight + ShelfStyle.taskRowGap + 24, max(ShelfStyle.taskRowHeight, h * 0.27)))
+    let footerTop = h - 30
+    let taskTop = footerTop - 10 - taskBodyHeight - 30
+    let panelWidth = (w - inset * 2 - ShelfStyle.columnGap) / 2
     for side in 0...1 {
       panels[side].frame = NSRect(
-        x: 24 + CGFloat(side) * (panelWidth + ShelfStyle.columnGap),
-        y: 72, width: panelWidth, height: taskTop - 92)
+        x: inset + CGFloat(side) * (panelWidth + ShelfStyle.columnGap),
+        y: ShelfStyle.headerHeight, width: panelWidth,
+        height: taskTop - 14 - ShelfStyle.headerHeight)
     }
-    taskDivider.frame = NSRect(x: inset, y: taskTop - 10, width: w - inset * 2, height: 1)
-    taskHeading.frame = NSRect(x: inset, y: taskTop, width: 220, height: 24)
-    taskHint.frame = NSRect(x: 260, y: taskTop + 2, width: w - 260 - inset, height: 20)
-    taskScroll.frame = NSRect(x: 24, y: taskTop + 32, width: w - 48, height: taskBodyHeight)
-    notice.frame = NSRect(x: inset, y: footerTop, width: w - inset * 2, height: 20)
+    taskHeading.frame = NSRect(x: inset + 6, y: taskTop, width: 62, height: 20)
+    self.taskCount.frame = NSRect(
+      x: taskHeading.frame.maxX + 4, y: taskTop + 1, width: max(24, self.taskCount.fittingWidth), height: 18)
+    taskHint.frame = NSRect(x: 320, y: taskTop + 3, width: w - 320 - inset - 6, height: 16)
+    taskScroll.frame = NSRect(x: inset, y: taskTop + 30, width: w - inset * 2, height: taskBodyHeight)
+    let noticeWidth = min(w - inset * 2 - 24, ceil(notice.attributedStringValue.size().width) + 8)
+    let noticeX = (w - noticeWidth - 20) / 2
+    noticeIcon.frame = NSRect(x: noticeX, y: footerTop + 2, width: 14, height: 14)
+    notice.frame = NSRect(x: noticeX + 20, y: footerTop, width: noticeWidth, height: 18)
     renderTasks()
   }
   func controlTextDidChange(_ obj: Notification) { refreshUI() }
+  private func showSortMenu() {
+    let menu = NSMenu()
+    for (key, title) in [("name", "按名称"), ("size", "按大小（大的在前）"), ("date", "按修改时间（新的在前）")] {
+      let item = ActionItem(title) { [weak self] in
+        self?.sortKey = key
+        self?.panelKeys = ["", ""]
+        self?.refreshUI()
+      }
+      item.state = sortKey == key ? .on : .off
+      menu.addItem(item)
+    }
+    menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sortButton.bounds.height + 4), in: sortButton)
+  }
+  private func sorted(_ packages: [ModelPackage]) -> [ModelPackage] {
+    switch sortKey {
+    case "size": return packages.sorted { ($0.size, $1.name) > ($1.size, $0.name) }
+    case "date": return packages.sorted { $0.modified > $1.modified }
+    default: return packages
+    }
+  }
+  private func tone(_ job: TransferJob) -> CardTone {
+    if job.state == .failed || job.state == .sourceChanged { return .error }
+    if job.state == .paused || job.state == .publicationUnknown || job.state == .cleanupPending
+      || job.state == .temporaryCleanupPending
+    { return .attention }
+    return .busy
+  }
   func refreshUI() {
     for side in 0...1 {
       let panel = panels[side]
       let root = model.root(side)
+      let online = model.online[side]
       panel.statusField.stringValue = model.status[side]
-      panel.statusField.toolTip = model.status[side]
-      panel.pathField.stringValue = root?.path ?? "尚未选择模型库"
+      if root == nil {
+        panel.statusPill.set("未配置", .systemGray)
+      } else if online {
+        panel.statusPill.set("已连接", .systemGreen)
+      } else {
+        panel.statusPill.set("未连接", .systemRed)
+      }
+      panel.statusPill.toolTip = model.status[side]
+      panel.pathField.stringValue = root?.path ?? (side == 0 ? "尚未选择 Mac 模型库" : "尚未选择 NAS 上的目录")
+      panel.pathField.toolTip = online ? root?.path : model.status[side]
       if side == 1 {
         let count = model.remoteLocations.count
         panel.titleField.stringValue =
           count > 1
-          ? "NAS 模型库 · \(((root?.path ?? "") as NSString).lastPathComponent) · 位置 \((model.remoteLocations.firstIndex { $0.id == root?.id } ?? 0) + 1)/\(count)"
+          ? "NAS · \(((root?.path ?? "") as NSString).lastPathComponent) · 位置 \((model.remoteLocations.firstIndex { $0.id == root?.id } ?? 0) + 1)/\(count)"
           : "NAS 模型库"
-        panel.titleField.toolTip = count > 1 ? "用下方“切换位置”在已保存的 NAS 位置间切换" : nil
+        panel.titleField.toolTip = count > 1 ? "用右侧“位置”在已保存的 NAS 位置间切换" : nil
       }
-      panel.pathField.toolTip = root?.path
-      if let v = model.volumes[side], model.online[side] {
-        let total = v.total == 0 ? "总容量未提供" : "总容量 \(bytesText(Int64(v.total)))"
+      let shown = model.packagesForDisplay(side)
+      if let v = model.volumes[side], online {
+        let total = v.total == 0 ? "总容量未提供" : "共 \(bytesText(Int64(v.total)))"
         panel.capacityField.stringValue =
-          "可用 \(bytesText(Int64(v.available))) · \(total)"
+          "\(v.type.uppercased()) · 可用 \(bytesText(Int64(v.available))) · \(total)"
+        let used = v.total == 0 ? 0 : 1 - Double(v.available) / Double(v.total)
+        panel.capacityBar.fraction = used
+        panel.capacityBar.color =
+          used > 0.92 ? .systemRed : (used > 0.8 ? .systemOrange : .controlAccentColor)
       } else {
-        panel.capacityField.stringValue = "容量：未连接或尚未读取"
+        panel.capacityField.stringValue = root == nil ? "容量：尚未选择目录" : "容量：未连接"
+        panel.capacityBar.fraction = 0
       }
+      panel.capacityField.toolTip = model.status[side]
+      panel.countField.stringValue =
+        root == nil
+        ? ""
+        : "\(shown.count) 个模型包 · \(bytesText(Int64(shown.reduce(0) { $0 + $1.size })))"
       let q = search.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-      let filtered = model.packagesForDisplay(side).filter {
-        q.isEmpty || $0.name.localizedCaseInsensitiveContains(q)
-      }
+      let filtered = sorted(
+        shown.filter { q.isEmpty || $0.name.localizedCaseInsensitiveContains(q) })
       let incoming = model.jobs.filter {
         !$0.state.terminal && !$0.published && $0.destination.id == root?.id
           && (q.isEmpty || $0.package.name.localizedCaseInsensitiveContains(q))
@@ -141,8 +233,8 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
       let key =
         filtered.map { $0.id + String($0.size) + $0.issues.joined() }.joined()
         + incoming.map { $0.id + $0.state.rawValue }.joined()
-        + model.jobs.map { $0.id + $0.state.rawValue + $0.displayStateLabel(active: model.activeID == $0.id) }.joined() + String(model.online[side])
-        + String(model.operationBusy) + q + (root?.id ?? "")
+        + model.jobs.map { $0.id + $0.state.rawValue + $0.displayStateLabel(active: model.activeID == $0.id) }.joined() + String(online)
+        + String(model.operationBusy) + q + (root?.id ?? "") + sortKey
       if key != panelKeys[side] {
         panelKeys[side] = key
         var cards = [CardView]()
@@ -150,57 +242,101 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
           let job = model.pendingJob(for: p)
           let cleanup = model.sourceCleanupJob(for: p)
           let phase =
-            !model.online[side]
+            !online
             ? "离线缓存 · 禁止操作" : job.map { $0.displayStateLabel(active: model.activeID == $0.id) }
-              ?? (p.issues.first ?? "完整成员清单 · 可移动")
+              ?? (p.issues.first ?? "完整 · 可移动")
           let state = phase + (cleanup == nil ? "" : " · 原整包清单 · 剩余源/暂存待核对")
-          cards.append(
-            CardView(
-              package: p, side: side, state: state,
-              enabled: model.online[side] && !model.busy(p) && p.movable,
-              details: { [weak self] in self?.details(p, side: side) },
-              delete: { [weak self] in self?.confirmDelete(p, side: side) },
-              move: { [weak self] in self?.model.enqueue(p, from: side) }))
+          let tone: CardTone =
+            !online ? .offline : job.map { self.tone($0) } ?? (p.issues.isEmpty ? .ready : .error)
+          let card = CardView(
+            package: p, side: side, state: state, tone: tone,
+            enabled: online && !model.busy(p) && p.movable,
+            details: { [weak self] in self?.details(p, side: side) },
+            delete: { [weak self] in self?.confirmDelete(p, side: side) },
+            move: { [weak self] in self?.model.enqueue(p, from: side) })
+          if online, let root, let first = p.spec.paths.first {
+            card.reveal = {
+              NSWorkspace.shared.activateFileViewerSelecting([
+                URL(fileURLWithPath: join(root.path, first))
+              ])
+            }
+          }
+          cards.append(card)
         }
         for j in incoming {
           cards.insert(
             CardView(
-              package: j.package, side: side, state: "正在接收 · \(j.displayStateLabel(active: model.activeID == j.id)) · 尚未完成",
+              package: j.package, side: side,
+              state: "正在接收 · \(j.displayStateLabel(active: model.activeID == j.id)) · 尚未完成",
+              tone: tone(j),
               enabled: false, details: { [weak self] in self?.taskDetails(j) }, delete: {}, move: {}
             ), at: 0)
         }
-        panel.replaceCards(
-          cards,
-          message: root == nil
-            ? "选择模型库后，这里会显示真实模型包。"
-            : (!model.online[side]
-              ? model.status[side] : (q.isEmpty ? "模型库为空，可从另一侧拖入完整模型包。" : "没有匹配的模型包")))
+        let message: String, symbol: String
+        if root == nil {
+          message = side == 0 ? "选择 Mac 上存放模型的目录。" : "先在访达连接 NAS 共享，再选择共享里存放模型的目录。"
+          symbol = side == 0 ? "laptopcomputer" : "externaldrive.badge.plus"
+        } else if !online {
+          message = model.status[side]
+          symbol = "wifi.slash"
+        } else if q.isEmpty {
+          message = "这里还没有模型包。从另一侧拖一张卡片过来即可移动。"
+          symbol = "tray"
+        } else {
+          message = "没有匹配“\(q)”的模型包"
+          symbol = "magnifyingglass"
+        }
+        panel.replaceCards(cards, message: message, symbol: symbol, offerChoose: root == nil)
       }
+      // Live copy progress on the cards of the package being moved.
+      for card in panel.cards {
+        let job =
+          model.jobs.first {
+            !$0.state.terminal && $0.package.id == card.package.id
+              && ($0.source.id == root?.id || $0.destination.id == root?.id)
+          }
+        if let job, !job.published {
+          card.setProgress(
+            Double(job.completedBytes) / Double(max(1, job.package.size)), color: tone(job).color)
+        } else {
+          card.setProgress(nil)
+        }
+      }
+      panel.needsLayout = true
     }
-    if taskCountAtLastLayout != visibleTaskCount { layout() }
-    else { renderTasks() }
+    if taskCountAtLastLayout != visibleTaskCount { layout() } else { renderTasks() }
   }
   func renderTasks() {
-    taskDocument.subviews.forEach { $0.removeFromSuperview() }
-    let pending = model.jobs.filter { !$0.state.terminal }.sorted { $0.created < $1.created }
-    let recent = model.jobs.filter { $0.state.terminal }.sorted { $0.updated > $1.updated }.prefix(
-      3)
-    let visible = pending + recent
-    taskHeading.stringValue = "传输任务 · \(pending.count)"
+    let visible = visibleTasks
+    let pending = visible.filter { !$0.state.terminal }
+    taskCount.set(pending.isEmpty ? "空闲" : "\(pending.count) 个进行中", pending.isEmpty ? .systemGray : .controlAccentColor)
+    taskCount.frame.size.width = max(24, taskCount.fittingWidth)
     let width = taskScroll.contentSize.width
-    let stride = ShelfStyle.taskRowHeight + ShelfStyle.taskRowGap
     taskDocument.frame = NSRect(
       x: 0, y: 0, width: width,
       height: max(
-        taskScroll.contentSize.height, CGFloat(visible.count) * stride - ShelfStyle.taskRowGap))
-    if visible.isEmpty {
-      let text = label("将一张卡片拖到另一侧，移动整个模型包。", color: .secondaryLabelColor)
-      text.frame = NSRect(x: 4, y: 20, width: width - 8, height: 24)
-      taskDocument.addSubview(text)
+        taskScroll.contentSize.height,
+        visible.reduce(0) { $0 + TaskRowView.height($1) + ShelfStyle.taskRowGap } - ShelfStyle.taskRowGap))
+    var nextY: CGFloat = 0
+    taskEmpty.isHidden = !visible.isEmpty
+    taskEmpty.frame = NSRect(x: 8, y: 10, width: width - 16, height: 20)
+    // Rows are reused by task so hover and pressed buttons survive progress updates.
+    let ids = Set(visible.map(\.id))
+    for (id, row) in taskRows where !ids.contains(id) {
+      row.removeFromSuperview()
+      taskRows[id] = nil
     }
-    for (i, job) in visible.enumerated() {
+    for job in visible {
       let active = model.activeID == job.id
-      let row = TaskRowView(
+      let row: TaskRowView
+      if let existing = taskRows[job.id] {
+        row = existing
+      } else {
+        row = TaskRowView()
+        taskRows[job.id] = row
+        taskDocument.addSubview(row)
+      }
+      row.configure(
         job: job,
         direction: job.direction(
           localID: model.config.local?.id, remoteID: model.config.remote?.id),
@@ -211,9 +347,8 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
         },
         cancel: { [weak self] in self?.model.cancel(job) },
         rename: { [weak self] in self?.rename(job) })
-      row.frame = NSRect(
-        x: 0, y: CGFloat(i) * stride, width: width, height: ShelfStyle.taskRowHeight)
-      taskDocument.addSubview(row)
+      row.frame = NSRect(x: 2, y: nextY, width: width - 4, height: TaskRowView.height(job))
+      nextY += TaskRowView.height(job) + ShelfStyle.taskRowGap
     }
   }
   func parse(_ token: String) -> (Int, ModelPackage)? {
@@ -236,7 +371,7 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
     guard let (side, p) = parse(token), side != destination, model.online[side],
       model.online[destination], !model.busy(p), p.movable, let root = model.root(destination)
     else { return nil }
-    return "移动 \(p.name) · \(bytesText(Int64(p.size))) → \(join(root.path,p.name))"
+    return "移动 \(p.name)（\(bytesText(Int64(p.size)))）到 \(destination == 0 ? "Mac" : "NAS") · \((root.path as NSString).lastPathComponent)"
   }
   func performDrop(_ token: String, destination: Int) {
     guard preview(token, destination: destination) != nil, let (side, p) = parse(token) else {
@@ -316,22 +451,25 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
     }
   }
   func settings() {
-    let a = NSAlert()
-    a.messageText = "ModelShelf 设置"
-    a.informativeText =
-      "左侧固定 Mac，右侧固定 NAS。日常拖拽执行移动：所有成员复制并逐文件 SHA-256 校验、完整目标发布后，才永久清理源。\n\n本地手动删除使用系统废纸篓；NAS 手动删除每次确认永久删除。\n\nNAS 侧可以保存多个位置（例如 SSD 卷和 HDD 卷上的目录），在 NAS 面板下方“切换位置”选择；拖到 NAS 的模型进入当前显示的位置。\n\n选择已挂载共享；系统保管认证信息，应用不保存密码。"
-    a.addButton(withTitle: "选择本地库")
-    a.addButton(withTitle: "添加 NAS 位置")
-    a.addButton(withTitle: "查看待恢复记录")
-    a.addButton(withTitle: "关闭")
-    let response = a.runModal()
-    if response == .alertFirstButtonReturn {
-      choose(0)
-    } else if response.rawValue == 1001 {
-      choose(1)
-    } else if response.rawValue == 1002 {
-      recoveryPicker()
+    if let existing = settingsController?.window, existing.isVisible {
+      existing.makeKeyAndOrderFront(nil)
+      return
     }
+    let view = SettingsView(main: self)
+    let panel = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 560, height: view.preferredHeight),
+      styleMask: [.titled, .closable], backing: .buffered, defer: false)
+    panel.title = "ModelShelf 设置"
+    panel.isReleasedWhenClosed = false
+    panel.contentView = view
+    let controller = NSWindowController(window: panel)
+    settingsController = controller
+    panel.center()
+    controller.showWindow(nil)
+  }
+  /// Called by the settings window after it changed something.
+  func settingsChanged() {
+    if let view = settingsController?.window?.contentView as? SettingsView { view.reload() }
   }
   func recoveryPicker() {
     model.loadRecoveryRecords { [weak self] records in
@@ -437,7 +575,6 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
       styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
     detail.title = "模型成员 · \(p.name)"
     detail.minSize = NSSize(width: 720, height: 560)
-    detail.appearance = window?.appearance
     detail.contentView = content
     let controller = NSWindowController(window: detail)
     detailsWindows.append(controller)
