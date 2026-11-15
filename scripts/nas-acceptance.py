@@ -270,6 +270,99 @@ record('A18 NAS permanent delete removes only the selected NAS package',
        and len(rec['removed']) == len(nas_pkg['members']) and not hidden(nas),
        removed=len((rec or {}).get('removed', [])), error=(rec or {}).get('error'), hidden=hidden(nas))
 
+
+# 10-14 use one fresh two-file package per case so earlier steps cannot interfere.
+def fresh_package(name, size=6 * 1024 * 1024):
+    d = local / name
+    d.mkdir()
+    for part, seed in (('a.bin', b'A'), ('b.bin', b'B')):
+        with open(d / part, 'wb') as f:
+            f.write(hashlib.sha256(seed + name.encode()).digest() * (size // 32))
+        os.utime(d / part, (1600000000, 1600000000))
+    return name
+
+def untouched(name, before):
+    """Source identical and nothing published."""
+    problems = []
+    if tree(local) != before:
+        problems.append('source changed')
+    if (nas / name).exists():
+        problems.append('target was published')
+    return problems
+
+def helper(code):
+    """Shell command that runs a small Python snippet inside the probe's hook."""
+    path = fixture / ('helper-%d.py' % len(list(fixture.glob('helper-*.py'))))
+    path.write_text(code)
+    return '"%s" "%s"' % (sys.executable, path)
+
+# 10. A10: same-length corruption of a staged target file before verification.
+name = fresh_package('10-同长度损坏')
+before = tree(local)
+corrupt = helper("import os\np = os.environ['MS_PAYLOAD'] + '/a.bin'\nf = open(p, 'r+b')\nf.seek(4096)\nb = f.read(1)\nf.seek(4096)\nf.write(bytes([b[0] ^ 255]))\nf.flush()\nos.fsync(f.fileno())\nf.close()\n")
+code, job, out, err = probe_json('move', local, nas, state('corrupt'), name, '--exec-at', 'beforeVerify', '--exec', corrupt)
+problems = untouched(name, before)
+record('A10 same-length corruption of the staged NAS file is caught by SHA-256, nothing published, source kept',
+       code != 0 and job and job['state'] == 'failed' and 'SHA-256' in (job.get('error') or '') and not problems,
+       state=(job or {}).get('state'), error=(job or {}).get('error'), problems=problems)
+
+# 11. A11: the source changes after it was copied.
+name = fresh_package('11-源被修改')
+before = tree(local)
+modify = helper("import os\nf = open(os.environ['MS_SOURCE'] + '/11-源被修改/b.bin', 'ab')\nf.write(b'x')\nf.close()\n")
+code, job, out, err = probe_json('move', local, nas, state('srcmod'), name, '--exec-at', 'afterCopy', '--exec', modify)
+after = tree(local)
+record('A11 source modified after copy: task stops, modified source kept, nothing published',
+       code != 0 and job and job['state'] == 'sourceChanged' and not (nas / name).exists()
+       and after[name + '/b.bin'][0] == before[name + '/b.bin'][0] + 1 and after[name + '/a.bin'] == before[name + '/a.bin'],
+       state=(job or {}).get('state'), error=(job or {}).get('error'))
+
+name = fresh_package('11-源新增文件')
+before = tree(local)
+add = helper("import os\nopen(os.environ['MS_SOURCE'] + '/11-源新增文件/new.bin', 'wb').write(b'late')\n")
+code, job, out, err = probe_json('move', local, nas, state('srcadd'), name, '--exec-at', 'afterCopy', '--exec', add)
+after = tree(local)
+record('A11 file added to the source package after copy: task stops, new file kept, nothing published',
+       code != 0 and job and job['state'] != 'completed' and not (nas / name).exists()
+       and (name + '/new.bin') in after and all(after[k] == v for k, v in before.items()),
+       state=(job or {}).get('state'), error=(job or {}).get('error'))
+
+# 12. A14: cancel during copy removes only this task's staging.
+name = fresh_package('12-复制中取消')
+before = tree(local)
+other_nas = tree(nas)
+# Earlier failed tasks keep their staging for a retry by design; only this task's must be gone.
+staging_before = sorted(hidden(nas))
+code, job, out, err = probe_json('move', local, nas, state('cancel'), name, '--cancel', 'copyChunk')
+problems = untouched(name, before)
+record('A14 cancel during NAS upload: source complete, own staging removed, other NAS content untouched',
+       job and job['state'] == 'cancelled' and not problems and tree(nas) == other_nas and sorted(hidden(nas)) == staging_before,
+       state=(job or {}).get('state'), problems=problems,
+       new_staging=sorted(set(hidden(nas)) - set(staging_before)))
+
+# 13. A09: not enough space (INJECTED: reserve raised above the volume's free space).
+name = fresh_package('13-空间不足')
+before = tree(local)
+code, job, out, err = probe_json('move', local, nas, state('space'), name, '--reserve-bytes', str(1 << 60))
+problems = untouched(name, before)
+record('A09 insufficient target space (injected reserve): refused with reason, source kept',
+       code != 0 and job and job['state'] == 'failed' and '空间不足' in (job.get('error') or '') and not problems,
+       error=(job or {}).get('error'), problems=problems)
+
+# 14. A09: I/O failure during copy (INJECTED), then a retry in a new process completes.
+name = fresh_package('14-复制中IO失败')
+before = tree(local)
+pkg = packages(local)[name]
+st = state('iofail')
+staging_before = sorted(hidden(nas))
+code, job, out, err = probe_json('move', local, nas, st, name, '--fail-at', 'copyChunk')
+problems = untouched(name, before)
+failed = code != 0 and job and job['state'] == 'failed' and not problems
+code2, job2, out2, err2 = probe_json('recover', st)
+problems2 = moved_correctly(pkg, before, local, nas) if code2 == 0 else [err2 or out2[-400:]]
+record('A09 I/O failure during NAS upload (injected): source kept, not published; retry completes',
+       failed and code2 == 0 and not problems2 and sorted(hidden(nas)) == staging_before, error=(job or {}).get('error'), problems=problems + problems2)
+
 summary = {
     'run': args.run_name,
     'scope': 'Real mounted SMB share, production code through ModelShelfProbe, synthetic fixtures only. Not UI evidence; timings are one run on this link, not a throughput certification.',

@@ -209,6 +209,8 @@ do {
     }
     let engine = probeEngine(store)
     let control = TaskControl()
+    var executed = false
+    if let reserve = opt("--reserve-bytes").flatMap(UInt64.init) { engine.reserveBytes = reserve }
     engine.hook = { event, job in
       if opt("--crash") == event.rawValue {
         FileHandle.standardOutput.write(
@@ -217,6 +219,28 @@ do {
         _exit(99)
       }
       if opt("--pause") == event.rawValue { control.pause() }
+      if opt("--cancel") == event.rawValue { control.cancel() }
+      // Acceptance fault injection, always explicit on the command line.
+      if opt("--fail-at") == event.rawValue {
+        throw ShelfError.posix("合成验收注入：\(event.rawValue) 处 I/O 失败", EIO)
+      }
+      // Run an external command once at an event (for example to alter a
+      // staged file through another mount) and wait for it.
+      if opt("--exec-at") == event.rawValue, let command = opt("--exec"), !executed {
+        executed = true
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/sh")
+        process.arguments = ["-c", command]
+        var environment = ProcessInfo.processInfo.environment
+        environment["MS_PAYLOAD"] = join(job.destination.path, job.payload)
+        environment["MS_SOURCE"] = job.source.path
+        process.environment = environment
+        try process.run()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0 else {
+          throw ShelfError.message("--exec command failed")
+        }
+      }
       if event == .afterCleanupMember, let count = opt("--fail-after-cleaned").flatMap(Int.init),
         job.cleaned.count >= count {
         throw ShelfError.posix("合成验收注入：部分源成员清理后 I/O 失败", EIO)
