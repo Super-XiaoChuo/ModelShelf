@@ -1,0 +1,234 @@
+import CSafeFS
+import CryptoKit
+import Foundation
+
+public enum ShelfError: Error, LocalizedError {
+  case message(String)
+  case posix(String, Int32)
+  case paused, cancelled
+  public var errorDescription: String? {
+    switch self {
+    case .message(let s): return s
+    case .posix(let s, let n): return "\(s)：\(String(cString: strerror(n))) (\(n))"
+    case .paused: return "已暂停；未完成成员从头重传，已完成成员重新校验后复用"
+    case .cancelled: return "已取消"
+    }
+  }
+}
+public func digestID(_ value: String) -> String {
+  SHA256.hash(data: Data(value.utf8)).map { String(format: "%02x", $0) }.joined()
+}
+public func relativeSafe(_ path: String) -> Bool {
+  !path.isEmpty && !path.hasPrefix("/") && !path.utf8.contains(0)
+    && path.split(separator: "/", omittingEmptySubsequences: false).allSatisfy {
+      !$0.isEmpty && $0 != "." && $0 != ".."
+    }
+}
+public func join(_ a: String, _ b: String) -> String { a.isEmpty ? b : a + "/" + b }
+public func parentPath(_ path: String) -> String { (path as NSString).deletingLastPathComponent }
+public func bytesText(_ bytes: Int64) -> String {
+  ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+}
+public struct Stamp: Codable, Equatable {
+  public var device: UInt64, inode: UInt64, size: UInt64, seconds: Int64, nanos: Int64,
+    mode: UInt32, links: UInt32
+  public var regular: Bool { mode & 0o170000 == 0o100000 }
+  public var directory: Bool { mode & 0o170000 == 0o040000 }
+  public var symlink: Bool { mode & 0o170000 == 0o120000 }
+  public var date: Date { Date(timeIntervalSince1970: Double(seconds) + Double(nanos) / 1e9) }
+  public func sameFile(_ other: Stamp, ignoreDevice: Bool = false) -> Bool {
+    (ignoreDevice || device == other.device) && inode == other.inode && size == other.size
+      && seconds == other.seconds && nanos == other.nanos && mode == other.mode
+  }
+  public func sameIdentity(_ other: Stamp, ignoreDevice: Bool = false) -> Bool {
+    (ignoreDevice || device == other.device) && inode == other.inode
+      && (mode & 0o170000) == (other.mode & 0o170000)
+  }
+}
+public struct VolumeInfo: Codable, Equatable {
+  public var type: String, source: String, mount: String
+  public var available: UInt64, total: UInt64
+}
+public struct LibraryRoot: Codable, Equatable, Identifiable {
+  public var id: String, path: String, stamp: Stamp, volume: VolumeInfo
+  public var isSMB: Bool { volume.type == "smbfs" }
+  public static func capture(_ path: String, id: String = UUID().uuidString) throws -> LibraryRoot {
+    let canonical = URL(fileURLWithPath: path).resolvingSymlinksInPath().standardizedFileURL.path
+    let fs = try SafeRoot(path: canonical)
+    return LibraryRoot(id: id, path: canonical, stamp: try fs.stamp(""), volume: try fs.volume())
+  }
+  public func openVerified() throws -> SafeRoot {
+    let fs = try SafeRoot(path: path)
+    let current = try fs.stamp("")
+    let vol = try fs.volume()
+    guard stamp.sameIdentity(current, ignoreDevice: isSMB), vol.type == volume.type,
+      vol.source == volume.source, vol.mount == volume.mount
+    else {
+      throw ShelfError.message("未连接或库身份已变化：\(path)。请挂载原共享；挂载点更名时在设置重新选择并核对共享。")
+    }
+    return fs
+  }
+  // This is an eligibility check, not proof of a live mount. The transfer engine
+  // still calls openVerified on the selected root before reading or writing it.
+  public func canRebind(to selected: LibraryRoot) -> Bool {
+    if path == selected.path, stamp.sameIdentity(selected.stamp),
+      volume.type == selected.volume.type, volume.source == selected.volume.source,
+      volume.mount == selected.volume.mount
+    {
+      return true
+    }
+    guard isSMB, selected.isSMB, volume.source == selected.volume.source,
+      stamp.sameIdentity(selected.stamp, ignoreDevice: true),
+      path == volume.mount || path.hasPrefix(volume.mount + "/"),
+      selected.path == selected.volume.mount || selected.path.hasPrefix(selected.volume.mount + "/")
+    else { return false }
+    return String(path.dropFirst(volume.mount.count))
+      == String(selected.path.dropFirst(selected.volume.mount.count))
+  }
+  public static func validatePair(_ a: LibraryRoot, _ b: LibraryRoot) throws {
+    guard a.path != b.path, !a.path.hasPrefix(b.path + "/"), !b.path.hasPrefix(a.path + "/"),
+      !(a.stamp.device == b.stamp.device && a.stamp.inode == b.stamp.inode)
+    else { throw ShelfError.message("本地与 NAS 库不能相同、互相嵌套或指向同一目录。") }
+    let af = try a.openVerified()
+    let bf = try b.openVerified()
+    let currentA = try af.stamp("")
+    let currentB = try bf.stamp("")
+    let ab = ms_has_ancestor(af.fd, currentB.device, currentB.inode)
+    let ba = ms_has_ancestor(bf.fd, currentA.device, currentA.inode)
+    guard ab == 0, ba == 0 else { throw ShelfError.message("真实目录层级重叠或无法核验；不能配置为两侧库") }
+    if a.isSMB && b.isSMB && a.volume.source.lowercased() == b.volume.source.lowercased() {
+      let ar = String(a.path.dropFirst(a.volume.mount.count)).lowercased()
+      let br = String(b.path.dropFirst(b.volume.mount.count)).lowercased()
+      if ar == br || ar.hasPrefix(br + "/") || br.hasPrefix(ar + "/") {
+        throw ShelfError.message("两侧指向同一 SMB 共享内的重叠路径")
+      }
+    }
+  }
+}
+public struct Member: Codable, Equatable {
+  public var source: String, relative: String, stamp: Stamp
+}
+public struct PackageDirectory: Codable, Equatable {
+  public var source: String, relative: String, stamp: Stamp
+}
+public struct PackageSpec: Codable, Equatable {
+  public var name: String, paths: [String], directory: Bool, confirmed: Bool
+  public init(name: String, paths: [String], directory: Bool, confirmed: Bool = false) {
+    self.name = name
+    self.paths = paths
+    self.directory = directory
+    self.confirmed = confirmed
+  }
+}
+public struct ModelPackage: Codable, Identifiable {
+  public var id: String, rootID: String, spec: PackageSpec, kind: String, members: [Member],
+    directories: [PackageDirectory], issues: [String]
+  public var name: String { spec.name }
+  public var size: UInt64 { members.reduce(0) { $0 + $1.stamp.size } }
+  public var modified: Date {
+    members.map(\.stamp.date).max() ?? directories.map(\.stamp.date).max()
+      ?? Date(timeIntervalSince1970: 0)
+  }
+  public var movable: Bool { issues.isEmpty }
+}
+public enum JobState: String, Codable {
+  case queued, preflight, copying, verifying, publishing, cleaning, completed, paused, failed,
+    sourceChanged, cancelled, cleanupPending, temporaryCleanupPending, publicationUnknown
+  public var label: String {
+    switch self {
+    case .queued: return "排队"
+    case .preflight: return "预检"
+    case .copying: return "复制中"
+    case .verifying: return "SHA-256 校验中"
+    case .publishing: return "发布目标"
+    case .cleaning: return "清理源"
+    case .completed: return "完成"
+    case .paused: return "已暂停"
+    case .failed: return "失败 · 可重试"
+    case .sourceChanged: return "源变化 · 需处理"
+    case .cancelled: return "已取消"
+    case .cleanupPending: return "目标已发布，源清理待核对"
+    case .temporaryCleanupPending: return "临时数据待清理"
+    case .publicationUnknown: return "发布结果待核对 · 保留两端"
+    }
+  }
+  public var terminal: Bool { self == .completed || self == .cancelled }
+}
+public struct TransferJob: Codable, Identifiable {
+  public var id = UUID().uuidString
+  public var token = UUID().uuidString
+  public var source: LibraryRoot, destination: LibraryRoot, package: ModelPackage,
+    targetName: String
+  public var state: JobState = .queued, error: String? = nil
+  public var sourceSide: Int? = nil
+  public var smb: SMBTransferBinding? = nil
+  public var hashes: [String: String] = [:], cleaned: [String] = [], reused: [String] = []
+  public var published: Bool = false, publishIntent: Bool = false
+  public var payloadStamp: Stamp? = nil
+  public var completedBytes: UInt64 = 0, rate: Double = 0, copySeconds: Double = 0,
+    verifySeconds: Double = 0
+  // Display-only checkpoints. They never authorize reuse or byte-range resume;
+  // durable hashes and live source/target validation remain authoritative.
+  public var currentMember: String? = nil
+  public var currentMemberBytes: UInt64? = nil
+  public var created = Date(), updated = Date()
+  public var incoming: String { ".modelshelf-incoming/\(id)" }
+  public var payload: String { incoming + "/payload" }
+  public var quarantine: String { ".modelshelf-cleanup/\(id)" }
+  public var finalPath: String { join(destination.path, targetName) }
+  /// Scheduling keeps a resumed published task queued until work begins.
+  /// Presentation must distinguish that cleanup queue from a fresh copy queue;
+  /// this label never changes journal state or authorizes source deletion.
+  public func displayStateLabel(active: Bool) -> String {
+    if published && state == .queued {
+      return active ? "核对已发布目标" : "源清理排队"
+    }
+    return state.label
+  }
+  public var recoveryPolicyDescription: String {
+    "恢复时先核对两侧目录身份；已完成成员重新核对源与目标 SHA-256 后复用，未完成成员从头重传。"
+  }
+  public var memberProgressDescription: String? {
+    guard let member = currentMember else { return nil }
+    let amount = currentMemberBytes.map { bytesText(Int64(clamping: $0)) } ?? "未记录"
+    return "当前成员：\(member) · 已复制 \(amount)；若中断，此成员从头重传。"
+  }
+  public func direction(localID: String?, remoteID: String?) -> String {
+    if let sourceSide { return sourceSide == 0 ? "Mac → NAS" : "NAS → Mac" }
+    // Legacy journals did not store the UI side. Infer only from a matching
+    // endpoint; changing both libraries must never reverse a historical job.
+    if source.id == localID || destination.id == remoteID { return "Mac → NAS" }
+    if source.id == remoteID || destination.id == localID { return "NAS → Mac" }
+    return "源库 → 目标库"
+  }
+  public func blocks(_ candidate: ModelPackage) -> Bool {
+    guard !state.terminal else { return false }
+    if package.id == candidate.id { return true }
+    if candidate.rootID == destination.id {
+      return candidate.spec.paths.contains { p in
+        p == targetName || p.hasPrefix(targetName + "/") || targetName.hasPrefix(p + "/")
+      }
+    }
+    if candidate.rootID == source.id {
+      return candidate.spec.paths.contains { p in
+        package.spec.paths.contains { s in p == s || p.hasPrefix(s + "/") || s.hasPrefix(p + "/") }
+      }
+    }
+    return false
+  }
+  public init(
+    source: LibraryRoot, destination: LibraryRoot, package: ModelPackage, targetName: String? = nil
+  ) {
+    self.source = source
+    self.destination = destination
+    self.package = package
+    self.targetName = targetName ?? package.name
+  }
+}
+public struct Configuration: Codable {
+  public var local: LibraryRoot?, remote: LibraryRoot?, smbURL: String = "",
+    registrations: [String: [PackageSpec]] = [:]
+  public var smbEndpoint: SMBEndpoint? = nil
+  public var smbNamespace: SMBNamespaceIdentity? = nil
+  public init() {}
+}

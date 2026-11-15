@@ -1,0 +1,523 @@
+import CSafeFS
+import CryptoKit
+import Darwin
+import Foundation
+
+public enum TransferEvent: String {
+  case preflight, copyChunk, afterFile, afterCopy, beforeVerify, beforePublish,
+    afterPublishBeforePersist, afterPublish, beforeCleanup, afterCleanupMember,
+    beforeDestinationCapabilityCheck, beforeSourceCapabilityCheck
+}
+public final class TransferEngine {
+  public let store: JournalStore
+  public var smbFactory: SMBTransportFactory
+  public var smbHook: ((SMBTransferEvent, TransferJob) throws -> Void)?
+  public var hook: ((TransferEvent, TransferJob) throws -> Void)?
+  public var progress: ((TransferJob) -> Void)?
+  public var reserveBytes: UInt64 = 16 * 1024 * 1024
+  private var copyElapsed: Double = 0, verifyElapsed: Double = 0, baseCopy: Double = 0,
+    baseVerify: Double = 0
+  private func statistics(_ job: inout TransferJob) {
+    job.copySeconds = baseCopy + copyElapsed
+    job.verifySeconds = baseVerify + verifyElapsed
+  }
+  private func timedHash(
+    _ fs: SafeRoot, _ path: String, _ job: TransferJob, _ control: TaskControl,
+    requireSource: Bool = true
+  )
+    throws -> String
+  {
+    let start = ProcessInfo.processInfo.systemUptime
+    defer { verifyElapsed += ProcessInfo.processInfo.systemUptime - start }
+    return try fs.hash(path) {
+      try self.checkpoint(job, control: control, requireSource: requireSource)
+    }
+  }
+  public init(store: JournalStore, smbFactory: @escaping SMBTransportFactory = { _ in
+    throw ShelfError.message("SMB 凭据未在本次运行中提供；保留任务数据")
+  }) { self.store = store; self.smbFactory = smbFactory }
+  private func smbEngine(_ job: TransferJob) throws -> SMBTransferEngine {
+    guard let binding = job.smb else { throw ShelfError.message("缺少 SMB 任务绑定") }
+    let remote = try smbFactory(binding.endpoint)
+    try remote.validateNamespace(binding.namespace)
+    let engine = SMBTransferEngine(store: store, remote: remote)
+    engine.progress = progress; engine.hook = smbHook; engine.reserveBytes = reserveBytes
+    return engine
+  }
+  func emit(_ job: inout TransferJob, _ state: JobState? = nil) throws {
+    if let state = state {
+      job.state = state
+      if state != .copying { job.rate = 0 }
+    }
+    statistics(&job)
+    job.updated = Date()
+    try store.saveJob(job)
+    progress?(job)
+  }
+  public func run(_ initial: TransferJob, control: TaskControl = TaskControl()) -> TransferJob {
+    if initial.smb != nil {
+      do { return try smbEngine(initial).run(initial, control: control) }
+      catch {
+        var job = initial
+        job.state = job.published ? .cleanupPending : (job.publishIntent ? .publicationUnknown : .paused)
+        job.rate = 0; job.error = "SMB 连接或身份核验失败；保留两端：" + error.localizedDescription
+        job.updated = Date()
+        do { try store.saveJob(job) } catch { job.error! += "；任务保存失败：" + error.localizedDescription }
+        progress?(job); return job
+      }
+    }
+    var job = initial
+    copyElapsed = 0
+    verifyElapsed = 0
+    baseCopy = initial.copySeconds
+    baseVerify = initial.verifySeconds
+    do {
+      guard !job.state.terminal else { return job }
+      guard relativeSafe(job.targetName), !job.targetName.contains("/"),
+        !job.targetName.hasPrefix(".modelshelf-")
+      else { throw ShelfError.message("目标包名称无效") }
+      let dst = try job.destination.openVerified()
+      // Resolve the rename/journal crash gap using the saved payload identity, never by name alone.
+      // Do this read-only reconciliation before checking capabilities for new mutations:
+      // a changed mount capability must not hide an already published complete target.
+      if try job.publishIntent && !job.published && dst.exists(job.targetName) {
+        // An offline source must not prevent proving that the complete target
+        // was published. This branch only reads the verified destination and
+        // persists the result; all source mutations still require both roots.
+        try reconcilePublication(&job, control: control)
+      }
+      if job.published {
+        try verifyTarget(job, fs: dst, base: job.targetName, control: control, requireSource: false)
+        try LibraryRoot.validatePair(job.source, job.destination)
+        let src = try job.source.openVerified()
+        try hook?(.beforeSourceCapabilityCheck, job)
+        try src.requireExclusiveRename("源")
+        job.error = nil
+        try cleanSource(&job, src: src, dst: dst, control: control)
+        return job
+      }
+      try LibraryRoot.validatePair(job.source, job.destination)
+      let src = try job.source.openVerified()
+      // New transfers still require both opened volumes to support exclusive rename
+      // before staging/copying. A published target needs no further destination rename.
+      try hook?(.beforeDestinationCapabilityCheck, job)
+      try dst.requireExclusiveRename("目标")
+      try hook?(.beforeSourceCapabilityCheck, job)
+      try src.requireExclusiveRename("源")
+      try control.check()
+      job.error = nil
+      try emit(&job, .preflight)
+      let fresh = try Scanner.inspect(job.source, spec: job.package.spec, fs: src)
+      guard fresh.issues.isEmpty else {
+        throw ShelfError.message(fresh.issues.joined(separator: "\n"))
+      }
+      try requireUnchanged(job.package, fresh, source: job.source)
+      guard !(try dst.exists(job.targetName)) else {
+        throw ShelfError.message("同名冲突：\(job.finalPath)。请选择跳过、改名后移动或取消；不会覆盖或合并。")
+      }
+      let vol = try dst.volume()
+      guard vol.available >= job.package.size, vol.available - job.package.size >= reserveBytes
+      else {
+        throw ShelfError.message(
+          "目标可用空间不足：需要 \(bytesText(Int64(job.package.size)))，可用 \(bytesText(Int64(vol.available)))")
+      }
+      try prepareOwned(dst, path: job.incoming, job: job)
+      try dst.mkdir(job.payload)
+      // Actual exclusive write checks permission and avoids trusting cached accessibility flags.
+      let probe = job.incoming + "/probe-" + UUID().uuidString
+      try dst.write(probe, data: Data([0]))
+      try dst.unlink(probe)
+      try hook?(.preflight, job)
+      for d in job.package.directories where !d.relative.isEmpty {
+        try dst.mkdir(join(job.payload, d.relative))
+      }
+      job.completedBytes = 0
+      job.reused = []
+      job.currentMember = nil
+      job.currentMemberBytes = nil
+      try emit(&job, .copying)
+      let transferStart = Date()
+      var tick = Date()
+      var copiedThisRun: UInt64 = 0
+      for m in job.package.members {
+        try checkpoint(job, control: control)
+        job.currentMember = m.relative
+        job.currentMemberBytes = 0
+        let target = join(job.payload, m.relative)
+        let part = target + ".modelshelf-part-" + job.id
+        if try dst.exists(target) {
+          let actual = try timedHash(dst, target, job, control)
+          if let expected = job.hashes[m.relative], actual == expected,
+            try timedHash(src, m.source, job, control) == expected
+          {
+            job.reused.append(m.relative)
+            job.completedBytes += m.stamp.size
+            job.currentMember = nil
+            job.currentMemberBytes = nil
+            try emit(&job)
+            continue
+          }
+          try dst.unlink(target)
+        }
+        if try dst.exists(part) { try dst.unlink(part) }
+        if !parentPath(target).isEmpty { try dst.mkdir(parentPath(target)) }
+        try emit(&job)
+        let input = try src.file(m.source)
+        let output: Int32
+        do { output = try dst.file(part, write: true, exclusive: true) } catch {
+          close(input)
+          throw error
+        }
+        var hasher = SHA256()
+        var buffer = [UInt8](repeating: 0, count: 4 * 1024 * 1024)
+        do {
+          let ioStart = ProcessInfo.processInfo.systemUptime
+          defer { copyElapsed += ProcessInfo.processInfo.systemUptime - ioStart }
+          guard m.stamp.sameFile(try stampFD(input), ignoreDevice: job.source.isSMB) else {
+            throw ShelfError.message("源变化：\(m.source)")
+          }
+          while true {
+            try checkpoint(job, control: control)
+            let n = Darwin.read(input, &buffer, buffer.count)
+            if n < 0 {
+              if errno == EINTR { continue }
+              throw ShelfError.posix("复制读取 \(m.source)", errno)
+            }
+            if n == 0 { break }
+            try buffer.withUnsafeBytes { p in
+              var offset = 0
+              while offset < n {
+                let wrote = Darwin.write(output, p.baseAddress!.advanced(by: offset), n - offset)
+                if wrote < 0 && errno == EINTR { continue }
+                if wrote <= 0 { throw ShelfError.posix("复制写入 \(m.relative)", errno) }
+                offset += wrote
+              }
+            }
+            hasher.update(data: Data(buffer[0..<n]))
+            job.completedBytes += UInt64(n)
+            job.currentMemberBytes = (job.currentMemberBytes ?? 0) + UInt64(n)
+            copiedThisRun += UInt64(n)
+            job.rate = Double(copiedThisRun) / max(0.001, Date().timeIntervalSince(transferStart))
+            try hook?(.copyChunk, job)
+            if Date().timeIntervalSince(tick) > 0.2 {
+              progress?(job)
+              tick = Date()
+            }
+          }
+          guard m.stamp.sameFile(try stampFD(input), ignoreDevice: job.source.isSMB),
+            m.stamp.sameFile(try src.stamp(m.source), ignoreDevice: job.source.isSMB)
+          else { throw ShelfError.message("源变化：\(m.source)") }
+          guard ms_time(output, m.stamp.seconds, m.stamp.nanos) == 0 else {
+            throw ShelfError.posix("保留修改时间 \(m.relative)", errno)
+          }
+          guard ms_sync(output) == 0 else { throw ShelfError.posix("同步目标 \(m.relative)", errno) }
+        } catch {
+          close(input)
+          close(output)
+          throw error
+        }
+        close(input)
+        close(output)
+        try dst.rename(part, toRoot: dst, to: target)
+        job.hashes[m.relative] = hasher.finalize().map { String(format: "%02x", $0) }.joined()
+        job.currentMember = nil
+        job.currentMemberBytes = nil
+        try emit(&job)
+        try hook?(.afterFile, job)
+      }
+      try hook?(.afterCopy, job)
+      try requireUnchanged(
+        job.package, Scanner.inspect(job.source, spec: job.package.spec, fs: src),
+        source: job.source)
+      try emit(&job, .verifying)
+      try hook?(.beforeVerify, job)
+      try verifyTarget(job, fs: dst, base: job.payload, control: control)
+      try requireUnchanged(
+        job.package, Scanner.inspect(job.source, spec: job.package.spec, fs: src),
+        source: job.source)
+      try checkpoint(job, control: control)
+      job.publishIntent = true
+      job.payloadStamp = try dst.stamp(job.payload)
+      try emit(&job, .publishing)
+      try hook?(.beforePublish, job)
+      try checkpoint(job, control: control)
+      do {
+        try dst.rename(job.payload, toRoot: dst, to: job.targetName)
+      } catch {
+        // EXCL may reject a late competing target. Conversely, rename can have
+        // succeeded before a directory fsync reports failure. Reconcile only
+        // what the surviving payload/final identities actually prove.
+        let renameError = error
+        try? reconcilePublication(&job, control: control)
+        throw renameError
+      }
+      // From this instruction onwards a failure must retain the complete final target.
+      job.published = true
+      try hook?(.afterPublishBeforePersist, job)
+      try emit(&job, .cleanupPending)
+      try hook?(.afterPublish, job)
+      try cleanSource(&job, src: src, dst: dst, control: control)
+    } catch {
+      let reason = error.localizedDescription
+      if job.published {
+        job.state = .cleanupPending
+      } else if case ShelfError.paused = error {
+        job.state = .paused
+      } else if case ShelfError.cancelled = error {
+        do {
+          try cancelTemporary(job)
+          job.state = .cancelled
+        } catch {
+          job.state = .temporaryCleanupPending
+          job.error = error.localizedDescription
+        }
+      } else {
+        job.state = reason.contains("源变化") ? .sourceChanged : .failed
+      }
+      if job.error == nil || job.state != .temporaryCleanupPending { job.error = reason }
+      statistics(&job)
+      job.updated = Date()
+      do { try store.saveJob(job) } catch {
+        job.error = (job.error ?? "") + "；任务持久化失败：" + error.localizedDescription
+      }
+      progress?(job)
+    }
+    return job
+  }
+  func checkpoint(_ job: TransferJob, control: TaskControl, requireSource: Bool = true) throws {
+    try control.check()
+    if requireSource { _ = try job.source.openVerified() }
+    _ = try job.destination.openVerified()
+  }
+  func requireUnchanged(_ expected: ModelPackage, _ fresh: ModelPackage, source: LibraryRoot) throws
+  {
+    guard fresh.issues.isEmpty, expected.members.count == fresh.members.count,
+      zip(expected.members, fresh.members).allSatisfy({
+        $0.source == $1.source && $0.relative == $1.relative
+          && $0.stamp.sameFile($1.stamp, ignoreDevice: source.isSMB)
+      }), expected.directories.count == fresh.directories.count,
+      zip(expected.directories, fresh.directories).allSatisfy({
+        $0.source == $1.source && $0.relative == $1.relative
+          && $0.stamp.sameIdentity($1.stamp, ignoreDevice: source.isSMB)
+      })
+    else { throw ShelfError.message("源变化：成员、身份、大小或修改时间不再匹配；保留源文件") }
+  }
+  func prepareOwned(_ fs: SafeRoot, path: String, job: TransferJob) throws {
+    if try fs.exists(path) {
+      guard try fs.read(path + "/owner") == Data(job.token.utf8) else {
+        throw ShelfError.message("临时目录归属不明：\(path)")
+      }
+    } else {
+      try fs.mkdir(path)
+      try fs.write(path + "/owner", data: Data(job.token.utf8))
+    }
+  }
+  // Read-only file reconciliation, also used when cancelling after a crash in
+  // the publication/journal gap. Never resumes copying or source cleanup.
+  public func reconcilePublication(
+    _ job: inout TransferJob, control: TaskControl = TaskControl()
+  ) throws {
+    if job.smb != nil {
+      // A pre-publication cancellation has nothing to reconcile. Connecting
+      // first would turn an ordinary offline cleanup failure into UNKNOWN and
+      // lose the durable cancellation intent. Preserve all actual or legacy
+      // uncertain-publication states; they must still use read-only recovery.
+      guard job.publishIntent || job.published || job.state == .publicationUnknown
+        || job.smb?.phase == .unknown || job.smb?.phase == .intentPersisted else { return }
+      do { try smbEngine(job).reconcilePublication(&job, control: control) }
+      catch {
+        job.state = job.published ? .cleanupPending : .publicationUnknown
+        job.error = "SMB 只读核对失败；保留两端：" + error.localizedDescription
+        try store.saveJob(job); progress?(job); throw error
+      }
+      return
+    }
+    guard job.publishIntent || job.published else { return }
+    guard relativeSafe(job.targetName), !job.targetName.contains("/"),
+      !job.targetName.hasPrefix(".modelshelf-")
+    else { throw ShelfError.message("目标包名称无效") }
+    let dst = try job.destination.openVerified()
+    if !job.published {
+      if try dst.exists(job.payload) {
+        guard let expected = job.payloadStamp,
+          expected.sameIdentity(try dst.stamp(job.payload), ignoreDevice: job.destination.isSMB),
+          try dst.read(job.incoming + "/owner") == Data(job.token.utf8)
+        else { throw ShelfError.message("发布载荷归属或身份不明；保留两端") }
+        if try dst.exists(job.targetName),
+          expected.sameIdentity(try dst.stamp(job.targetName), ignoreDevice: job.destination.isSMB)
+        {
+          throw ShelfError.message("发布载荷与正式目标身份重叠；保留两端")
+        }
+        // The original payload is still at its owned staging path, so it has
+        // not been published at the final path. A late competitor must remain
+        // untouched, while this task can safely be renamed or cancelled.
+        job.publishIntent = false
+        job.payloadStamp = nil
+        job.updated = Date()
+        try store.saveJob(job)
+        progress?(job)
+        return
+      }
+      guard try dst.exists(job.targetName) else {
+        throw ShelfError.message("发布载荷与正式目标均不存在；状态不明，保留源与任务记录")
+      }
+      guard let expected = job.payloadStamp,
+        expected.sameIdentity(try dst.stamp(job.targetName), ignoreDevice: job.destination.isSMB),
+        !(try dst.exists(job.payload))
+      else { throw ShelfError.message("发布状态不明；保留两端，禁止自动清源") }
+    }
+    try verifyTarget(job, fs: dst, base: job.targetName, control: control, requireSource: false)
+    job.published = true
+    job.state = .cleanupPending
+    job.rate = 0
+    job.updated = Date()
+    // Do not overwrite accumulated transfer timings when called by cancellation.
+    try store.saveJob(job)
+    progress?(job)
+  }
+  public func cancelTemporary(_ job: TransferJob) throws {
+    var job = job
+    try cancelTemporary(&job)
+  }
+  public func cancelTemporary(_ job: inout TransferJob) throws {
+    if job.smb != nil { try smbEngine(job).cancelTemporary(&job); return }
+    guard !job.published else { throw ShelfError.message("目标已发布；保留目标和剩余源") }
+    let fs = try job.destination.openVerified()
+    if try job.publishIntent && fs.exists(job.targetName) {
+      throw ShelfError.message("发布需核对；禁止取消删除已发布目标")
+    }
+    if try fs.exists(job.incoming) {
+      guard try fs.read(job.incoming + "/owner") == Data(job.token.utf8) else {
+        throw ShelfError.message("临时目录归属不明")
+      }
+      try fs.removeOwnedTree(job.incoming)
+    }
+  }
+  func verifyTarget(
+    _ job: TransferJob, fs: SafeRoot, base: String, control: TaskControl,
+    requireSource: Bool = true
+  ) throws {
+    if base == job.targetName {
+      guard let identity = job.payloadStamp,
+        identity.sameIdentity(try fs.stamp(base), ignoreDevice: job.destination.isSMB)
+      else { throw ShelfError.message("正式目标目录身份变化；禁止源清理") }
+    }
+    var actual = Set<String>()
+    var dirs = Set<String>()
+    func walk(_ p: String, _ rel: String) throws {
+      for n in try fs.names(p) {
+        let sub = join(p, n)
+        let r = join(rel, n)
+        let s = try fs.stamp(sub)
+        if s.directory {
+          dirs.insert(r)
+          try walk(sub, r)
+        } else if s.regular {
+          actual.insert(r)
+        } else {
+          throw ShelfError.message("目标含不安全链接或特殊文件：\(r)")
+        }
+      }
+    }
+    try walk(base, "")
+    guard actual == Set(job.package.members.map(\.relative)),
+      dirs == Set(job.package.directories.map(\.relative).filter { !$0.isEmpty })
+    else { throw ShelfError.message("目标成员清单不一致") }
+    for m in job.package.members {
+      try checkpoint(job, control: control, requireSource: requireSource)
+      let target = join(base, m.relative)
+      guard let expected = job.hashes[m.relative], try fs.stamp(target).size == m.stamp.size,
+        try timedHash(fs, target, job, control, requireSource: requireSource) == expected
+      else { throw ShelfError.message("SHA-256 内容校验失败：\(m.relative)") }
+    }
+  }
+  func cleanSource(_ job: inout TransferJob, src: SafeRoot, dst: SafeRoot, control: TaskControl)
+    throws
+  {
+    try checkpoint(job, control: control)
+    try hook?(.beforeCleanup, job)
+    try verifyTarget(job, fs: dst, base: job.targetName, control: control)
+    try prepareOwned(src, path: job.quarantine, job: job)
+    // Reconcile actual remaining members, including a crash between quarantine and unlink.
+    try validateRemaining(job, src: src)
+    try emit(&job, .cleaning)
+    for (index, m) in job.package.members.enumerated() {
+      try checkpoint(job, control: control)
+      let held = job.quarantine + "/member-\(index)"
+      if try !src.exists(m.source) && !src.exists(held) {
+        if !job.cleaned.contains(m.relative) {
+          job.cleaned.append(m.relative)
+          try emit(&job)
+        }
+        continue
+      }
+      // Revalidate the final counterpart immediately before touching this source member.
+      guard let hash = job.hashes[m.relative],
+        try timedHash(dst, join(job.targetName, m.relative), job, control) == hash
+      else { throw ShelfError.message("正式目标已损坏；停止源清理：\(m.relative)") }
+      if !(try src.exists(held)) {
+        guard m.stamp.sameFile(try src.stamp(m.source), ignoreDevice: job.source.isSMB),
+          try timedHash(src, m.source, job, control) == hash
+        else { throw ShelfError.message("源变化：\(m.source)") }
+        // Exclusive quarantine + post-rename validation closes the check/unlink replacement race.
+        try src.rename(m.source, toRoot: src, to: held)
+      }
+      let heldStamp = try src.stamp(held)
+      guard m.stamp.sameFile(heldStamp, ignoreDevice: job.source.isSMB),
+        try timedHash(src, held, job, control) == hash
+      else {
+        if !(try src.exists(m.source)) { try? src.rename(held, toRoot: src, to: m.source) }
+        throw ShelfError.message("源变化：清理暂存成员不匹配，已保留 \(held)")
+      }
+      try control.check()
+      try src.unlink(held)
+      if !job.cleaned.contains(m.relative) { job.cleaned.append(m.relative) }
+      try emit(&job)
+      try hook?(.afterCleanupMember, job)
+    }
+    try validateRemaining(job, src: src)
+    for d in job.package.directories.sorted(by: { $0.source.count > $1.source.count }) {
+      if try src.exists(d.source) {
+        guard d.stamp.sameIdentity(try src.stamp(d.source), ignoreDevice: job.source.isSMB),
+          try src.names(d.source).isEmpty
+        else { throw ShelfError.message("源变化或源目录非空：\(d.source)") }
+        try src.unlink(d.source, directory: true)
+      }
+    }
+    guard try src.read(job.quarantine + "/owner") == Data(job.token.utf8),
+      try src.names(job.quarantine) == ["owner"]
+    else { throw ShelfError.message("源暂存仍有待处理内容") }
+    try src.unlink(job.quarantine + "/owner")
+    try src.unlink(job.quarantine, directory: true)
+    if try dst.exists(job.incoming) {
+      guard try dst.read(job.incoming + "/owner") == Data(job.token.utf8) else {
+        throw ShelfError.message("目标暂存归属变化")
+      }
+      try dst.removeOwnedTree(job.incoming)
+    }
+    job.error = nil
+    job.rate = 0
+    try emit(&job, .completed)
+  }
+  func validateRemaining(_ job: TransferJob, src: SafeRoot) throws {
+    let expected = Dictionary(
+      uniqueKeysWithValues: job.package.members.map { ($0.source, $0.stamp) })
+    let dirs = Dictionary(
+      uniqueKeysWithValues: job.package.directories.map { ($0.source, $0.stamp) })
+    func walk(_ path: String) throws {
+      guard try src.exists(path) else { return }
+      let s = try src.stamp(path)
+      if s.directory {
+        guard let d = dirs[path], d.sameIdentity(s, ignoreDevice: job.source.isSMB) else {
+          throw ShelfError.message("源变化：目录 \(path)")
+        }
+        for n in try src.names(path) { try walk(join(path, n)) }
+      } else {
+        guard let old = expected[path], old.sameFile(s, ignoreDevice: job.source.isSMB) else {
+          throw ShelfError.message("源变化：新增/替换/修改成员 \(path)")
+        }
+      }
+    }
+    for p in job.package.spec.paths { try walk(p) }
+  }
+}

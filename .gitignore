@@ -1,0 +1,5 @@
+.build/
+.build-*/
+.test-data/
+dist/
+*.DS_Store

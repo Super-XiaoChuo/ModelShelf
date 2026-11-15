@@ -1,0 +1,4 @@
+module CLibsmb2 {
+  header "modelshelf_libsmb2.h"
+  export *
+}

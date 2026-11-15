@@ -1,0 +1,500 @@
+{
+  "schema_version": 1,
+  "origin": "Existing local vendored libsmb2",
+  "source_binding": "LOCAL_WORKTREE_HASHED",
+  "requested_repository_revision": "d23682238913fb822bdc6229639d9f570a5bc5d1",
+  "requested_revision_verified": false,
+  "upstream_attribution": "aff9fa6ba9f41cfd3c15d184554601ec3f6d8d03",
+  "files": [
+    {
+      "bytes": 4096,
+      "path": "include/amiga_os/config.h",
+      "sha256": "0378367f9a07bbc1317e2fa5d23779a17dfb1b2b9ba41e0bb133f5a4ea2717a8"
+    },
+    {
+      "bytes": 4081,
+      "path": "include/apple/config.h",
+      "sha256": "e97aa5ea902cd5914c99e9ef03291a7906d3b873a591bee05c9cfe8f1cccd422"
+    },
+    {
+      "bytes": 1410,
+      "path": "include/asprintf.h",
+      "sha256": "1a9aa50ed7611ce47fdf0c3147465a13c5f8b8e63ca1457a2a07a9ed063964ae"
+    },
+    {
+      "bytes": 4105,
+      "path": "include/esp/config.h",
+      "sha256": "cf5c69fbd812b380f7afaf8d68eb756c8fae0ac5ca71953516dbc861f3fb56a3"
+    },
+    {
+      "bytes": 27392,
+      "path": "include/libsmb2-private.h",
+      "sha256": "b3eea91396bec1d025b8d3d9e3ce91d3502d473662ec49d8c50085a9e99de656"
+    },
+    {
+      "bytes": 5962,
+      "path": "include/picow/FreeRTOSConfig.h",
+      "sha256": "2a481b1d0faf333f9473727c5acdcd437e3d4b7b642cedaac06b7855846e0f4d"
+    },
+    {
+      "bytes": 4141,
+      "path": "include/picow/config.h",
+      "sha256": "0226bb8eee4c36284653ca2acbded7092cc44350595efb7d399c57ae1645a338"
+    },
+    {
+      "bytes": 759,
+      "path": "include/picow/lwipopts.h",
+      "sha256": "c3a43ce0a6a70cd6bb0a1814f0a97599b4828d89bf342bcf755a4bdf0998ff14"
+    },
+    {
+      "bytes": 3417,
+      "path": "include/picow/lwipopts_examples_common.h",
+      "sha256": "c4a1f36f99b5c4a594be5625de0be24c33f054ac62a35d679b08293ecdebbbca"
+    },
+    {
+      "bytes": 9273,
+      "path": "include/portable-endian.h",
+      "sha256": "7c43bc11e4cd2ba63b426f454442d612d039d9ecf84242debfe88e312027d202"
+    },
+    {
+      "bytes": 4056,
+      "path": "include/ps2/config.h",
+      "sha256": "6bca6649627232aa1cf887baabd66e703c5d9e53cbe9388794e3dd8bdfdc9017"
+    },
+    {
+      "bytes": 4138,
+      "path": "include/ps3/config.h",
+      "sha256": "8104da91ff6ddd5efd858d9247d9138aeeb66ba2c4988eb5efc1f839f58a5dc2"
+    },
+    {
+      "bytes": 1859,
+      "path": "include/slist.h",
+      "sha256": "d28eb4174c27d25f1610bf690b8518c8d0da49df413c5e6a0382a28b90219899"
+    },
+    {
+      "bytes": 5851,
+      "path": "include/smb2/libsmb2-dcerpc-lsa.h",
+      "sha256": "442e036fe49a0b778344273236d5e491827f2809a3f22703213305dad7105b2b"
+    },
+    {
+      "bytes": 5663,
+      "path": "include/smb2/libsmb2-dcerpc-srvsvc.h",
+      "sha256": "628c6a21522aff2885b949204c74305d21ac813f922857a83b1f862a36d4e25b"
+    },
+    {
+      "bytes": 6082,
+      "path": "include/smb2/libsmb2-dcerpc.h",
+      "sha256": "b239c8b1498c3d1f90564c09af93d5acb422db3ce6b7210abea69082cc0892c1"
+    },
+    {
+      "bytes": 19187,
+      "path": "include/smb2/libsmb2-raw.h",
+      "sha256": "8f5349e9c201fb024d196280e77c3461c36fa9e94aaa6a0e9eab5e0cf6e121f0"
+    },
+    {
+      "bytes": 45359,
+      "path": "include/smb2/libsmb2.h",
+      "sha256": "f10cc26b7ddb512703ff3fcca4d2b9168f7bf701068ae1af971b7fb76577f591"
+    },
+    {
+      "bytes": 34998,
+      "path": "include/smb2/smb2-errors.h",
+      "sha256": "e824bb34bbaede39600411f85693e28194c21cb4964661b5abb9349616a45328"
+    },
+    {
+      "bytes": 38842,
+      "path": "include/smb2/smb2.h",
+      "sha256": "91469aefe88b276bb1f82e94974a7162bc8f82f96467c6e213768bf9efdbe2d7"
+    },
+    {
+      "bytes": 4141,
+      "path": "include/xbox/config.h",
+      "sha256": "466d1fe011ede17baf54619632ac879a1431b3bf5a8bab107aca464438d1ae33"
+    },
+    {
+      "bytes": 4147,
+      "path": "include/xbox 360/config.h",
+      "sha256": "8ad4ceea937ad1a2332e71efba7b83e5b8e4d926963448a6b49d0aed43698da8"
+    },
+    {
+      "bytes": 1047,
+      "path": "lib/aes.c",
+      "sha256": "07354574a461ea155ef402a10f7f705e97b9e649ca95bbb39116652efcb05811"
+    },
+    {
+      "bytes": 929,
+      "path": "lib/aes.h",
+      "sha256": "1e13d82261f7cd1e202588a22fb080dd37dd1fa5687dfcdb37f7d152630bf9fb"
+    },
+    {
+      "bytes": 5396,
+      "path": "lib/aes128ccm.c",
+      "sha256": "a7bff6d17d039dc5235269ec12fa3753aa4b621ad5932fdcff6613c1e4c8339a"
+    },
+    {
+      "bytes": 1232,
+      "path": "lib/aes128ccm.h",
+      "sha256": "f6e585136bbe780687e695f0fe6d5a276eb2e2b370710a5483d49626d772ce6d"
+    },
+    {
+      "bytes": 2015,
+      "path": "lib/aes_apple.c",
+      "sha256": "5ec52c7be35d1595fe8ab7b428cedbd60c23d30f1a726bb7eb398160231c7052"
+    },
+    {
+      "bytes": 1006,
+      "path": "lib/aes_apple.h",
+      "sha256": "92ccbdb7ff463715fe5a2b759640a8c6163f0a66d3bc9bb2babf98f123dae0a1"
+    },
+    {
+      "bytes": 18881,
+      "path": "lib/aes_reference.c",
+      "sha256": "6399bf6c93e0146210d23e1685e6bbe7555e208d9eaad4574ec6eb0032b3bf49"
+    },
+    {
+      "bytes": 1220,
+      "path": "lib/aes_reference.h",
+      "sha256": "a9d14cba16ffc27f61ce77cce6470be682139a2170480c1eb6419e6360c544f3"
+    },
+    {
+      "bytes": 3602,
+      "path": "lib/alloc.c",
+      "sha256": "89a31f93ad343342fb6a8326b22e106280aeba5ea15912589e4220a565fea64f"
+    },
+    {
+      "bytes": 22207,
+      "path": "lib/asn1-ber.c",
+      "sha256": "d323b25fd4972aeda02f9a6128f060f1469e38c4493f261bba4fa0334a415071"
+    },
+    {
+      "bytes": 6541,
+      "path": "lib/asn1-ber.h",
+      "sha256": "adec716b9688234ab0246a57609b318051cf66ec5e91117202a486542e3da26b"
+    },
+    {
+      "bytes": 14635,
+      "path": "lib/compat.c",
+      "sha256": "664a73b26f62826970a08f8f28a0e6434d601833bdc4d3d425ae83ac3910d2c2"
+    },
+    {
+      "bytes": 17546,
+      "path": "lib/compat.h",
+      "sha256": "a7e3252cef7bbb62880462b3e116de09cfba5e412c1646030c1d788d6c99032c"
+    },
+    {
+      "bytes": 19845,
+      "path": "lib/dcerpc-lsa.c",
+      "sha256": "bb564110fbb731680536d7f06fc506d31d2b7325d11ce3458e7ad3d4e28b5a30"
+    },
+    {
+      "bytes": 14088,
+      "path": "lib/dcerpc-srvsvc.c",
+      "sha256": "cc0411f466db3a2597f6110f33e0da68bf1251a346f377db469ccef6aa642dbd"
+    },
+    {
+      "bytes": 60470,
+      "path": "lib/dcerpc.c",
+      "sha256": "5d7495bd8e6c2d5d328968dcb03999bca07bb44d94431c86c7e29be166f002af"
+    },
+    {
+      "bytes": 57837,
+      "path": "lib/errors.c",
+      "sha256": "4bdde4522a97837177cfb87a5a700f342c7c49f86ab4b27692afc259f08dbf16"
+    },
+    {
+      "bytes": 2788,
+      "path": "lib/hmac-md5.c",
+      "sha256": "b0627706b518eb7c36385eef494ce693050f178ff6940d3e2c42cea863c4eb8f"
+    },
+    {
+      "bytes": 613,
+      "path": "lib/hmac-md5.h",
+      "sha256": "4a1d8a60823de96fbf0d6e59ef8851e4be021481261822a333da5b62fd3944e2"
+    },
+    {
+      "bytes": 6191,
+      "path": "lib/hmac.c",
+      "sha256": "fe18f2a9570e65b19ebf349d7011986760ff7936cd5d4d679ae4fea3f209a7d7"
+    },
+    {
+      "bytes": 24594,
+      "path": "lib/init.c",
+      "sha256": "687083d71ba04eabf693fc3651bfcb6e4ead386565bd59227273bfcbd34ca881"
+    },
+    {
+      "bytes": 38958,
+      "path": "lib/krb5-wrapper.c",
+      "sha256": "69cc2bc74da144f1fc016a3abd505ac63523e2b333eab640ac3efd57e80df8dd"
+    },
+    {
+      "bytes": 3561,
+      "path": "lib/krb5-wrapper.h",
+      "sha256": "9f5fc879dc9efb4c655738e0839f4b339b2bb3078ef84e7b16f13ffa465ed434"
+    },
+    {
+      "bytes": 156281,
+      "path": "lib/libsmb2.c",
+      "sha256": "26136a2e04a8b59018560d813fd644d9cf295ed1d14336b43ee3265e364d571b"
+    },
+    {
+      "bytes": 1509,
+      "path": "lib/md4.h",
+      "sha256": "bf8b13f1b40b9dc00dc4d85d0b5105713af2f983fe1a46f95b5fe9be8a0cdce8"
+    },
+    {
+      "bytes": 8579,
+      "path": "lib/md4c.c",
+      "sha256": "30aff0344de6db6717ee2bb9d3a888da5ebb3c8d90521270206f773bd85b87fa"
+    },
+    {
+      "bytes": 7580,
+      "path": "lib/md5.c",
+      "sha256": "bfd366d688d939f13d5ad52395c10a86a1544d769d66429d95a8514347823c99"
+    },
+    {
+      "bytes": 1773,
+      "path": "lib/md5.h",
+      "sha256": "47175dafb09aa5c90d41b7e877d2e2a3c9c78318ca3d6e4551d8f8978e3526cf"
+    },
+    {
+      "bytes": 49532,
+      "path": "lib/ntlmssp.c",
+      "sha256": "75f74fb8740cd7a0ba89c9e6132ad56d60a8f6a8264bac1edbdad698c9f69667"
+    },
+    {
+      "bytes": 2567,
+      "path": "lib/ntlmssp.h",
+      "sha256": "c81709666f779b657834d7916130237156222b82fa99934d31985dbdb4bd962d"
+    },
+    {
+      "bytes": 38114,
+      "path": "lib/pdu.c",
+      "sha256": "d7f9a5d07a369a90d7faad11f1458dcf6921c0c171d96e541a83ee8cbdc84781"
+    },
+    {
+      "bytes": 900,
+      "path": "lib/sha-private.h",
+      "sha256": "8c11ea0a0ea998665a61ea4f7b302f7b05350ba9908ffb968c27ee68577ada7e"
+    },
+    {
+      "bytes": 9848,
+      "path": "lib/sha.h",
+      "sha256": "039cfcdf9e3d1c19ad1849581ff6b380c9153cd8753fb3f9ecb863545c4960ac"
+    },
+    {
+      "bytes": 12534,
+      "path": "lib/sha1.c",
+      "sha256": "6eaa2487ced1b21ead367f46cba1149b2a2d8fb7fba58089f050afa68609ae0c"
+    },
+    {
+      "bytes": 17766,
+      "path": "lib/sha224-256.c",
+      "sha256": "7a937a52dded5c8577b3cb04c87e647001f5a17b72877a3aa36bd0bad6c15bff"
+    },
+    {
+      "bytes": 36160,
+      "path": "lib/sha384-512.c",
+      "sha256": "2809d5ca4181a375cc4eaf14324356da47603cb5e15d7fcf0c67da982dc94907"
+    },
+    {
+      "bytes": 6728,
+      "path": "lib/smb2-cmd-close.c",
+      "sha256": "07af54fe33a1b4855924c28451fa5cd62ed80f658715ce80175199e64c49e0dc"
+    },
+    {
+      "bytes": 17522,
+      "path": "lib/smb2-cmd-create.c",
+      "sha256": "4f2a6f941fc3f9a9c8b98c78ddd32b305c10d58fbc4100a3a81a16cd4a7a3bb4"
+    },
+    {
+      "bytes": 5064,
+      "path": "lib/smb2-cmd-echo.c",
+      "sha256": "f2e999665563dd5e3dc1de82183a2177b70196574dba2e16ea094b65b802c3aa"
+    },
+    {
+      "bytes": 4124,
+      "path": "lib/smb2-cmd-error.c",
+      "sha256": "4f542da3ebb8aaea19528dfb844f9769b6ca0ed180ba549293cde55a77690c56"
+    },
+    {
+      "bytes": 5378,
+      "path": "lib/smb2-cmd-flush.c",
+      "sha256": "6ff8cc76f6d4e9b5e84a768b1864caec6e952638cfbea9586980b102b7429f25"
+    },
+    {
+      "bytes": 14719,
+      "path": "lib/smb2-cmd-ioctl.c",
+      "sha256": "ecdd54a851e0f136ad3a46eaa9d5aefab8ccd0cc25b542e66ccc02830d3331c5"
+    },
+    {
+      "bytes": 9038,
+      "path": "lib/smb2-cmd-lock.c",
+      "sha256": "95876d539089ea97999041bb698a4487671947b71a89f9a67e146795b523e6a3"
+    },
+    {
+      "bytes": 4610,
+      "path": "lib/smb2-cmd-logoff.c",
+      "sha256": "0109b9859e4b03270e6cbe8bdd650007f7783e43833aca0f9d68c21f58aba6be"
+    },
+    {
+      "bytes": 21619,
+      "path": "lib/smb2-cmd-negotiate.c",
+      "sha256": "7e43ee3763a4b452fd04c919a6b93b96199290e9003fbb4bf8e8067c9dc3e13b"
+    },
+    {
+      "bytes": 7981,
+      "path": "lib/smb2-cmd-notify-change.c",
+      "sha256": "a04426607481dbcfcbf5a38d9c0f7a1d371ae5d6691c05ded0fbde724c29ab7b"
+    },
+    {
+      "bytes": 17021,
+      "path": "lib/smb2-cmd-oplock-break.c",
+      "sha256": "24c55e1c6806d488c76f7dc12aad31b55754d4a1d4a72579f537f01c8113310b"
+    },
+    {
+      "bytes": 22609,
+      "path": "lib/smb2-cmd-query-directory.c",
+      "sha256": "d3fa1d7ae16e5d204d73bb5b9fed9f88e9b3f78356ba82c40a5cd73956786391"
+    },
+    {
+      "bytes": 33484,
+      "path": "lib/smb2-cmd-query-info.c",
+      "sha256": "bc38c3e3384593f06c8d0e8ce12801d9c568ee69567c7a1675f010f4af0a863c"
+    },
+    {
+      "bytes": 12201,
+      "path": "lib/smb2-cmd-read.c",
+      "sha256": "bd9c96d1404a0519bed6196904908b5a084a1881786e68b9cface1455f6e32fe"
+    },
+    {
+      "bytes": 10369,
+      "path": "lib/smb2-cmd-session-setup.c",
+      "sha256": "e5976ad1d0aa07d36eb60689ed7be133d4992c46ec1674294accdb9446942eaf"
+    },
+    {
+      "bytes": 11640,
+      "path": "lib/smb2-cmd-set-info.c",
+      "sha256": "5b34814239f6403ce14ca1f885eed0f00ee3820a60fa78dbf2c013855a6787f9"
+    },
+    {
+      "bytes": 8028,
+      "path": "lib/smb2-cmd-tree-connect.c",
+      "sha256": "e97ef835434e87f247229f5857ee1fec129ae0805a11d943adae3ba74299afd6"
+    },
+    {
+      "bytes": 4146,
+      "path": "lib/smb2-cmd-tree-disconnect.c",
+      "sha256": "5f7a0210c49ed2c22334a0365306f307b61510b6a26bc96984f8b805812daef3"
+    },
+    {
+      "bytes": 10063,
+      "path": "lib/smb2-cmd-write.c",
+      "sha256": "064378173b7c84195e190984065e23c599035f5e76a2401395a1ac9c8f6f8eb7"
+    },
+    {
+      "bytes": 17244,
+      "path": "lib/smb2-data-file-info.c",
+      "sha256": "e16adfd843dd3c62c51e44260da01f35a0564043abe523350a46f5764cdcb6c7"
+    },
+    {
+      "bytes": 12265,
+      "path": "lib/smb2-data-filesystem-info.c",
+      "sha256": "18d28c94272cdcd45e9b357dd7570a9ac28ab7ce9f6622fa49f6b87adfffd38d"
+    },
+    {
+      "bytes": 3676,
+      "path": "lib/smb2-data-reparse-point.c",
+      "sha256": "c4ac8590f502c82347a0e5b1dd37b41341eaaf8e9dcd065c1800dc02f85237f5"
+    },
+    {
+      "bytes": 11622,
+      "path": "lib/smb2-data-security-descriptor.c",
+      "sha256": "6d5e5c80d9831b6f2f8f66b8a224cf82c83815c276735841ea53e0e152ea95c4"
+    },
+    {
+      "bytes": 5496,
+      "path": "lib/smb2-share-enum.c",
+      "sha256": "e12b3dba43126fefae057b05d4b90a2843d96d80bb0efe5665acd8c721529055"
+    },
+    {
+      "bytes": 7797,
+      "path": "lib/smb2-signing.c",
+      "sha256": "0e792e1d3d156e31abb27dd0be46ea631b4007fc410bc882e96132dc250daad1"
+    },
+    {
+      "bytes": 1382,
+      "path": "lib/smb2-signing.h",
+      "sha256": "4177fdb8554b00ed9665aaa2b110a0618164889c27310511e72a46b27f397c45"
+    },
+    {
+      "bytes": 4597,
+      "path": "lib/smb3-seal.c",
+      "sha256": "fa42fff16555511e7b08d6ff2df412647fb63845109ccbe769f0460e96c06a2c"
+    },
+    {
+      "bytes": 1192,
+      "path": "lib/smb3-seal.h",
+      "sha256": "740dea4db7b7c19f6b6e1ac9dd01ba0f832da40af936f2ccdb1afbe07b9b3ce1"
+    },
+    {
+      "bytes": 51376,
+      "path": "lib/socket.c",
+      "sha256": "eee145dc265f88a6f95b04feb1cc78506e6988c34bc74e73fbcb07b56193a881"
+    },
+    {
+      "bytes": 23549,
+      "path": "lib/spnego-wrapper.c",
+      "sha256": "b01b665979e14fe1576d07e0903f4925ae3104aa3c39192ce02f2c82c7b83bfd"
+    },
+    {
+      "bytes": 2472,
+      "path": "lib/spnego-wrapper.h",
+      "sha256": "53c2791b4e4a6fbfd16f18a45f963d87d14b8f4a1dc76522e15ae10f5a7f9332"
+    },
+    {
+      "bytes": 22780,
+      "path": "lib/sync.c",
+      "sha256": "cee3d40a6ce7071792bef7c044aff3bd0c4b062ed66e3427cea9f7e23c83efa5"
+    },
+    {
+      "bytes": 1682,
+      "path": "lib/timestamps.c",
+      "sha256": "05c6d291f622fe69f261ae47d4a612022d462b82777227b06a0ba969e4f3711f"
+    },
+    {
+      "bytes": 10904,
+      "path": "lib/unicode.c",
+      "sha256": "c1dfadb05c452d7c921c52f5b6a4fcf36110d641af000d02ee7e200825a497e4"
+    },
+    {
+      "bytes": 7369,
+      "path": "lib/usha.c",
+      "sha256": "76aac95de954bc57ac54bd9d8a66a834c59b3b5a3aec0a7502743fcd3ab880c7"
+    },
+    {
+      "path": "include/modelshelf_libsmb2.h",
+      "bytes": 243,
+      "sha256": "e359075f0aa6c4d43c315f9bc0f1487ab15eef3c62f9d1567d20a560c73426f0",
+      "origin": "project-integration"
+    },
+    {
+      "path": "include/module.modulemap",
+      "bytes": 63,
+      "sha256": "a6b00c48b2dc91c57f328fbb3d017b9ee4d39664c97762bc9a981c748127bdb3",
+      "origin": "project-integration"
+    },
+    {
+      "path": "COPYING",
+      "bytes": 895,
+      "sha256": "749c710c2b3d5c95906c785f28af9abbe4ce909311e72eb72eee5c6873e2fa6f",
+      "origin": "upstream-license"
+    },
+    {
+      "path": "LICENCE-LGPL-2.1.txt",
+      "bytes": 26530,
+      "sha256": "dc626520dcd53a22f727af3ee42c770e56c97a64fe3adb063799d8ab032fe551",
+      "origin": "upstream-license"
+    }
+  ],
+  "license_sha256": "749c710c2b3d5c95906c785f28af9abbe4ce909311e72eb72eee5c6873e2fa6f"
+}

@@ -1,0 +1,34 @@
+{
+  "schema": 1,
+  "project": "ModelShelf",
+  "version": "0.1.10",
+  "swift_tools_version": "5.9",
+  "swift_language_mode": "5",
+  "deployment_target": "macOS 14.0",
+  "architecture": "arm64",
+  "external_packages": [],
+  "runtime_frameworks": [
+    "AppKit",
+    "Foundation",
+    "CryptoKit",
+    "Darwin"
+  ],
+  "verified_build_toolchain": {
+    "swift": "Apple Swift 6.4 (swiftlang-6.4.0.34.1 clang-2100.3.34.1)",
+    "xcode": "27.1 (27A9275)",
+    "sdk": "macOS 27.0",
+    "host_os": "macOS 27.3 (26C5035r)",
+    "test_python": "3.14.7"
+  },
+  "resolution": "No network package resolution. Vendored C dependency inputs are recorded in Vendor/libsmb2/SOURCE_LOCK.json.",
+  "vendored_dependencies": [
+    {
+      "name": "libsmb2",
+      "path": "Vendor/libsmb2",
+      "lock": "Vendor/libsmb2/SOURCE_LOCK.json",
+      "license": "LGPL-2.1",
+      "source_binding": "LOCAL_WORKTREE_HASHED",
+      "requested_revision_verified": false
+    }
+  ]
+}
