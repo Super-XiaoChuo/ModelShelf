@@ -3,6 +3,13 @@ import Darwin
 import Foundation
 import ModelShelfCore
 
+/// Same default as the app; MODELSHELF_RECHECK=full repeats the hashes before cleanup.
+func probeEngine(_ store: JournalStore) -> TransferEngine {
+  let engine = TransferEngine(store: store)
+  engine.recheck = ProcessInfo.processInfo.environment["MODELSHELF_RECHECK"] == "full" ? .full : .stamps
+  return engine
+}
+
 let args = CommandLine.arguments
 func output<T: Encodable>(_ value: T) throws {
   let e = JSONEncoder()
@@ -165,7 +172,7 @@ do {
       let completedBytes: UInt64
       let reused: [String]
     }
-    let engine = TransferEngine(store: store)
+    let engine = probeEngine(store)
     engine.hook = { event, current in
       if event == .copyChunk || event == .afterFile || event == .beforePublish {
         let trace = MemberTrace(event: event.rawValue, member: current.currentMember,
@@ -200,7 +207,7 @@ do {
     guard let package = try Scanner.scan(source).first(where: { $0.name == args[5] }) else {
       throw ShelfError.message("Package not found")
     }
-    let engine = TransferEngine(store: store)
+    let engine = probeEngine(store)
     let control = TaskControl()
     engine.hook = { event, job in
       if opt("--crash") == event.rawValue {
@@ -226,7 +233,7 @@ do {
     guard let job = try store.jobs().last(where: { !$0.state.terminal }) else {
       throw ShelfError.message("No pending job")
     }
-    let result = TransferEngine(store: store).run(job)
+    let result = probeEngine(store).run(job)
     try output(result)
     exit(result.state == .completed ? 0 : 1)
   case "check-rebind":

@@ -234,6 +234,10 @@ public final class SafeRoot {
   public func hash(_ relative: String, checkpoint: () throws -> Void = {}) throws -> String {
     let f = try file(relative)
     defer { close(f) }
+    // Verification must read what the volume actually stores. Without this a
+    // file that was just written is served from the local cache (measured on
+    // a mounted SMB share: the read-back never reached the server).
+    _ = fcntl(f, F_NOCACHE, 1)
     return try streamHash(f, checkpoint: checkpoint)
   }
   public func removeOwnedTree(_ relative: String) throws {  // Only callers that validated the per-job ownership token may call this.
@@ -262,19 +266,15 @@ func stampFD(_ fd: Int32) throws -> Stamp {
   return convert(s)
 }
 func streamHash(_ fd: Int32, checkpoint: () throws -> Void = {}) throws -> String {
+  // Reading runs ahead on its own thread while this thread hashes.
+  let reader = ReadAhead(fd: fd, operation: "SHA-256 读取")
+  defer { reader.close() }
   var hasher = SHA256()
-  var buffer = [UInt8](repeating: 0, count: 4 * 1024 * 1024)
   while true {
     try checkpoint()
-    let n = Darwin.read(fd, &buffer, buffer.count)
-    if n < 0 {
-      if errno == EINTR { continue }
-      throw ShelfError.posix("SHA-256 读取", errno)
-    }
-    if n == 0 { break }
-    buffer.withUnsafeBytes {
-      hasher.update(bufferPointer: UnsafeRawBufferPointer(rebasing: $0[0..<n]))
-    }
+    guard let (buffer, n) = try reader.next() else { break }
+    hasher.update(bufferPointer: UnsafeRawBufferPointer(start: buffer, count: n))
+    reader.recycle(buffer)
   }
   return hasher.finalize().map { String(format: "%02x", $0) }.joined()
 }

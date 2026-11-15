@@ -326,8 +326,10 @@ public final class Coordinator {
     // Published recovery may hash a large target before the next engine update.
     // Notify the UI of activation now without changing the durable queued state.
     onChange?()
+    let strict = config.strictRecheck ?? false
     work.async {
       let engine = TransferEngine(store: self.store, smbFactory: self.smbFactory)
+      engine.recheck = strict ? .full : .stamps
       engine.progress = { value in DispatchQueue.main.async { self.replace(value) } }
       let result = engine.run(job, control: c)
       DispatchQueue.main.async {

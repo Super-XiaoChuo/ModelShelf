@@ -263,6 +263,10 @@ public struct Configuration: Codable {
   /// an SSD volume and one on an HDD volume). `remote` is the one currently
   /// shown and used as the destination of new moves.
   public var remoteLocations: [LibraryRoot]? = nil
+  /// true: hash the published target and the source once more before every
+  /// source cleanup. Default (nil/false): confirm by size and modification
+  /// time that nothing changed since the SHA-256 verification of this run.
+  public var strictRecheck: Bool? = nil
   public var savedRemotes: [LibraryRoot] {
     var all = remoteLocations ?? []
     if let remote, !all.contains(where: { $0.id == remote.id }) { all.append(remote) }

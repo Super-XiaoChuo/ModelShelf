@@ -16,6 +16,40 @@ public final class TransferEngine {
   public var hook: ((TransferEvent, TransferJob) throws -> Void)?
   public var progress: ((TransferJob) -> Void)?
   public var reserveBytes: UInt64 = 16 * 1024 * 1024
+  /// What is repeated before source members are removed, after the complete
+  /// target has already passed its SHA-256 read-back in this run.
+  /// `.full` hashes the published target and the source again;
+  /// `.stamps` confirms by size and modification time that neither side
+  /// changed since it was hashed. A run that did not hash the target itself
+  /// (a task resumed after publication) always hashes it in full first.
+  public enum Recheck { case full, stamps }
+  public var recheck: Recheck = .full
+  private var contentVerified = false
+  /// Size and modification time of each target member as observed around its
+  /// SHA-256 read-back in this run.
+  private var verifiedStamps = [String: Stamp]()
+  /// Light confirmation of an already hashed target member: unchanged size and
+  /// exact modification time. Anything else (including a server that restamped
+  /// the file while it was moved into place) is settled by hashing it again.
+  private func confirmTarget(
+    _ job: TransferJob, _ fs: SafeRoot, _ path: String, _ m: Member, _ control: TaskControl,
+    requireSource: Bool = true
+  ) throws {
+    let now = try fs.stamp(path)
+    guard now.regular, now.size == m.stamp.size, let expected = job.hashes[m.relative] else {
+      throw ShelfError.message("正式目标在校验后发生变化；停止源清理：\(m.relative)")
+    }
+    if let seen = verifiedStamps[m.relative], seen.size == now.size, seen.seconds == now.seconds,
+      seen.nanos == now.nanos
+    { return }
+    guard try timedHash(fs, path, job, control, requireSource: requireSource) == expected else {
+      throw ShelfError.message("正式目标在校验后发生变化；停止源清理：\(m.relative)")
+    }
+    let after = try fs.stamp(path)
+    if after.size == now.size, after.seconds == now.seconds, after.nanos == now.nanos {
+      verifiedStamps[m.relative] = after
+    }
+  }
   private var copyElapsed: Double = 0, verifyElapsed: Double = 0, baseCopy: Double = 0,
     baseVerify: Double = 0
   private func statistics(_ job: inout TransferJob) {
@@ -68,6 +102,8 @@ public final class TransferEngine {
       }
     }
     var job = initial
+    contentVerified = false
+    verifiedStamps = [:]
     copyElapsed = 0
     verifyElapsed = 0
     baseCopy = initial.copySeconds
@@ -91,6 +127,7 @@ public final class TransferEngine {
       }
       if job.published {
         try verifyTarget(job, fs: dst, base: job.targetName, control: control, requireSource: false)
+        contentVerified = true
         try LibraryRoot.validatePair(job.source, job.destination)
         let src = try job.source.openVerified()
         try hook?(.beforeSourceCapabilityCheck, job)
@@ -177,9 +214,13 @@ public final class TransferEngine {
           close(input)
           throw error
         }
-        var hasher = SHA256()
-        var buffer = [UInt8](repeating: 0, count: 4 * 1024 * 1024)
+        let hasher = HashStream()
+        // Reading the source, hashing and writing the target overlap: the
+        // reader runs ahead on its own thread and each chunk is hashed while
+        // it is being written.
+        let reader = ReadAhead(fd: input, operation: "复制读取 \(m.source)")
         do {
+          defer { reader.close() }
           let ioStart = ProcessInfo.processInfo.systemUptime
           defer { copyElapsed += ProcessInfo.processInfo.systemUptime - ioStart }
           guard m.stamp.sameFile(try stampFD(input), ignoreDevice: job.source.isSMB) else {
@@ -187,24 +228,18 @@ public final class TransferEngine {
           }
           while true {
             try checkpoint(job, control: control)
-            let n = Darwin.read(input, &buffer, buffer.count)
-            if n < 0 {
-              if errno == EINTR { continue }
-              throw ShelfError.posix("复制读取 \(m.source)", errno)
+            guard let (chunk, n) = try reader.next() else { break }
+            hasher.update(UnsafeRawBufferPointer(start: chunk, count: n))
+            var offset = 0, writeError: Int32 = 0
+            while offset < n {
+              let wrote = Darwin.write(output, chunk.advanced(by: offset), n - offset)
+              if wrote < 0 && errno == EINTR { continue }
+              if wrote <= 0 { writeError = wrote == 0 ? EIO : errno; break }
+              offset += wrote
             }
-            if n == 0 { break }
-            try buffer.withUnsafeBytes { p in
-              var offset = 0
-              while offset < n {
-                let wrote = Darwin.write(output, p.baseAddress!.advanced(by: offset), n - offset)
-                if wrote < 0 && errno == EINTR { continue }
-                if wrote <= 0 { throw ShelfError.posix("复制写入 \(m.relative)", errno) }
-                offset += wrote
-              }
-            }
-            buffer.withUnsafeBytes {
-              hasher.update(bufferPointer: UnsafeRawBufferPointer(rebasing: $0[0..<n]))
-            }
+            hasher.wait()
+            reader.recycle(chunk)
+            if writeError != 0 { throw ShelfError.posix("复制写入 \(m.relative)", writeError) }
             job.completedBytes += UInt64(n)
             job.currentMemberBytes = (job.currentMemberBytes ?? 0) + UInt64(n)
             copiedThisRun += UInt64(n)
@@ -233,7 +268,7 @@ public final class TransferEngine {
         close(output)
         try dst.renameOwned(part, toRoot: dst, to: target)
         try keepModified(dst, target, m)
-        job.hashes[m.relative] = hasher.finalize().map { String(format: "%02x", $0) }.joined()
+        job.hashes[m.relative] = hasher.finish()
         job.currentMember = nil
         job.currentMemberBytes = nil
         try emit(&job)
@@ -246,6 +281,7 @@ public final class TransferEngine {
       try emit(&job, .verifying)
       try hook?(.beforeVerify, job)
       try verifyTarget(job, fs: dst, base: job.payload, control: control)
+      contentVerified = true
       try requireUnchanged(
         job.package, Scanner.inspect(job.source, spec: job.package.spec, fs: src),
         source: job.source)
@@ -509,7 +545,7 @@ public final class TransferEngine {
   }
   func verifyTarget(
     _ job: TransferJob, fs: SafeRoot, base: String, control: TaskControl,
-    requireSource: Bool = true
+    requireSource: Bool = true, content: Bool = true
   ) throws {
     if base == job.targetName {
       guard let identity = job.finalIdentity,
@@ -540,9 +576,21 @@ public final class TransferEngine {
     for m in job.package.members {
       try checkpoint(job, control: control, requireSource: requireSource)
       let target = join(base, m.relative)
-      guard let expected = job.hashes[m.relative], try fs.stamp(target).size == m.stamp.size,
+      let stamp = try fs.stamp(target)
+      if !content {
+        try confirmTarget(job, fs, target, m, control, requireSource: requireSource)
+        continue
+      }
+      guard let expected = job.hashes[m.relative], stamp.size == m.stamp.size,
         try timedHash(fs, target, job, control, requireSource: requireSource) == expected
       else { throw ShelfError.message("SHA-256 内容校验失败：\(m.relative)") }
+      // Remember the stamp only if it did not move while the file was read.
+      let after = try fs.stamp(target)
+      if after.size == stamp.size, after.seconds == stamp.seconds, after.nanos == stamp.nanos {
+        verifiedStamps[m.relative] = after
+      } else {
+        verifiedStamps[m.relative] = nil
+      }
     }
   }
   func cleanSource(_ job: inout TransferJob, src: SafeRoot, dst: SafeRoot, control: TaskControl)
@@ -550,7 +598,8 @@ public final class TransferEngine {
   {
     try checkpoint(job, control: control)
     try hook?(.beforeCleanup, job)
-    try verifyTarget(job, fs: dst, base: job.targetName, control: control)
+    let light = recheck == .stamps && contentVerified
+    try verifyTarget(job, fs: dst, base: job.targetName, control: control, content: !light)
     try prepareOwned(src, path: job.quarantine, job: job)
     // Reconcile actual remaining members, including a crash between quarantine and unlink.
     try validateRemaining(job, src: src)
@@ -566,19 +615,27 @@ public final class TransferEngine {
         continue
       }
       // Revalidate the final counterpart immediately before touching this source member.
-      guard let hash = job.hashes[m.relative],
-        try timedHash(dst, join(job.targetName, m.relative), job, control) == hash
-      else { throw ShelfError.message("正式目标已损坏；停止源清理：\(m.relative)") }
+      let final = join(job.targetName, m.relative)
+      guard let hash = job.hashes[m.relative] else {
+        throw ShelfError.message("正式目标已损坏；停止源清理：\(m.relative)")
+      }
+      if light {
+        try confirmTarget(job, dst, final, m, control)
+      } else {
+        guard try timedHash(dst, final, job, control) == hash else {
+          throw ShelfError.message("正式目标已损坏；停止源清理：\(m.relative)")
+        }
+      }
       if !(try src.exists(held)) {
         guard m.stamp.sameFile(try src.stamp(m.source), ignoreDevice: job.source.isSMB),
-          try timedHash(src, m.source, job, control) == hash
+          try light || timedHash(src, m.source, job, control) == hash
         else { throw ShelfError.message("源变化：\(m.source)") }
         // Exclusive quarantine + post-rename validation closes the check/unlink replacement race.
         try src.renameOwned(m.source, toRoot: src, to: held)
       }
       let heldStamp = try src.stamp(held)
       guard m.stamp.sameMovedFile(heldStamp, smb: job.source.isSMB),
-        try timedHash(src, held, job, control) == hash
+        try light || timedHash(src, held, job, control) == hash
       else {
         if !(try src.exists(m.source)) { try? src.renameClaimingFile(held, toRoot: src, to: m.source) }
         throw ShelfError.message("源变化：清理暂存成员不匹配，已保留 \(held)")
