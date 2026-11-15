@@ -1,5 +1,5 @@
 ModelShelf 0.2.0 / Apple Silicon / macOS 14+
-开发版：尚未完成全部必需验收，状态见源码包 docs/ACCEPTANCE.md。
+必需验收 A01–A23 已通过，逐项情况见源码包 docs/ACCEPTANCE.md。
 
 最短安装与使用步骤：
 1. 解压 ModelShelf-0.2.0-arm64.zip，将 ModelShelf.app 拖入自己的“应用程序”目录，双击打开。

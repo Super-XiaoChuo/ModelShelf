@@ -117,7 +117,9 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
       if side == 1 {
         let count = model.remoteLocations.count
         panel.titleField.stringValue =
-          count > 1 ? "NAS 模型库 · \(root?.displayName ?? "") · 共 \(count) 个位置" : "NAS 模型库"
+          count > 1
+          ? "NAS 模型库 · \(((root?.path ?? "") as NSString).lastPathComponent) · 位置 \((model.remoteLocations.firstIndex { $0.id == root?.id } ?? 0) + 1)/\(count)"
+          : "NAS 模型库"
         panel.titleField.toolTip = count > 1 ? "用下方“切换位置”在已保存的 NAS 位置间切换" : nil
       }
       panel.pathField.toolTip = root?.path
@@ -249,9 +251,10 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
     menu.autoenablesItems = false
     let current = model.root(1)?.id
     for location in model.remoteLocations {
-      let item = ActionItem("\(location.displayName)  —  \(location.path)") { [weak self] in
+      let item = ActionItem(location.displayName) { [weak self] in
         self?.model.selectRemote(id: location.id)
       }
+      item.toolTip = location.path
       item.state = location.id == current ? .on : .off
       menu.addItem(item)
     }

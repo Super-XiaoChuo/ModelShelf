@@ -1,6 +1,6 @@
 # ModelShelf
 
-Mac / NAS 模型整包搬运工具。**0.2.0 开发中，整体尚未完成：17 PASS / 0 FAIL / 6 BLOCKED。** 真实挂载的 SMB NAS 现在可以双向搬运和永久删除（引擎级已在真实共享实测）；剩余 6 项缺的是在真实 NAS 上的界面操作和断连验证。
+Mac / NAS 模型整包搬运工具。**0.2.0：必需验收 A01–A23 全部 PASS。** 真实挂载的 SMB NAS 可以双向搬运和永久删除，NAS 侧可保存多个位置并切换；已在真实 NAS 上完成引擎级和界面验收（合成数据，无线链路）。
 
 见[当前逐项验收](docs/ACCEPTANCE.md)、[变更记录](CHANGELOG.md)、[项目规范与范围](docs/PROJECT_SPEC.md)。0.1.x 的分版本文档保留在 docs/ 下作为历史。
 

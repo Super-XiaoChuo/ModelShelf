@@ -166,9 +166,9 @@ public final class TransferEngine {
             try emit(&job)
             continue
           }
-          try dst.unlink(target)
+          try discardStaged(dst, target, job)
         }
-        if try dst.exists(part) { try dst.unlink(part) }
+        if try dst.exists(part) { try discardStaged(dst, part, job) }
         if !parentPath(target).isEmpty { try dst.mkdir(parentPath(target)) }
         try emit(&job)
         let input = try src.file(m.source)
@@ -369,6 +369,19 @@ public final class TransferEngine {
     }
     guard claim.sameIdentity(try dst.stamp(job.targetName), ignoreDevice: job.destination.isSMB)
     else { throw ShelfError.message("正式目标目录在发布期间被替换；保留两端") }
+  }
+  /// Remove an incomplete staged file of this task. After a dropped SMB
+  /// connection the server can keep the old handle for a while and refuse the
+  /// delete (EBUSY, observed on a real NAS) while still allowing a rename, so
+  /// the file is then moved aside inside this task's own staging directory and
+  /// removed with it later.
+  func discardStaged(_ fs: SafeRoot, _ path: String, _ job: TransferJob) throws {
+    do { try fs.unlink(path) } catch {
+      guard case ShelfError.posix(_, let code) = error, code == EBUSY else { throw error }
+      let stale = job.incoming + "/stale"
+      try fs.mkdir(stale)
+      try fs.renameOwned(path, toRoot: fs, to: stale + "/" + UUID().uuidString)
+    }
   }
   /// A network volume can restamp a file when it is closed or renamed, so the
   /// source modification time is re-applied at the file's settled path.
@@ -594,7 +607,11 @@ public final class TransferEngine {
       guard try dst.read(job.incoming + "/owner") == Data(job.token.utf8) else {
         throw ShelfError.message("目标暂存归属变化")
       }
-      try dst.removeOwnedTree(job.incoming)
+      do { try dst.removeOwnedTree(job.incoming) } catch {
+        throw ShelfError.message(
+          "目标已完整发布，源已清理完毕；只剩目标侧的任务暂存暂时删不掉（连接中断后服务器可能仍占用残留文件）。稍后点“继续”即可清理。原因："
+            + error.localizedDescription)
+      }
     }
     job.error = nil
     job.rate = 0
