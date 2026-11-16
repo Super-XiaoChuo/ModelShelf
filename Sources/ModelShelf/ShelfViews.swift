@@ -99,9 +99,11 @@ final class LedView: NSView {
     ).fill()
   }
 }
-/// Cover art computed from the package name. The kind picks the pattern:
-/// single GGUF = rings, split GGUF = bars, MLX = dot matrix, folder = stripes.
+/// Cover art computed from the package name. The shelf picks the pattern so
+/// that modules standing near each other look different.
 final class CoverView: NSView {
+  static let patternCount = 16
+  var pattern = 0 { didSet { if pattern != oldValue { needsDisplay = true } } }
   var name = "" { didSet { needsDisplay = true } }
   var kind = "" { didSet { needsDisplay = true } }
   var gray = false { didSet { needsDisplay = true } }
@@ -133,19 +135,27 @@ final class CoverView: NSView {
     bounds.fill()
     // Patterns are laid out in a 120 x 84 design space.
     context.scaleBy(x: bounds.width / 120, y: bounds.height / 84)
-    if kind.contains("MLX") {
+    func oval(_ x: Double, _ y: Double, _ r: Double) -> NSBezierPath {
+      NSBezierPath(ovalIn: NSRect(x: x - r, y: y - r, width: r * 2, height: r * 2))
+    }
+    func polygon(_ points: [(Double, Double)]) -> NSBezierPath {
+      let path = NSBezierPath()
+      for (i, point) in points.enumerated() {
+        i == 0 ? path.move(to: NSPoint(x: point.0, y: point.1)) : path.line(to: NSPoint(x: point.0, y: point.1))
+      }
+      path.close()
+      return path
+    }
+    let trio = [c1, c2, c3]
+    switch ((pattern % CoverView.patternCount) + CoverView.patternCount) % CoverView.patternCount {
+    case 0:  // dot matrix
       for y in 0..<5 {
         for x in 0..<8 {
-          let radius = 1.5 + random() * 5
           (random() > 0.5 ? c1 : c3).setFill()
-          NSBezierPath(
-            ovalIn: NSRect(
-              x: 11 + Double(x) * 14 - radius, y: 10 + Double(y) * 16 - radius, width: radius * 2,
-              height: radius * 2)
-          ).fill()
+          oval(11 + Double(x) * 14, 10 + Double(y) * 16, 1.5 + random() * 5).fill()
         }
       }
-    } else if kind.contains("分片") {
+    case 1:  // bars
       for i in 0..<8 {
         let height = 18 + random() * 60
         [c1, c3, c2][i % 3].setFill()
@@ -154,22 +164,129 @@ final class CoverView: NSView {
           xRadius: 2, yRadius: 2
         ).fill()
       }
-    } else if kind.contains("GGUF") {
+    case 2:  // rings
       let cx = 30 + random() * 60, cy = 28 + random() * 28
       for i in stride(from: 6, to: 0, by: -1) {
-        let radius = Double(i) * 11
-        [c1, c2, c3][i % 3].setFill()
-        NSBezierPath(
-          ovalIn: NSRect(x: cx - radius, y: cy - radius, width: radius * 2, height: radius * 2)
-        ).fill()
+        trio[i % 3].setFill()
+        oval(cx, cy, Double(i) * 11).fill()
       }
-    } else {
+    case 3:  // diagonal stripes
       context.translateBy(x: 60, y: 42)
-      context.rotate(by: 32 * .pi / 180)
+      context.rotate(by: (random() > 0.5 ? 32 : -32) * .pi / 180)
       context.translateBy(x: -60, y: -42)
       for i in -4..<12 {
         (i % 2 != 0 ? c1 : c3).setFill()
         NSRect(x: Double(i) * 16, y: -30, width: 8, height: 160).fill()
+      }
+    case 4:  // waves
+      for row in 0..<6 {
+        let path = NSBezierPath(), base = 8 + Double(row) * 14, phase = random() * 6
+        path.move(to: NSPoint(x: -4, y: base))
+        for x in stride(from: -4.0, through: 124, by: 4) {
+          path.line(to: NSPoint(x: x, y: base + sin(x / 9 + phase) * 4.5))
+        }
+        path.lineWidth = row % 2 == 0 ? 4 : 2.2
+        trio[row % 3].setStroke()
+        path.stroke()
+      }
+    case 5:  // mosaic
+      for y in 0..<4 {
+        for x in 0..<6 {
+          let pick = random()
+          guard pick > 0.22 else { continue }
+          (pick > 0.75 ? c3 : pick > 0.5 ? c1 : c2).setFill()
+          NSBezierPath(
+            roundedRect: NSRect(x: 5 + Double(x) * 19, y: 5 + Double(y) * 19.5, width: 15, height: 15.5),
+            xRadius: 2.5, yRadius: 2.5
+          ).fill()
+        }
+      }
+    case 6:  // triangles
+      for y in 0..<3 {
+        for x in 0..<7 {
+          let left = Double(x) * 20 - 10, top = Double(y) * 28, up = (x + y) % 2 == 0
+          trio[Int(random() * 3) % 3].setFill()
+          polygon(
+            up
+              ? [(left, top + 28), (left + 20, top), (left + 40, top + 28)]
+              : [(left, top), (left + 40, top), (left + 20, top + 28)]
+          ).fill()
+        }
+      }
+    case 7:  // rising sun
+      let cx = random() > 0.5 ? 0.0 : 120.0
+      for i in stride(from: 7, to: 0, by: -1) {
+        trio[i % 3].setFill()
+        oval(cx, 84, Double(i) * 17).fill()
+      }
+    case 8:  // mountains
+      for layer in 0..<3 {
+        var points: [(Double, Double)] = [(0, 84)]
+        let base = 22 + Double(layer) * 18
+        for x in stride(from: 0.0, through: 120, by: 20) { points.append((x, base + random() * 22)) }
+        points.append((120, 84))
+        [c2, c1, c3][layer].setFill()
+        polygon(points).fill()
+      }
+      c3.setFill()
+      oval(22 + random() * 76, 14, 6).fill()
+    case 9:  // bands
+      var y = 0.0, i = Int(random() * 3)
+      while y < 84 {
+        let height = 5 + random() * 16
+        trio[i % 3].setFill()
+        NSRect(x: 0, y: y, width: 120, height: height).fill()
+        y += height + 3
+        i += 1
+      }
+    case 10:  // bubbles
+      for _ in 0..<9 {
+        let path = oval(random() * 120, random() * 84, 6 + random() * 16)
+        path.lineWidth = 2.6
+        trio[Int(random() * 3) % 3].setStroke()
+        path.stroke()
+      }
+    case 11:  // chevrons
+      for row in 0..<7 {
+        let path = NSBezierPath(), base = -6 + Double(row) * 15
+        path.move(to: NSPoint(x: -4, y: base + 14))
+        for (i, x) in stride(from: -4.0, through: 124, by: 16).enumerated() {
+          path.line(to: NSPoint(x: x, y: base + (i % 2 == 0 ? 14 : 0)))
+        }
+        path.lineWidth = 5
+        path.lineJoinStyle = .miter
+        trio[row % 3].setStroke()
+        path.stroke()
+      }
+    case 12:  // scallops
+      for y in 0..<5 {
+        for x in 0..<8 {
+          trio[(x + y * 2 + Int(random() * 2)) % 3].setFill()
+          oval(Double(x) * 18 + (y % 2 == 0 ? 0 : 9), 84 - Double(y) * 18, 11).fill()
+        }
+      }
+    case 13:  // crosses
+      for y in 0..<4 {
+        for x in 0..<6 {
+          let cx = 10 + Double(x) * 20, cy = 10.5 + Double(y) * 21, arm = 3 + random() * 4
+          (random() > 0.5 ? c1 : c3).setFill()
+          NSRect(x: cx - arm, y: cy - 1.6, width: arm * 2, height: 3.2).fill()
+          NSRect(x: cx - 1.6, y: cy - arm, width: 3.2, height: arm * 2).fill()
+        }
+      }
+    case 14:  // rays
+      let cx = 20 + random() * 80, cy = 20 + random() * 44
+      for i in 0..<14 {
+        let a0 = Double(i) * .pi / 7, a1 = a0 + .pi / 14
+        (i % 2 == 0 ? c1 : c2).setFill()
+        polygon([(cx, cy), (cx + cos(a0) * 170, cy + sin(a0) * 170), (cx + cos(a1) * 170, cy + sin(a1) * 170)]).fill()
+      }
+      c3.setFill()
+      oval(cx, cy, 9).fill()
+    default:  // overlapping discs
+      for i in 0..<4 {
+        trio[i % 3].withAlphaComponent(0.78).setFill()
+        oval(18 + Double(i) * 28 + random() * 8, 26 + random() * 32, 20 + random() * 10).fill()
       }
     }
   }
@@ -315,6 +432,7 @@ final class CardView: NSView, NSDraggingSource {
     sizeField.font = .monospacedDigitSystemFont(ofSize: 12, weight: .semibold)
     sizeField.alignment = .center
     cover.name = package.name
+    cover.pattern = Int(nameHash(package.name) % UInt32(CoverView.patternCount))
     cover.kind = package.kind
     cover.gray = !package.issues.isEmpty || tone == .offline
     detailsButton = ActionButton("", symbol: "list.bullet", look: .overlay, details)
@@ -940,6 +1058,14 @@ final class LibraryPanel: SurfaceView {
     cards.forEach { $0.removeFromSuperview() }
     cards = new
     cards.forEach { document.addSubview($0) }
+    // A pattern is not repeated among the modules that stand close together.
+    var recent = [Int]()
+    for card in cards {
+      var pattern = card.cover.pattern
+      while recent.suffix(10).contains(pattern) { pattern = (pattern + 1) % CoverView.patternCount }
+      card.cover.pattern = pattern
+      recent.append(pattern)
+    }
     if entrancePending, !new.isEmpty {
       // Positions are needed before the modules can fall into them.
       layoutSubtreeIfNeeded()
