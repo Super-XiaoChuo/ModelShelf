@@ -814,7 +814,8 @@ final class LedgeView: NSView {
   override func draw(_ dirtyRect: NSRect) {
     let skin = Skin.current
     for y in ledges {
-      let rect = NSRect(x: 4, y: y, width: bounds.width - 8, height: skin.ledge)
+      // One long shelf: it runs past both edges, and scrolling only moves the modules.
+      let rect = NSRect(x: -8, y: y, width: bounds.width + 16, height: skin.ledge)
       guard rect.insetBy(dx: 0, dy: -16).intersects(dirtyRect) else { continue }
       let path = NSBezierPath(roundedRect: rect, xRadius: 3, yRadius: 3)
       NSGraphicsContext.saveGraphicsState()
@@ -842,15 +843,8 @@ final class LedgeView: NSView {
     needsDisplay = true
   }
 }
-/// Scrolling content of one shelf: the modules and, above them, the ledges.
-final class ShelfDocument: FlippedView {
-  let ledgeView = LedgeView()
-  override init(frame: NSRect) {
-    super.init(frame: frame)
-    addSubview(ledgeView)
-  }
-  required init?(coder: NSCoder) { fatalError() }
-}
+/// Scrolling content of one shelf: the modules. The ledge stays put above them.
+final class ShelfDocument: FlippedView {}
 /// A shelf scrolls sideways; an ordinary mouse wheel moves it as well.
 final class ShelfScroll: NSScrollView {
   override func scrollWheel(with event: NSEvent) {
@@ -873,7 +867,7 @@ final class LibraryPanel: SurfaceView {
     countField = label("", size: ShelfStyle.captionSize, color: .secondaryLabelColor),
     capacityBar = BarView()
   let dropBanner = SurfaceView(), dropField = label("", size: 12.5, bold: true, color: .white)
-  let scroll = ShelfScroll(), document = ShelfDocument(), chooseButton: ActionButton,
+  let scroll = ShelfScroll(), document = ShelfDocument(), ledgeView = LedgeView(), chooseButton: ActionButton,
     registerButton: ActionButton
   /// NAS side only: switch between saved storage locations (e.g. SSD / HDD).
   var locationButton: ActionButton?
@@ -913,6 +907,7 @@ final class LibraryPanel: SurfaceView {
       titleField, statusPill, pathField, capacityBar, capacityField, countField, scroll,
       chooseButton, registerButton, dropBanner,
     ] { addSubview(v) }
+    addSubview(ledgeView, positioned: .above, relativeTo: scroll)
     countField.alignment = .right
     capacityField.alignment = .right
     capacityField.font = .monospacedDigitSystemFont(ofSize: ShelfStyle.captionSize, weight: .regular)
@@ -944,7 +939,7 @@ final class LibraryPanel: SurfaceView {
   func replaceCards(_ new: [CardView], message: String, symbol: String, offerChoose: Bool) {
     cards.forEach { $0.removeFromSuperview() }
     cards = new
-    cards.forEach { document.addSubview($0, positioned: .below, relativeTo: document.ledgeView) }
+    cards.forEach { document.addSubview($0) }
     if entrancePending, !new.isEmpty {
       // Positions are needed before the modules can fall into them.
       layoutSubtreeIfNeeded()
@@ -1003,8 +998,8 @@ final class LibraryPanel: SurfaceView {
     }
     document.frame = NSRect(
       x: 0, y: 0, width: max(dw, x - skin.gap + 18), height: scroll.contentSize.height)
-    document.ledgeView.frame = document.bounds
-    document.ledgeView.ledges = [ledgeY]
+    ledgeView.frame = scroll.frame
+    ledgeView.ledges = [ledgeY]
     emptyIcon.frame = NSRect(x: dw / 2 - 24, y: 30, width: 48, height: 40)
     empty.frame = NSRect(x: 24, y: 78, width: dw - 48, height: 38)
     empty.preferredMaxLayoutWidth = dw - 48

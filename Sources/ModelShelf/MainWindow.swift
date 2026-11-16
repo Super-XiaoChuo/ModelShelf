@@ -316,7 +316,7 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
     window?.appearance = Backdrop.current.dark.map { NSAppearance(named: $0 ? .darkAqua : .aqua) } ?? nil
     backdrop.needsDisplay = true
     for panel in panels {
-      panel.document.ledgeView.needsDisplay = true
+      panel.ledgeView.needsDisplay = true
       panel.cards.forEach { $0.needsDisplay = true }
     }
   }
