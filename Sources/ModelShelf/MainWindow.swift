@@ -12,7 +12,7 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
       size: ShelfStyle.captionSize, color: .tertiaryLabelColor),
     noticeIcon = NSImageView()
   var panels = [LibraryPanel](), panelKeys = ["", ""], detailsWindows = [NSWindowController]()
-  private var taskCountAtLastLayout = -1
+  private var taskCountAtLastLayout = -1, locationTabKey = "-"
   private var visibleTasks: [TransferJob] {
     let pending = model.jobs.filter { !$0.state.terminal }.sorted { $0.created < $1.created }
     // Keep the shelves tall: little history while something is still running.
@@ -90,7 +90,8 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
       p.drop = { [weak self] token, dest in self?.performDrop(token, destination: dest) }
       p.preview = { [weak self] token, dest in self?.preview(token, destination: dest) }
       p.rejectionReason = { [weak self] token, dest in self?.dropRejection(token, destination: dest) }
-      p.locationMenu = { [weak self] in self?.locationMenu() ?? NSMenu() }
+      p.selectLocation = { [weak self] id in self?.model.selectRemote(id: id) }
+      p.removeLocation = { [weak self] id in self?.confirmRemoveLocation(id) }
       panels.append(p)
       rootView.addSubview(p)
     }
@@ -376,12 +377,41 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
       panel.pathField.stringValue = root.map { ($0.path as NSString).abbreviatingWithTildeInPath } ?? L("未选择文件夹", "No folder selected")
       panel.pathField.toolTip = online ? root?.path : model.status[side]
       if side == 1 {
-        let count = model.remoteLocations.count
-        panel.titleField.stringValue =
-          count > 1
-          ? "NAS · \((model.remoteLocations.firstIndex { $0.id == root?.id } ?? 0) + 1)/\(count)"
-          : "NAS"
-        panel.titleField.toolTip = count > 1 ? L("用“位置”切换", "Switch with “Location”") : nil
+        // What was last seen in each location, for the tab's tooltip.
+        var counts = UserDefaults.standard.dictionary(forKey: "locationCounts") as? [String: Int] ?? [:]
+        if online, let id = root?.id, counts[id] != model.packagesForDisplay(1).count {
+          counts[id] = model.packagesForDisplay(1).count
+          UserDefaults.standard.set(counts, forKey: "locationCounts")
+        }
+        // A tab is named after its folder; when two folders share a name,
+        // the share and then the server are added to tell them apart.
+        let folders = model.remoteLocations.map { ($0.path as NSString).lastPathComponent }
+        func tabTitle(_ location: LibraryRoot) -> String {
+          let folder = (location.path as NSString).lastPathComponent
+          guard folders.filter({ $0 == folder }).count > 1 else { return folder }
+          let named = model.remoteLocations.filter { $0.displayName == location.displayName }
+          guard named.count > 1, let host = URL(string: "smb:" + location.volume.source)?.host else {
+            return location.displayName
+          }
+          return "\(host) · \(location.displayName)"
+        }
+        let tabs = model.remoteLocations.map { location -> LibraryPanel.LocationTab in
+          var lines = [location.path]
+          if let space = volumeSpace(location.path), space.total > 0 {
+            lines.append(L("可用 \(bytesText(Int64(space.free))) / \(bytesText(Int64(space.total)))", "\(bytesText(Int64(space.free))) free / \(bytesText(Int64(space.total)))"))
+          } else {
+            lines.append(L("未连接", "Offline"))
+          }
+          if let count = counts[location.id] { lines.append(L("上次看到 \(count) 个模型", "\(count) models when last seen")) }
+          return LibraryPanel.LocationTab(
+            id: location.id, title: tabTitle(location), tip: lines.joined(separator: "\n"),
+            current: location.id == root?.id)
+        }
+        let tabKey = tabs.map { $0.id + $0.title + $0.tip + String($0.current) }.joined()
+        if tabKey != locationTabKey {
+          locationTabKey = tabKey
+          panel.setLocations(tabs)
+        }
       }
       let shown = model.packagesForDisplay(side)
       if let v = model.volumes[side], online {
@@ -605,42 +635,14 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
     }
     model.enqueue(p, from: side)
   }
-  /// Saved NAS locations, so models can be sent to a chosen volume (for
-  /// example an SSD share instead of an HDD share).
-  func locationMenu() -> NSMenu {
-    let menu = NSMenu(title: L("NAS 位置", "NAS Locations"))
-    menu.autoenablesItems = false
-    let current = model.root(1)?.id
-    for location in model.remoteLocations {
-      let item = ActionItem(location.displayName) { [weak self] in
-        self?.model.selectRemote(id: location.id)
-      }
-      item.toolTip = location.path
-      item.state = location.id == current ? .on : .off
-      menu.addItem(item)
-    }
-    if !model.remoteLocations.isEmpty { menu.addItem(.separator()) }
-    menu.addItem(ActionItem(L("添加 NAS 位置…", "Add NAS Location…")) { [weak self] in self?.choose(1) })
-    let removable = model.remoteLocations.filter { $0.id != current }
-    if !removable.isEmpty {
-      let parent = NSMenuItem(title: L("移除位置", "Remove Location"), action: nil, keyEquivalent: "")
-      let sub = NSMenu(title: L("移除位置", "Remove Location"))
-      sub.autoenablesItems = false
-      for location in removable {
-        sub.addItem(ActionItem(location.displayName) { [weak self] in
-          guard let self else { return }
-          let a = NSAlert()
-          a.messageText = L("移除这个位置？", "Remove this location?")
-          a.informativeText = L("\(location.path)\n\nNAS 上的文件不受影响。", "\(location.path)\n\nFiles on the NAS are not affected.")
-          a.addButton(withTitle: L("移除位置", "Remove Location"))
-          a.addButton(withTitle: L("取消", "Cancel"))
-          if a.runModal() == .alertFirstButtonReturn { self.model.removeRemote(id: location.id) }
-        })
-      }
-      parent.submenu = sub
-      menu.addItem(parent)
-    }
-    return menu
+  func confirmRemoveLocation(_ id: String) {
+    guard let location = model.remoteLocations.first(where: { $0.id == id }) else { return }
+    let a = NSAlert()
+    a.messageText = L("移除这个位置？", "Remove this location?")
+    a.informativeText = L("\(location.path)\n\nNAS 上的文件不受影响。", "\(location.path)\n\nFiles on the NAS are not affected.")
+    a.addButton(withTitle: L("移除位置", "Remove Location"))
+    a.addButton(withTitle: L("取消", "Cancel"))
+    if a.runModal() == .alertFirstButtonReturn { model.removeRemote(id: id) }
   }
   func choose(_ side: Int) {
     let dialog = NSOpenPanel()

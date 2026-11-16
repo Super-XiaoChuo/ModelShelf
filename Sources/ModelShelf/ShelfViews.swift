@@ -989,9 +989,36 @@ final class LibraryPanel: SurfaceView {
   let dropBanner = SurfaceView(), dropField = label("", size: 12.5, bold: true, color: .white)
   let scroll = ShelfScroll(), document = ShelfDocument(), ledgeView = LedgeView(), chooseButton: ActionButton,
     registerButton: ActionButton
-  /// NAS side only: switch between saved storage locations (e.g. SSD / HDD).
-  var locationButton: ActionButton?
-  var locationMenu: (() -> NSMenu)?
+  /// NAS side only: one tab per saved location (for example several NAS
+  /// devices, or an SSD and an HDD share), and a "+" that adds another.
+  struct LocationTab {
+    let id: String, title: String, tip: String, current: Bool
+  }
+  private var tabButtons = [ActionButton]()
+  var selectLocation: ((String) -> Void)?, removeLocation: ((String) -> Void)?
+  func setLocations(_ tabs: [LocationTab]) {
+    tabButtons.forEach { $0.removeFromSuperview() }
+    tabButtons = tabs.map { tab in
+      let button = ActionButton(tab.title, look: tab.current ? .soft : .bare) { [weak self] in
+        if !tab.current { self?.selectLocation?(tab.id) }
+      }
+      button.toolTip = tab.tip
+      button.setAccessibilityLabel(L("NAS 位置 \(tab.title)", "NAS location \(tab.title)"))
+      if !tab.current {
+        let menu = NSMenu()
+        menu.addItem(ActionItem(L("移除位置…", "Remove Location…")) { [weak self] in self?.removeLocation?(tab.id) })
+        button.menu = menu
+      }
+      return button
+    }
+    let add = ActionButton("", symbol: "plus", look: .bare, choose)
+    add.toolTip = L("添加 NAS 位置", "Add a NAS location")
+    add.setAccessibilityLabel(L("添加 NAS 位置", "Add a NAS location"))
+    tabButtons.append(add)
+    tabButtons.forEach { addSubview($0) }
+    needsLayout = true
+  }
+  private let choose: () -> Void
   var drop: ((String, Int) -> Void)?, preview: ((String, Int) -> String?)?, cards = [CardView]()
   let emptyIcon = NSImageView(), emptyButton: ActionButton,
     empty = multilineLabel("", size: ShelfStyle.bodySize, lines: 3, color: .secondaryLabelColor)
@@ -999,6 +1026,7 @@ final class LibraryPanel: SurfaceView {
   private var dropAccepting = false
   init(side: Int, choose: @escaping () -> Void, register: @escaping () -> Void) {
     self.side = side
+    self.choose = choose
     titleField = label(side == 0 ? "MAC" : "NAS", size: 14, bold: true)
     titleField.font = ShelfStyle.mono(14, .bold)
     chooseButton = ActionButton(L("文件夹", "Folder"), symbol: "folder", choose)
@@ -1012,17 +1040,10 @@ final class LibraryPanel: SurfaceView {
       choose)
     super.init(frame: .zero)
     radius = 12
-    if side == 1 {
-      let button = ActionButton(L("位置", "Location"), symbol: "chevron.up.chevron.down") { [weak self] in
-        guard let self, let button = self.locationButton, let menu = self.locationMenu?() else { return }
-        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.height + 4), in: button)
-      }
-      button.imagePosition = .imageTrailing
-      button.toolTip = L("切换 NAS 位置", "Switch NAS location")
-      button.setAccessibilityLabel(L("切换 NAS 位置", "Switch NAS location"))
-      locationButton = button
-      addSubview(button)
-    }
+    // The NAS shelf is filled by moving models onto it; its folders are the tabs.
+    chooseButton.isHidden = side == 1
+    registerButton.isHidden = side == 1
+    pathField.isHidden = side == 1
     for v in [
       titleField, statusPill, pathField, capacityBar, capacityField, countField, scroll,
       chooseButton, registerButton, dropBanner,
@@ -1092,7 +1113,7 @@ final class LibraryPanel: SurfaceView {
     let h = bounds.height
     // Header line: name, status, path ...... count, capacity, buttons.
     var right = w - 8
-    for button in [chooseButton, registerButton, locationButton].compactMap({ $0 }) {
+    for button in [chooseButton, registerButton] where !button.isHidden {
       let width = button.fittingWidth
       button.frame = NSRect(x: right - width, y: 5, width: width, height: 26)
       right -= width + 6
@@ -1111,6 +1132,13 @@ final class LibraryPanel: SurfaceView {
     statusPill.frame = NSRect(x: titleField.frame.maxX + 6, y: 8, width: pillWidth, height: 20)
     let pathX = statusPill.frame.maxX + 10
     pathField.frame = NSRect(x: pathX, y: 10, width: max(0, countField.frame.minX - 10 - pathX), height: 16)
+    var tabX = pathX - 2
+    for button in tabButtons {
+      let width = button.title.isEmpty ? 26 : min(200, button.fittingWidth)
+      button.isHidden = tabX + width > countField.frame.minX - 10
+      button.frame = NSRect(x: tabX, y: 5, width: width, height: 26)
+      tabX += width + 4
+    }
     scroll.frame = NSRect(x: 0, y: 38, width: w, height: max(60, h - 38))
     let dw = scroll.contentSize.width
     let skin = Skin.current
