@@ -227,7 +227,7 @@ final class SettingsView: FlippedView {
     section("校验", &y)
     row(
       "清理源之前再完整哈希一遍",
-      tip: "无论是否开启：每个文件写入后都会从目标读回做 SHA-256 校验，全部通过并发布后才清理源。开启后在清理前把两侧再各哈希一遍，更慢。",
+      tip: "无论是否开启：每个文件写入后都会从目标读回做 SHA-256 校验，全部通过后才删除原文件。开启后在删除前把两侧再各校验一遍，更慢。",
       controls: [toggle(model.config.strictRecheck ?? false, #selector(toggleStrict(_:)), named: "清理源之前再完整哈希一遍")], &y)
     y += 12
 

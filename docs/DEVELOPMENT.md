@@ -6,7 +6,7 @@
 
 - `Sources/ModelShelf/`：原生窗口、固定卡片、拖拽、搜索、成员详情和操作确认。1440×960 初始内容区域；主窗口最小 1200×780，卡片统一 160 pt、间距 12 pt。0.1.0 的真实窗口证据见 evidence/screenshots.json；0.1.1 使用 ShelfStyle、TaskRowView 和 MemberDetailsView 集中尺寸/字号/布局，实际最小/默认/放大、主窗口拖边、306 卡和 APFS 传输回归通过，见 UI_REFINEMENT.md。
 - `Sources/ModelShelfDesktop/Coordinator.swift`：后台扫描、持久队列、单任务调度、界面快照及操作互斥。未完成任务同时锁定源包和目标包，取消排队任务立即退出可调度状态；按钮用最新任务记录处理旧快照。
-- `Sources/ModelShelfCore/Scanner.swift`：一级目录、普通文件、标准分片与人工登记清单。递归收集全部普通成员、空目录；解析有界 GGUF v2/v3 元数据和可识别权重索引；输出具体阻止原因。对完整性和推理有效性作明确区分。
+- `Sources/ModelShelfCore/Scanner.swift`：一级目录、普通文件、标准分片与手动添加的清单。递归收集全部普通成员、空目录；解析有界 GGUF v2/v3 元数据和可识别权重索引；输出具体阻止原因。对完整性和推理有效性作明确区分。
 - `Sources/ModelShelfCore/Transfer.swift`：强制复制路径，不用同卷 rename 源包作为成功捷径。4 MiB 缓冲，源读取时生成 SHA-256，独立读目标验证。任务拥有的暂存目录发布为完整目标后才清源。
 - `Sources/ModelShelfCore/Deletion.swift`：系统废纸篓、经确认的永久删除、部分失败记录、暂存/废纸篓恢复。Trash 失败没有永久删除回退。当前系统直接恢复废纸篓被 TCC 阻止，Finder 恢复已实测；真实 SMB 永久删除因卷能力不足停止。
 - `Sources/ModelShelfCore/Store.swift`：本地 JSON 配置与任务日志，临时文件 fsync、原子替换、实际父目录 fsync；只有应用记录允许替换，模型发布不允许覆盖。

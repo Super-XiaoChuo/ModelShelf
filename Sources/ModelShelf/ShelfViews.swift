@@ -318,17 +318,17 @@ final class CardView: NSView, NSDraggingSource {
     cover.kind = package.kind
     cover.gray = !package.issues.isEmpty || tone == .offline
     detailsButton = ActionButton("", symbol: "list.bullet", look: .overlay, details)
-    detailsButton.toolTip = "成员详情"
-    detailsButton.setAccessibilityLabel("成员详情")
+    detailsButton.toolTip = "文件列表"
+    detailsButton.setAccessibilityLabel("文件列表")
     menuButton = ActionButton("", symbol: "ellipsis", look: .overlay, {})
-    menuButton.toolTip = "模型包操作"
-    menuButton.setAccessibilityLabel("模型包操作")
+    menuButton.toolTip = "更多"
+    menuButton.setAccessibilityLabel("更多")
     let compact = skin == .books
     moveButton = ActionButton(
       compact ? "" : (side == 0 ? "NAS" : "Mac"), symbol: side == 0 ? "arrow.right" : "arrow.left",
       look: .accent, move)
     if side == 0 && !compact { moveButton.imagePosition = .imageTrailing }
-    moveButton.toolTip = side == 0 ? "把整个模型包移到 NAS 当前位置" : "把整个模型包移到 Mac"
+    moveButton.toolTip = side == 0 ? "移到 NAS" : "移到 Mac"
     moveButton.setAccessibilityLabel(side == 0 ? "移到 NAS" : "移到 Mac")
     super.init(frame: NSRect(origin: .zero, size: moduleSize))
     wantsLayer = true
@@ -355,7 +355,7 @@ final class CardView: NSView, NSDraggingSource {
     setAccessibilityElement(true)
     setAccessibilityRole(.group)
     setAccessibilityLabel(
-      "\(side==0 ? "Mac":"NAS") 模型包 \(package.name)，\(package.members.count) 个文件，\(state)")
+      "\(side==0 ? "Mac":"NAS") 模型 \(package.name)，\(package.members.count) 个文件，\(state)")
     restyle()
   }
   required init?(coder: NSCoder) { fatalError() }
@@ -738,14 +738,14 @@ final class CardView: NSView, NSDraggingSource {
   func showMenu() {
     let menu = NSMenu()
     menu.autoenablesItems = false
-    menu.addItem(ActionItem("查看完整成员", symbol: "list.bullet", showDetails))
+    menu.addItem(ActionItem("文件列表", symbol: "list.bullet", showDetails))
     let moving = ActionItem(
       side == 0 ? "移到 NAS" : "移到 Mac", symbol: side == 0 ? "arrow.right" : "arrow.left", move)
     moving.isEnabled = dragEnabled
     menu.addItem(moving)
     if let reveal { menu.addItem(ActionItem("在访达中显示", symbol: "folder", reveal)) }
     menu.addItem(.separator())
-    let deleting = ActionItem("删除当前侧模型包…", symbol: "trash", delete)
+    let deleting = ActionItem("删除…", symbol: "trash", delete)
     deleting.isEnabled = dragEnabled
     menu.addItem(deleting)
     menu.popUp(positioning: nil, at: NSPoint(x: menuButton.frame.minX, y: menuButton.frame.maxY + 4), in: self)
@@ -845,8 +845,8 @@ final class ShelfDocument: FlippedView {
 final class LibraryPanel: SurfaceView {
   let side: Int, titleField: NSTextField, statusPill = Pill(),
     statusField = label("未配置", size: ShelfStyle.captionSize, color: .secondaryLabelColor),
-    pathField = label("选择一个模型库", size: ShelfStyle.captionSize, color: .secondaryLabelColor),
-    capacityField = label("容量：未读取", size: ShelfStyle.captionSize, color: .secondaryLabelColor),
+    pathField = label("", size: ShelfStyle.captionSize, color: .secondaryLabelColor),
+    capacityField = label("", size: ShelfStyle.captionSize, color: .secondaryLabelColor),
     countField = label("", size: ShelfStyle.captionSize, color: .secondaryLabelColor),
     capacityBar = BarView()
   let dropBanner = SurfaceView(), dropField = label("", size: 12.5, bold: true, color: .white)
@@ -864,14 +864,14 @@ final class LibraryPanel: SurfaceView {
     self.side = side
     titleField = label(side == 0 ? "MAC" : "NAS", size: 14, bold: true)
     titleField.font = ShelfStyle.mono(14, .bold)
-    chooseButton = ActionButton("目录", symbol: "folder", choose)
-    chooseButton.toolTip = side == 0 ? "选择 Mac 模型库目录" : "添加或更换 NAS 位置"
-    chooseButton.setAccessibilityLabel("选择目录")
-    registerButton = ActionButton("登记", symbol: "plus", register)
-    registerButton.toolTip = "把独立目录或一组文件登记为一个模型包"
-    registerButton.setAccessibilityLabel("登记模型包")
+    chooseButton = ActionButton("文件夹", symbol: "folder", choose)
+    chooseButton.toolTip = side == 0 ? "更换放模型的文件夹" : "添加 NAS 文件夹"
+    chooseButton.setAccessibilityLabel("选择文件夹")
+    registerButton = ActionButton("添加", symbol: "plus", register)
+    registerButton.toolTip = "把一个文件夹或几个文件当作一个模型"
+    registerButton.setAccessibilityLabel("添加模型")
     emptyButton = ActionButton(
-      side == 0 ? "选择 Mac 模型库…" : "选择 NAS 上的目录…", symbol: "folder.badge.plus", look: .accent,
+      side == 0 ? "选择文件夹…" : "选择 NAS 文件夹…", symbol: "folder.badge.plus", look: .accent,
       choose)
     super.init(frame: .zero)
     radius = 12
@@ -881,8 +881,8 @@ final class LibraryPanel: SurfaceView {
         menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.height + 4), in: button)
       }
       button.imagePosition = .imageTrailing
-      button.toolTip = "切换、添加或移除 NAS 存储位置"
-      button.setAccessibilityLabel("切换 NAS 存储位置")
+      button.toolTip = "切换 NAS 位置"
+      button.setAccessibilityLabel("切换 NAS 位置")
       locationButton = button
       addSubview(button)
     }
@@ -1020,13 +1020,13 @@ final class LibraryPanel: SurfaceView {
   override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation { feedback(sender) }
   func feedback(_ sender: NSDraggingInfo) -> NSDragOperation {
     guard let token = sender.draggingPasteboard.string(forType: dragType) else {
-      return rejectDropFeedback("未识别到 ModelShelf 模型包；请从另一层拖动完整模块")
+      return rejectDropFeedback("只能拖动书架上的模型")
     }
     let parts = token.split(separator: "|", maxSplits: 1, omittingEmptySubsequences: false)
     guard parts.count == 2, let sourceSide = Int(parts[0]), [0, 1].contains(sourceSide),
       !parts[1].isEmpty
     else {
-      return rejectDropFeedback("模型包拖拽标识无效；请从源模型库重新拖动")
+      return rejectDropFeedback("请重新拖动")
     }
     guard sourceSide != side else {
       // Dragging over its own shelf is not an error worth a red banner.
@@ -1036,9 +1036,9 @@ final class LibraryPanel: SurfaceView {
     guard let text = preview?(token, side) else {
       return rejectDropFeedback(
         rejectionReason?(token, side)
-          ?? "该模型包当前不可移动；请查看源模块状态，并确认两侧模型库已连接")
+          ?? "现在不能移动")
     }
-    showDropFeedback("松开以" + text, accepting: true)
+    showDropFeedback(text, accepting: true)
     return .move
   }
   override func draggingExited(_ sender: NSDraggingInfo?) { showDropFeedback("", accepting: false) }

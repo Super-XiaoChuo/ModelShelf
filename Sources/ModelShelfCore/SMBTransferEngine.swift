@@ -329,7 +329,7 @@ public final class SMBTransferEngine {
       if let old = job.smb?.payloadManifest.first(where: { $0.relative == d.relative }) {
         _ = try remote.requireIdentity(path, expected: old.entry.identity)
       } else {
-        guard try remote.stat(path) == nil else { throw ShelfError.message("未登记的临时子目录；保留 \(d.relative)") }
+        guard try remote.stat(path) == nil else { throw ShelfError.message("未记录的临时子目录；保留 \(d.relative)") }
         let entry = try remote.createDirectoryExclusive(path)
         job.smb?.payloadManifest.append(SMBManifestNode(source: path, relative: d.relative, entry: entry)); try persist(&job)
       }
@@ -414,7 +414,7 @@ public final class SMBTransferEngine {
     let free = try dst.volume().available
     guard free >= job.package.size, free - job.package.size >= reserveBytes else { throw ShelfError.message("本地目标可用空间不足") }
     if job.smb?.localIncomingStamp == nil {
-      guard !(try dst.exists(job.incoming)) else { throw ShelfError.message("本地临时目录身份未登记；保留数据") }
+      guard !(try dst.exists(job.incoming)) else { throw ShelfError.message("本地临时目录身份未记录；保留数据") }
       try dst.mkdir(job.incoming)
       let stamp = try dst.stamp(job.incoming); job.smb?.localIncomingStamp = stamp; try persist(&job)
       try dst.write(job.incoming + "/owner", data: Data(job.token.utf8))
@@ -425,7 +425,7 @@ public final class SMBTransferEngine {
       try dst.read(job.incoming + "/owner") == Data(job.token.utf8)
     else { throw ShelfError.message("本地临时目录或 owner 身份已变化") }
     if job.smb?.localPayloadStamp == nil {
-      guard !(try dst.exists(job.payload)) else { throw ShelfError.message("本地载荷身份未登记；保留数据") }
+      guard !(try dst.exists(job.payload)) else { throw ShelfError.message("本地载荷身份未记录；保留数据") }
       try dst.mkdir(job.payload)
       let payloadStamp = try dst.stamp(job.payload)
       job.smb?.localPayloadStamp = payloadStamp
@@ -454,7 +454,7 @@ public final class SMBTransferEngine {
       }
       let held = job.incoming + "/partial-" + digestID(m.relative)
       if try dst.exists(path) || dst.exists(held) {
-        guard let expected = job.smb?.localPayloadNodes[m.relative] else { throw ShelfError.message("本地临时成员身份未登记；保留数据") }
+        guard let expected = job.smb?.localPayloadNodes[m.relative] else { throw ShelfError.message("本地临时成员身份未记录；保留数据") }
         if !(try dst.exists(held)) {
           guard expected.sameIdentity(try dst.stamp(path)) else { throw ShelfError.message("本地临时成员已被替换；保留数据") }
           try dst.rename(path, toRoot: dst, to: held)

@@ -98,7 +98,7 @@ final class CleanupDisplayTests: XCTestCase {
     }
     model.resume(model.jobs[0])
     XCTAssertEqual(model.activeID, published.id)
-    XCTAssertEqual(displays, ["源清理排队", "核对已发布目标"])
+    XCTAssertEqual(displays, ["等待删除原文件", "核对目标"])
     XCTAssertEqual(model.jobs[0].state, .queued)
     let persisted = try XCTUnwrap(store.jobs().first)
     XCTAssertEqual(persisted.state, .queued, "Display changes must not rewrite the safety journal")

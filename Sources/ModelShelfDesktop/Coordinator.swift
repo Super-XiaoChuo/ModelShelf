@@ -6,7 +6,7 @@ public final class Coordinator {
   public var config: Configuration
   public var localPackages = [ModelPackage](), remotePackages = [ModelPackage](),
     jobs = [TransferJob]()
-  public var status = ["未配置目录", "未配置目录"], online = [false, false],
+  public var status = ["未选择文件夹", "未选择文件夹"], online = [false, false],
     volumes: [VolumeInfo?] = [nil, nil]
   public var onChange: (() -> Void)?
   public var activeID: String?, control: TaskControl?
@@ -36,10 +36,10 @@ public final class Coordinator {
       let uncertain = Self.publicationUncertain(jobs[i])
       jobs[i].state = jobs[i].published ? .cleanupPending : (uncertain ? .publicationUnknown : (cancelling ? .temporaryCleanupPending : .paused))
       let notice = uncertain
-        ? "应用重启：发布结果仍待核对。保留两端和原目标名称；只读核对通过前不会重新发布或清理临时数据。"
+        ? "上次退出时还没确认结果，两边的文件都还在。请点“核对结果”。"
         : cancelling
-        ? "应用重启：取消请求已保留。请重试清理本任务暂存，不会重新搬运源文件。"
-        : "应用重启：请继续以核对实际源、目标及卷身份。未完成成员从头重传，已完成成员重新校验后复用。"
+        ? "上次退出时正在取消，请继续清理临时文件。"
+        : "上次退出时没搬完，点“继续”接着搬。"
       let previous = jobs[i].error
       if previous?.hasPrefix(notice) != true {
         jobs[i].error = notice + (previous.map { "\n上次原因：" + $0 } ?? "")
@@ -48,11 +48,11 @@ public final class Coordinator {
     }
     if let root = config.local {
       localPackages = (try? store.read([ModelPackage].self, name: "cache-\(root.id).json")) ?? []
-      status[0] = "缓存 · 正在核对"
+      status[0] = "扫描中"
     }
     if let root = config.remote {
       remotePackages = (try? store.read([ModelPackage].self, name: "cache-\(root.id).json")) ?? []
-      status[1] = "缓存 · 正在核对"
+      status[1] = "扫描中"
     }
   }
   public func root(_ side: Int) -> LibraryRoot? { side == 0 ? config.local : config.remote }
@@ -150,14 +150,14 @@ public final class Coordinator {
     }
   }
   private func inUseMessage(_ package: ModelPackage, _ names: [String], action: String) -> String {
-    "“\(package.name)”正在被 \(names.joined(separator: "、")) 使用，不能\(action)。请先在该程序里卸载这个模型或退出它，再试一次。"
+    "\(names.joined(separator: "、")) 正在使用“\(package.name)”，不能\(action)。请先退出该程序或卸载模型。"
   }
   public func refresh() {
     scanGeneration += 1
     let gen = scanGeneration
     let cfg = config
     for side in 0...1 where root(side) != nil {
-      status[side] = "扫描中 · 缓存仅供浏览"
+      status[side] = "扫描中"
       online[side] = false
     }
     onChange?()
@@ -191,7 +191,7 @@ public final class Coordinator {
             if side == 0 { self.localPackages = packages } else { self.remotePackages = packages }
             self.online[side] = true
             self.volumes[side] = vol
-            self.status[side] = "已连接 · \(vol.type.uppercased()) · \(packages.count) 个模型包"
+            self.status[side] = "已连接 · \(packages.count) 个模型"
             self.onChange?()
             self.refreshUsage()
           }
@@ -200,7 +200,7 @@ public final class Coordinator {
           DispatchQueue.main.async {
             guard gen == self.scanGeneration else { return }
             self.online[side] = false
-            self.status[side] = "未连接 / 无权限：\(reason)"
+            self.status[side] = "未连接：\(reason)"
             self.onChange?()
             if side == 1 { self.autoReconnect() }
           }
@@ -217,7 +217,7 @@ public final class Coordinator {
       url.user == nil, url.password == nil
     else { return }
     // Finder/system authentication owns credentials. One request per launch, no startup blocking or retry loop.
-    status[1] = "未连接 · 已请求系统重连原共享；若系统提示，请完成登录"
+    status[1] = "未连接 · 正在重连，如有提示请登录"
     onChange?()
     NSWorkspace.shared.open(url)
     DispatchQueue.main.asyncAfter(deadline: .now() + 3) { self.refresh() }
@@ -225,7 +225,7 @@ public final class Coordinator {
   }
   public func configure(_ side: Int, path: String) {
     guard activeID == nil, !operationBusy else {
-      errorHandler?("请先暂停当前操作，再更换模型库。")
+      errorHandler?("请先暂停任务，再更换文件夹。")
       return
     }
     operationBusy = true
@@ -283,7 +283,7 @@ public final class Coordinator {
   /// tasks already created keep the location they were created for.
   public func selectRemote(id: String) {
     guard activeID == nil, !operationBusy else {
-      errorHandler?("请先暂停当前操作，再切换 NAS 位置。")
+      errorHandler?("请先暂停任务，再切换位置。")
       return
     }
     guard config.smbEndpoint == nil, id != config.remote?.id,
@@ -327,16 +327,16 @@ public final class Coordinator {
   /// on the NAS is touched.
   public func removeRemote(id: String) {
     guard activeID == nil, !operationBusy else {
-      errorHandler?("请先暂停当前操作，再移除 NAS 位置。")
+      errorHandler?("请先暂停任务，再移除位置。")
       return
     }
     guard id != config.remote?.id else {
-      errorHandler?("正在显示的 NAS 位置不能移除；请先切换到其他位置。")
+      errorHandler?("请先切换到其他位置，再移除这个。")
       return
     }
     guard !jobs.contains(where: { !$0.state.terminal && ($0.source.id == id || $0.destination.id == id) })
     else {
-      errorHandler?("该位置还有未结束的任务；请先在任务面板处理。")
+      errorHandler?("这个位置还有未结束的任务。")
       return
     }
     var cfg = config
@@ -349,11 +349,11 @@ public final class Coordinator {
   }
   public func enqueue(_ package: ModelPackage, from: Int, targetName: String? = nil) {
     guard let src = root(from), let dst = root(1 - from), online[from], online[1 - from] else {
-      errorHandler?("请先配置并连接两侧模型库。")
+      errorHandler?("请先连接两侧。")
       return
     }
     guard !busy(package) else {
-      errorHandler?("该包已有未完成任务，或删除正在运行。请在任务面板处理。")
+      errorHandler?("这个模型已有任务在进行。")
       return
     }
     guard package.issues.isEmpty else {
@@ -641,11 +641,11 @@ public final class Coordinator {
   }
   public func register(_ paths: [String], name: String, side: Int) {
     guard !(side == 1 && config.smbEndpoint != nil), root(side).map(Self.directSMBRoot) != true else {
-      errorHandler?("直接 SMB 模式的人工登记尚未验收；不会将网络路径交给本地文件操作。")
+      errorHandler?("直接 SMB 模式暂不支持手动添加。")
       return
     }
     guard let root = root(side), !paths.isEmpty, !operationBusy, activeID == nil else {
-      errorHandler?("请暂停当前操作后登记模型包")
+      errorHandler?("请先暂停任务，再添加模型。")
       return
     }
     operationBusy = true
@@ -657,23 +657,23 @@ public final class Coordinator {
         let fs = try root.openVerified()
         let relative = try paths.map { p -> String in
           let resolved = URL(fileURLWithPath: p).standardizedFileURL.path
-          guard resolved.hasPrefix(root.path + "/") else { throw ShelfError.message("成员必须在当前模型库内") }
+          guard resolved.hasPrefix(root.path + "/") else { throw ShelfError.message("所选文件必须在当前文件夹内") }
           return String(resolved.dropFirst(root.path.count + 1))
         }
         let isDir = try relative.count == 1 && fs.stamp(relative[0]).directory
         guard isDir || Set(relative.map(parentPath)).count == 1 else {
-          throw ShelfError.message("人工组合仅支持同一目录内的普通文件")
+          throw ShelfError.message("几个文件必须在同一文件夹里")
         }
         if !isDir {
           for p in relative where !(try fs.stamp(p).regular) {
-            throw ShelfError.message("人工组合只接受普通文件")
+            throw ShelfError.message("只能选普通文件")
           }
         }
         var cfg = existing
         let spec = PackageSpec(name: name, paths: relative, directory: isDir, confirmed: true)
         let candidate = try Scanner.inspect(root, spec: spec, fs: fs)
         guard !pending.contains(where: { $0.blocks(candidate) }) else {
-          throw ShelfError.message("登记范围与未完成任务重叠")
+          throw ShelfError.message("所选文件正被未完成的任务使用")
         }
         cfg.registrations[root.id, default: []].append(spec)
         _ = try Scanner.scan(root, registrations: cfg.registrations[root.id] ?? [])
@@ -700,7 +700,7 @@ public final class Coordinator {
       return
     }
     guard let root = root(side), online[side], !busy(package), activeID == nil else {
-      errorHandler?("此包或队列正在操作，或目录离线。请先暂停任务。")
+      errorHandler?("有任务在进行或未连接，请先暂停任务。")
       return
     }
     let users = usersNow(of: package)

@@ -10,7 +10,7 @@ public enum ShelfError: Error, LocalizedError {
     switch self {
     case .message(let s): return s
     case .posix(let s, let n): return "\(s)：\(String(cString: strerror(n))) (\(n))"
-    case .paused: return "已暂停；未完成成员从头重传，已完成成员重新校验后复用"
+    case .paused: return "已暂停"
     case .cancelled: return "已取消"
     }
   }
@@ -161,19 +161,19 @@ public enum JobState: String, Codable {
   public var label: String {
     switch self {
     case .queued: return "排队"
-    case .preflight: return "预检"
+    case .preflight: return "检查中"
     case .copying: return "复制中"
-    case .verifying: return "SHA-256 校验中"
-    case .publishing: return "发布目标"
-    case .cleaning: return "清理源"
+    case .verifying: return "校验中"
+    case .publishing: return "入库中"
+    case .cleaning: return "删除原文件"
     case .completed: return "完成"
     case .paused: return "已暂停"
-    case .failed: return "失败 · 可重试"
-    case .sourceChanged: return "源变化 · 需处理"
+    case .failed: return "失败"
+    case .sourceChanged: return "原文件有变化"
     case .cancelled: return "已取消"
-    case .cleanupPending: return "目标已发布，源清理待核对"
-    case .temporaryCleanupPending: return "临时数据待清理"
-    case .publicationUnknown: return "发布结果待核对 · 保留两端"
+    case .cleanupPending: return "已入库 · 原文件待删除"
+    case .temporaryCleanupPending: return "临时文件待清理"
+    case .publicationUnknown: return "结果待核对"
     }
   }
   public var terminal: Bool { self == .completed || self == .cancelled }
@@ -211,7 +211,7 @@ public struct TransferJob: Codable, Identifiable {
   /// this label never changes journal state or authorizes source deletion.
   public func displayStateLabel(active: Bool) -> String {
     if published && state == .queued {
-      return active ? "核对已发布目标" : "源清理排队"
+      return active ? "核对目标" : "等待删除原文件"
     }
     return state.label
   }
@@ -221,7 +221,7 @@ public struct TransferJob: Codable, Identifiable {
   public var memberProgressDescription: String? {
     guard let member = currentMember else { return nil }
     let amount = currentMemberBytes.map { bytesText(Int64(clamping: $0)) } ?? "未记录"
-    return "当前成员：\(member) · 已复制 \(amount)；若中断，此成员从头重传。"
+    return "当前文件：\(member) · 已复制 \(amount)"
   }
   public func direction(localID: String?, remoteID: String?) -> String {
     if let sourceSide { return sourceSide == 0 ? "Mac → NAS" : "NAS → Mac" }

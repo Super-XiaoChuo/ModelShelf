@@ -374,8 +374,8 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
       info("正在搬运", "\(job.package.name) · \(percentText(Double(job.completedBytes) / Double(max(1, job.package.size))))")
     }
     menu.addItem(.separator())
-    menu.addItem(ActionItem("打开书架", symbol: "books.vertical") { [weak self] in self?.openShelves?() })
-    menu.addItem(ActionItem("打开仪表页", symbol: "gauge.with.dots.needle.33percent") { [weak self] in self?.openDashboard?() })
+    menu.addItem(ActionItem("书架", symbol: "books.vertical") { [weak self] in self?.openShelves?() })
+    menu.addItem(ActionItem("状态页", symbol: "gauge.with.dots.needle.33percent") { [weak self] in self?.openDashboard?() })
     menu.addItem(ActionItem("设置…", symbol: "gearshape") { [weak self] in self?.openSettings?() })
     menu.addItem(.separator())
     menu.addItem(NSMenuItem(title: "退出 ModelShelf", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))

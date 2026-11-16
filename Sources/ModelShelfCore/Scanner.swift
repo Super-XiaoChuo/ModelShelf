@@ -16,15 +16,15 @@ public enum Scanner {
     var specs = [PackageSpec]()
     var owned = Set<String>()
     for spec in registrations {
-      guard spec.paths.allSatisfy(relativeSafe) else { throw ShelfError.message("登记路径越界") }
+      guard spec.paths.allSatisfy(relativeSafe) else { throw ShelfError.message("所选路径超出范围") }
       if try spec.paths.contains(where: { try fs.exists($0) }) { specs.append(spec) }
     }
     for r in specs {
       for p in r.paths {
-        guard relativeSafe(p) else { throw ShelfError.message("登记路径越界") }
+        guard relativeSafe(p) else { throw ShelfError.message("所选路径超出范围") }
         for existing in owned
         where p == existing || p.hasPrefix(existing + "/") || existing.hasPrefix(p + "/") {
-          throw ShelfError.message("登记成员重叠：\(p)")
+          throw ShelfError.message("所选文件重复：\(p)")
         }
         owned.insert(p)
       }

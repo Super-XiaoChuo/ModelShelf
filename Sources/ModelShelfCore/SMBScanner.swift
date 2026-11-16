@@ -20,15 +20,15 @@ public enum SMBScanner {
     var specs = [PackageSpec]()
     var owned = Set<String>()
     for spec in registrations {
-      guard spec.paths.allSatisfy(relativeSafe) else { throw ShelfError.message("登记路径越界") }
+      guard spec.paths.allSatisfy(relativeSafe) else { throw ShelfError.message("所选路径超出范围") }
       if try spec.paths.contains(where: { try fs.exists($0) }) { specs.append(spec) }
     }
     for r in specs {
       for p in r.paths {
-        guard relativeSafe(p) else { throw ShelfError.message("登记路径越界") }
+        guard relativeSafe(p) else { throw ShelfError.message("所选路径超出范围") }
         for existing in owned
         where p == existing || p.hasPrefix(existing + "/") || existing.hasPrefix(p + "/") {
-          throw ShelfError.message("登记成员重叠：\(p)")
+          throw ShelfError.message("所选文件重复：\(p)")
         }
         owned.insert(p)
       }
@@ -94,7 +94,7 @@ public enum SMBScanner {
     dirs.sort { $0.relative < $1.relative }
     let allRelative = members.map(\.relative) + dirs.map(\.relative)
     if Set(allRelative).count != allRelative.count || Set(members.map(\.source)).count != members.count {
-      issues.append("成员目标相对路径重复或文件与目录冲突；请重新登记独立包")
+      issues.append("成员目标相对路径重复或文件与目录冲突；请重新添加")
     }
     let relativeSet = Set(members.map(\.relative))
     var sequences = [String: [(Int, Int, String)]]()

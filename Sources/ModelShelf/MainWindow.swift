@@ -8,7 +8,7 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
     search = NSSearchField(), brandIcon = LedView(),
     heading = label("MODELSHELF", size: 12.5, bold: true),
     notice = label(
-      "逐文件 SHA-256 校验并发布完整目标后才清理源 · 显示逻辑大小，不代表实际释放空间",
+      "校验通过后才删除原文件",
       size: ShelfStyle.captionSize, color: .tertiaryLabelColor),
     noticeIcon = NSImageView()
   var panels = [LibraryPanel](), panelKeys = ["", ""], detailsWindows = [NSWindowController]()
@@ -25,14 +25,14 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
     visibleTasks.reduce(0) { $0 + Int(TaskRowView.height($1)) + 1000 }
   }
   let taskScroll = NSScrollView(), taskDocument = FlippedView()
-  let taskHeading = label("传输任务", size: 13.5, bold: true), taskCount = Pill()
+  let taskHeading = label("任务", size: 13.5, bold: true), taskCount = Pill()
   var clearButton: ActionButton!, statsButton: ActionButton!
   private(set) var dashboard: DashboardView!
   private var lastActivity = Date(), idleTimer: Timer?, eventMonitor: Any?
   private var jobStates = [String: JobState]()
   let taskHint = label(
-    "单包顺序搬运 · 未完成成员从头重传", size: ShelfStyle.captionSize, color: .tertiaryLabelColor)
-  let taskEmpty = label("把一块模块拖到另一层，或把鼠标停在模块上点箭头按钮，移动整个模型包。", color: .secondaryLabelColor)
+    "", size: ShelfStyle.captionSize, color: .tertiaryLabelColor)
+  let taskEmpty = label("把模型拖到另一层，就会搬过去。", color: .secondaryLabelColor)
   private var taskRows = [String: TaskRowView]()
   var refreshButton: ActionButton!, settingsButton: ActionButton!, connectButton: ActionButton!,
     sortButton: ActionButton!
@@ -66,7 +66,7 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
       attributes: [.font: ShelfStyle.mono(12.5, .semibold), .kern: 2.6])
     rootView.addSubview(brandIcon)
     rootView.addSubview(heading)
-    search.placeholderString = "搜索两侧模型包"
+    search.placeholderString = "搜索"
     search.delegate = self
     search.controlSize = .large
     rootView.addSubview(search)
@@ -74,14 +74,14 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
       self?.model.refresh()
       self?.model.refreshUsage()
     }
-    refreshButton.toolTip = "重新扫描两侧模型库，并检查哪些模型正在被其他程序使用"
+    refreshButton.toolTip = "重新扫描"
     refreshButton.setAccessibilityLabel("刷新")
     settingsButton = ActionButton("", symbol: "gearshape") { [weak self] in self?.settings() }
     settingsButton.toolTip = "设置"
     settingsButton.setAccessibilityLabel("设置")
     connectButton = ActionButton("连接 NAS", symbol: "network") { [weak self] in self?.connectNAS() }
     sortButton = ActionButton("排序", symbol: "arrow.up.arrow.down") { [weak self] in self?.showSortMenu() }
-    sortButton.toolTip = "模型包排序方式"
+    sortButton.toolTip = "排序方式"
     [refreshButton!, settingsButton!, connectButton!, sortButton!].forEach { rootView.addSubview($0) }
     for side in 0...1 {
       let p = LibraryPanel(
@@ -105,9 +105,9 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
     notice.toolTip = notice.stringValue
     taskHint.alignment = .right
     taskCount.showsDot = false
-    clearButton = ActionButton("清理", symbol: "trash") { [weak self] in self?.model.clearFinishedJobs() }
-    clearButton.toolTip = "清除已完成和已取消的任务记录；进行中、暂停和待处理的任务不受影响，模型文件不会被动"
-    clearButton.setAccessibilityLabel("清理任务记录")
+    clearButton = ActionButton("清空", symbol: "trash") { [weak self] in self?.model.clearFinishedJobs() }
+    clearButton.toolTip = "清除已结束的任务记录，不动模型文件"
+    clearButton.setAccessibilityLabel("清空任务记录")
     for view in [taskHeading, taskCount, taskHint, clearButton] as [NSView] { rootView.addSubview(view) }
     NotificationCenter.default.addObserver(
       self, selector: #selector(layout), name: NSWindow.didResizeNotification, object: window)
@@ -124,8 +124,8 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
     statsButton = ActionButton("CPU –  内存 –", symbol: "gauge.with.dots.needle.33percent") { [weak self] in
       self?.showDashboard()
     }
-    statsButton.toolTip = "这台 Mac 的 CPU 和内存占用；点开查看仪表页"
-    statsButton.setAccessibilityLabel("打开仪表页")
+    statsButton.toolTip = "查看状态页"
+    statsButton.setAccessibilityLabel("打开状态页")
     rootView.addSubview(statsButton)
     dashboard = DashboardView(model: model)
     dashboard.isHidden = true
@@ -294,7 +294,7 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
       panels[side].frame = NSRect(x: inset - 6, y: shelfY, width: shelfWidth, height: heights[side])
       shelfY += heights[side] + 6
     }
-    taskHeading.frame = NSRect(x: inset + 6, y: taskTop, width: 62, height: 20)
+    taskHeading.frame = NSRect(x: inset + 6, y: taskTop, width: 34, height: 20)
     self.taskCount.frame = NSRect(
       x: taskHeading.frame.maxX + 4, y: taskTop + 1, width: max(24, self.taskCount.fittingWidth), height: 18)
     clearButton.isHidden = !model.jobs.contains { $0.state.terminal }
@@ -330,7 +330,7 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
   }
   private func showSortMenu() {
     let menu = NSMenu()
-    for (key, title) in [("name", "按名称"), ("size", "按大小（大的在前）"), ("date", "按修改时间（新的在前）")] {
+    for (key, title) in [("name", "按名称"), ("size", "按大小"), ("date", "按时间")] {
       let item = ActionItem(title) { [weak self] in
         self?.sortKey = key
         self?.panelKeys = ["", ""]
@@ -372,27 +372,27 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
         panel.statusPill.set("未连接", .systemRed)
       }
       panel.statusPill.toolTip = model.status[side]
-      panel.pathField.stringValue = root?.path ?? (side == 0 ? "尚未选择 Mac 模型库" : "尚未选择 NAS 上的目录")
+      panel.pathField.stringValue = root.map { ($0.path as NSString).abbreviatingWithTildeInPath } ?? "未选择文件夹"
       panel.pathField.toolTip = online ? root?.path : model.status[side]
       if side == 1 {
         let count = model.remoteLocations.count
         panel.titleField.stringValue =
           count > 1
-          ? "NAS · \(((root?.path ?? "") as NSString).lastPathComponent) · 位置 \((model.remoteLocations.firstIndex { $0.id == root?.id } ?? 0) + 1)/\(count)"
+          ? "NAS · \((model.remoteLocations.firstIndex { $0.id == root?.id } ?? 0) + 1)/\(count)"
           : "NAS"
-        panel.titleField.toolTip = count > 1 ? "用右侧“位置”在已保存的 NAS 位置间切换" : nil
+        panel.titleField.toolTip = count > 1 ? "用“位置”切换" : nil
       }
       let shown = model.packagesForDisplay(side)
       if let v = model.volumes[side], online {
-        let total = v.total == 0 ? "总容量未提供" : "共 \(bytesText(Int64(v.total)))"
         panel.capacityField.stringValue =
-          "\(v.type.uppercased()) · 可用 \(bytesText(Int64(v.available))) · \(total)"
+          "可用 \(bytesText(Int64(v.available)))"
+          + (v.total == 0 ? "" : " / \(bytesText(Int64(v.total)))")
         let used = v.total == 0 ? 0 : 1 - Double(v.available) / Double(v.total)
         panel.capacityBar.fraction = used
         panel.capacityBar.color =
           used > 0.92 ? .systemRed : (used > 0.8 ? .systemOrange : .secondaryLabelColor)
       } else {
-        panel.capacityField.stringValue = root == nil ? "容量：尚未选择目录" : "容量：未连接"
+        panel.capacityField.stringValue = ""
         panel.capacityBar.fraction = 0
       }
       panel.capacityField.toolTip = model.status[side]
@@ -400,8 +400,8 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
         root == nil
         ? ""
         : (shown.isEmpty
-          ? "暂无模型包"
-          : "\(shown.count) 个模型包 · \(bytesText(Int64(shown.reduce(0) { $0 + $1.size })))")
+          ? "空"
+          : "\(shown.count) 个 · \(bytesText(Int64(shown.reduce(0) { $0 + $1.size })))")
       let q = search.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
       let filtered = sorted(
         shown.filter { q.isEmpty || $0.name.localizedCaseInsensitiveContains(q) })
@@ -430,14 +430,14 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
           let loaded = job == nil && side == 0 && users.isEmpty ? model.loadedBy(p).first?.name : nil
           let phase =
             !online
-            ? "离线缓存 · 禁止操作"
+            ? "离线"
             : bystander
-              ? "\(own) · 同名任务未结束，暂不可操作"
+              ? (p.issues.isEmpty ? "同名任务进行中" : "\(own) · 同名任务进行中")
               : job.map { $0.displayStateLabel(active: model.activeID == $0.id) }
                 ?? (!users.isEmpty
-                  ? "\(users.joined(separator: "、")) 使用中 · 不能移动或删除"
-                  : (p.issues.first ?? (loaded.map { "可能已载入 \($0)" } ?? "完整 · 可移动")))
-          let state = phase + (cleanup == nil ? "" : " · 原整包清单 · 剩余源/暂存待核对")
+                  ? "\(users.joined(separator: "、")) 使用中"
+                  : (p.issues.first ?? (loaded.map { "可能已载入 \($0)" } ?? "可移动")))
+          let state = phase + (cleanup == nil ? "" : " · 原文件待删除")
           let tone: CardTone =
             !online
             ? .offline
@@ -469,7 +469,7 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
         where !(j.completedBytes == 0 && shown.contains { $0.name == j.package.name }) {
           let slot = CardView(
             package: j.package, side: side,
-            state: "正在接收 · \(j.displayStateLabel(active: model.activeID == j.id)) · 尚未完成",
+            state: "接收中 · \(j.displayStateLabel(active: model.activeID == j.id))",
             tone: tone(j),
             enabled: false, details: { [weak self] in self?.taskDetails(j) }, delete: {}, move: {})
           slot.receiving = true
@@ -477,16 +477,16 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
         }
         let message: String, symbol: String
         if root == nil {
-          message = side == 0 ? "选择 Mac 上存放模型的目录。" : "先在访达连接 NAS 共享，再选择共享里存放模型的目录。"
+          message = side == 0 ? "选择放模型的文件夹" : "先连接 NAS，再选择放模型的文件夹"
           symbol = side == 0 ? "laptopcomputer" : "externaldrive.badge.plus"
         } else if !online {
           message = model.status[side]
           symbol = "wifi.slash"
         } else if q.isEmpty {
-          message = "这一层还没有模型包。从另一层拖一块模块过来即可移动。"
+          message = "这里还没有模型"
           symbol = "tray"
         } else {
-          message = "没有匹配“\(q)”的模型包"
+          message = "没有找到“\(q)”"
           symbol = "magnifyingglass"
         }
         panel.replaceCards(cards, message: message, symbol: symbol, offerChoose: root == nil)
@@ -566,22 +566,22 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
     return (side, package)
   }
   func dropRejection(_ token: String, destination: Int) -> String? {
-    guard let (side, package) = parse(token) else { return "源模型包已变化；请刷新后重新拖动" }
-    if side == destination { return "同侧拖拽不搬运" }
-    if !model.online[side] || !model.online[destination] { return "模型库离线；连接两侧目录后再移动" }
-    if model.busy(package) { return "该模型包已有待处理任务；请先处理现有任务" }
+    guard let (side, package) = parse(token) else { return "模型有变化，请刷新后再试" }
+    if side == destination { return "已在这一侧" }
+    if !model.online[side] || !model.online[destination] { return "有一侧未连接" }
+    if model.busy(package) { return "这个模型已有任务在进行" }
     let users = model.users(of: package)
-    if !users.isEmpty { return "\(users.joined(separator: "、")) 正在使用这个模型，不能移动" }
-    if !package.movable { return package.issues.first ?? "模型包成员不完整，禁止移动" }
-    if model.root(destination) == nil { return "请先选择目标模型库" }
+    if !users.isEmpty { return "\(users.joined(separator: "、")) 正在使用，不能移动" }
+    if !package.movable { return package.issues.first ?? "文件不完整，不能移动" }
+    if model.root(destination) == nil { return "请先选择另一侧的文件夹" }
     return nil
   }
   func preview(_ token: String, destination: Int) -> String? {
     guard let (side, p) = parse(token), side != destination, model.online[side],
       model.online[destination], !model.busy(p), p.movable, model.users(of: p).isEmpty,
-      let root = model.root(destination)
+      model.root(destination) != nil
     else { return nil }
-    return "移动 \(p.name)（\(bytesText(Int64(p.size)))）到 \(destination == 0 ? "Mac" : "NAS") · \((root.path as NSString).lastPathComponent)"
+    return "移到 \(destination == 0 ? "Mac" : "NAS")"
   }
   func performDrop(_ token: String, destination: Int) {
     guard preview(token, destination: destination) != nil, let (side, p) = parse(token) else {
@@ -596,8 +596,8 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
     if let runtime = runtimes.first {
       let a = NSAlert()
       let all = runtimes.prefix(3).map { "\($0.name)（\(bytesText(Int64($0.footprint)))）" }.joined(separator: "、")
-      a.messageText = "“\(p.name)”可能已被 \(runtime.name) 载入内存"
-      a.informativeText = "它的文件最近被整个读过，现在还在内存缓存里；正在运行的推理程序：\(all)。现在搬走不影响正在跑的任务，但程序下次加载时会找不到它。"
+      a.messageText = "\(runtime.name) 可能正在使用“\(p.name)”"
+      a.informativeText = "搬走不影响正在跑的任务，但 \(all) 下次加载会找不到它。"
       a.addButton(withTitle: "取消")
       a.addButton(withTitle: "仍然移动")
       guard a.runModal().rawValue == 1001 else { return }
@@ -622,15 +622,15 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
     menu.addItem(ActionItem("添加 NAS 位置…") { [weak self] in self?.choose(1) })
     let removable = model.remoteLocations.filter { $0.id != current }
     if !removable.isEmpty {
-      let parent = NSMenuItem(title: "移除已保存的位置", action: nil, keyEquivalent: "")
-      let sub = NSMenu(title: "移除已保存的位置")
+      let parent = NSMenuItem(title: "移除位置", action: nil, keyEquivalent: "")
+      let sub = NSMenu(title: "移除位置")
       sub.autoenablesItems = false
       for location in removable {
         sub.addItem(ActionItem(location.displayName) { [weak self] in
           guard let self else { return }
           let a = NSAlert()
-          a.messageText = "不再显示这个 NAS 位置？"
-          a.informativeText = "\(location.path)\n\n只移除 ModelShelf 里保存的位置，NAS 上的文件不会被改动或删除。"
+          a.messageText = "移除这个位置？"
+          a.informativeText = "\(location.path)\n\nNAS 上的文件不受影响。"
           a.addButton(withTitle: "移除位置")
           a.addButton(withTitle: "取消")
           if a.runModal() == .alertFirstButtonReturn { self.model.removeRemote(id: location.id) }
@@ -643,7 +643,7 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
   }
   func choose(_ side: Int) {
     let dialog = NSOpenPanel()
-    dialog.title = side == 0 ? "选择 Mac 本地模型库" : "添加 NAS 位置：选择已挂载 SMB / 外置卷里的目录"
+    dialog.title = side == 0 ? "选择 Mac 上放模型的文件夹" : "选择 NAS 上放模型的文件夹"
     dialog.canChooseDirectories = true
     dialog.canChooseFiles = false
     dialog.canCreateDirectories = false
@@ -655,21 +655,21 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
       return
     }
     let p = NSOpenPanel()
-    p.title = "登记独立目录，或同一目录内的全部成员"
+    p.title = "选择一个文件夹，或同一文件夹里的几个文件"
     p.directoryURL = URL(fileURLWithPath: root.path)
     p.canChooseDirectories = true
     p.canChooseFiles = true
     p.allowsMultipleSelection = true
     p.canCreateDirectories = false
     guard p.runModal() == .OK, !p.urls.isEmpty else { return }
-    let defaultName = p.urls.count == 1 ? p.urls[0].lastPathComponent : "人工登记模型包"
+    let defaultName = p.urls.count == 1 ? p.urls[0].lastPathComponent : "新模型"
     let alert = NSAlert()
-    alert.messageText = "确认完整模型包"
-    alert.informativeText = "已选择 \(p.urls.count) 个路径。请确保包含权重、配置、tokenizer、索引和附件。明确缺片或索引缺失仍会阻止移动。"
+    alert.messageText = "添加为一个模型"
+    alert.informativeText = "已选 \(p.urls.count) 项。请确认权重、配置等相关文件都选上了。"
     let field = NSTextField(string: defaultName)
     field.frame = NSRect(x: 0, y: 0, width: 420, height: 26)
     alert.accessoryView = field
-    alert.addButton(withTitle: "登记全部所选成员")
+    alert.addButton(withTitle: "添加")
     alert.addButton(withTitle: "取消")
     if alert.runModal() == .alertFirstButtonReturn {
       model.register(p.urls.map(\.path), name: field.stringValue, side: side)
@@ -684,7 +684,7 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
     let panel = NSWindow(
       contentRect: NSRect(x: 0, y: 0, width: 560, height: view.preferredHeight),
       styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
-    panel.title = "ModelShelf 设置"
+    panel.title = "设置"
     panel.titlebarAppearsTransparent = true
     panel.titleVisibility = .hidden
     panel.isReleasedWhenClosed = false
@@ -700,7 +700,7 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
   }
   func recoveryPicker() {
     guard model.activeID == nil, !model.operationBusy else {
-      alert("有任务或操作正在进行，结束后再查看待恢复记录。")
+      alert("有任务在进行，结束后再看。")
       return
     }
     model.loadRecoveryRecords { [weak self] records in
@@ -708,8 +708,8 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
       guard !records.isEmpty else { self.alert("没有待恢复记录。"); return }
       let entries = Array(records.reversed())
       let dialog = NSAlert()
-      dialog.messageText = "选择待恢复的模型包"
-      dialog.informativeText = "恢复前仍会核对目录身份、完整成员和内容。权限受限时保留记录；原路径已存在的内容会单独核验，不计为应用移动恢复。"
+      dialog.messageText = "选择要恢复的模型"
+      dialog.informativeText = "恢复前会再核对一遍文件。"
       let picker = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 560, height: 28))
       let menu = NSMenu(title: "待恢复记录")
       menu.autoenablesItems = false
@@ -717,16 +717,16 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
       for record in entries {
         // addItem(withTitle:) coalesces identical titles. Persisted IDs must
         // remain the selection authority even for repeated deletions of a name.
-        let item = NSMenuItem(title: "\(record.package.name) · 记录 \(record.id.prefix(8)) · \(record.root.path) · \(record.recoverySummary)",
+        let item = NSMenuItem(title: "\(record.package.name) · \(record.root.path) · \(record.id.prefix(4))",
           action: nil, keyEquivalent: "")
         item.representedObject = record.id
         item.toolTip = "\(record.id)\n\(record.root.path)\n\(record.recoverySummary)"
         menu.addItem(item)
       }
       picker.selectItem(at: 0)
-      picker.setAccessibilityLabel("待恢复模型包与位置")
+      picker.setAccessibilityLabel("待恢复的模型")
       dialog.accessoryView = picker
-      dialog.addButton(withTitle: "核对并恢复所选记录")
+      dialog.addButton(withTitle: "恢复")
       dialog.addButton(withTitle: "取消")
       guard dialog.runModal() == .alertFirstButtonReturn,
         let selectedID = picker.selectedItem?.representedObject as? String,
@@ -736,8 +736,8 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
   }
   func connectNAS() {
     let a = NSAlert()
-    a.messageText = "通过 macOS 连接 NAS"
-    a.informativeText = "输入 smb://服务器/共享。密码由系统处理；连接后返回本应用刷新。挂载点或共享身份改变时重新选择正确目录。"
+    a.messageText = "连接 NAS"
+    a.informativeText = "输入 smb://服务器/共享，密码由系统处理。"
     let field = NSTextField(string: model.config.smbURL)
     field.placeholderString = "smb://nas/Models"
     field.frame = NSRect(x: 0, y: 0, width: 440, height: 26)
@@ -748,7 +748,7 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
     guard let u = URL(string: field.stringValue), u.scheme == "smb", u.host != nil, u.user == nil,
       u.password == nil, u.query == nil
     else {
-      alert("请输入不含用户名和密码的 smb://服务器/共享 地址。")
+      alert("地址格式：smb://服务器/共享，不带用户名和密码。")
       return
     }
     model.config.smbURL = field.stringValue
@@ -759,16 +759,16 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
   }
   func rename(_ job: TransferJob) {
     guard !TaskRowView.publicationUncertain(job), !job.published else {
-      alert("发布已开始或结果待核对；请保留原目标名称，先核对发布结果。")
+      alert("这个任务快完成了，不能改名。请先核对结果。")
       return
     }
     let a = NSAlert()
     a.messageText = "改名后移动"
-    a.informativeText = "只改变目标包外层目录名；成员文件名保持不变。不会覆盖或合并已有目录。"
+    a.informativeText = "只改目标文件夹的名字，不会覆盖已有的同名模型。"
     let f = NSTextField(string: job.targetName + "-副本")
     f.frame = NSRect(x: 0, y: 0, width: 420, height: 26)
     a.accessoryView = f
-    a.addButton(withTitle: "改名并重试")
+    a.addButton(withTitle: "改名并继续")
     a.addButton(withTitle: "取消")
     if a.runModal() == .alertFirstButtonReturn { model.resume(job, targetName: f.stringValue) }
   }
@@ -778,18 +778,18 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
     let recycle = model.config.nasRecycle ?? false
     let a = NSAlert()
     a.alertStyle = .warning
-    a.messageText = permanent ? (recycle ? "删除 NAS 上的整个模型包？" : "永久删除 NAS 上的整个模型包？") : "将本地整个模型包移入废纸篓？"
+    a.messageText = permanent ? (recycle ? "删除 NAS 上的这个模型？" : "永久删除 NAS 上的这个模型？") : "把这个模型移入废纸篓？"
     a.informativeText =
-      "位置：\(side==0 ? "Mac":"NAS") · \(root.path)\n模型：\(p.name)\n\(p.members.count) 个文件 · \(bytesText(Int64(p.size)))\n成员路径：\n\(p.spec.paths.joined(separator:"\n"))\n\n"
-      + (side == 0 ? (model.loadedBy(p).first.map { "注意：它可能已被 \($0.name) 载入内存，删除后该程序下次加载会找不到它。\n" } ?? "") : "")
-      + (permanent ? (recycle ? "NAS 开了回收站时文件会留在那里，否则直接删除。应用不能恢复。" : "不可恢复；NAS 回收站里的副本也会清掉。") : "可从系统废纸篓恢复；废纸篓失败时保留剩余源，不自动永久删除。")
+      "\(p.name) · \(p.members.count) 个文件 · \(bytesText(Int64(p.size)))\n\(root.path)\n\(p.spec.paths.joined(separator:"\n"))\n\n"
+      + (side == 0 ? (model.loadedBy(p).first.map { "\($0.name) 可能正在使用它。\n" } ?? "") : "")
+      + (permanent ? (recycle ? "NAS 开了回收站就留在那里，否则直接删除。" : "不可恢复，NAS 回收站里的也会清掉。") : "可从废纸篓恢复。")
     a.addButton(withTitle: "取消")
-    a.addButton(withTitle: permanent ? (recycle ? "确认删除" : "确认永久删除") : "移入废纸篓")
+    a.addButton(withTitle: permanent ? (recycle ? "删除" : "永久删除") : "移入废纸篓")
     if a.runModal().rawValue == 1001 { model.delete(p, side: side, permanent: permanent) }
   }
   func details(_ p: ModelPackage, side: Int) {
     let cleanup = model.sourceCleanupJob(for: p)
-    let recorded = cleanup == nil ? "" : "清源处理中 · 原整包清单\n"
+    let recorded = cleanup == nil ? "" : "原文件删除中\n"
     let content = MemberDetailsView(
       package: p,
       locationText:
@@ -798,7 +798,7 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
       move: { [weak self] in self?.move(p, from: side) },
       delete: { [weak self] in self?.confirmDelete(p, side: side) })
     if let cleanup {
-      let notice = "原整包成员，不是剩余实存数量；已清理 \(cleanup.cleaned.count)/\(cleanup.package.members.count)。剩余成员可能在源目录或清源暂存，见任务详情。"
+      let notice = "这是原来的全部文件，已删除 \(cleanup.cleaned.count)/\(cleanup.package.members.count)。"
       content.integrity.stringValue = notice
       content.integrity.toolTip = notice
       content.integrity.textColor = .systemOrange
@@ -806,7 +806,7 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
     let detail = NSWindow(
       contentRect: NSRect(x: 0, y: 0, width: 800, height: 680),
       styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
-    detail.title = "模型成员 · \(p.name)"
+    detail.title = p.name
     detail.minSize = NSSize(width: 720, height: 560)
     detail.contentView = content
     let controller = NSWindowController(window: detail)
@@ -817,7 +817,7 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
   func taskDetails(_ j: TransferJob) {
     let remaining = j.package.members.filter { !j.cleaned.contains($0.relative) }.map(\.relative)
     alert(
-      "\(j.package.name) · \(j.displayStateLabel(active: model.activeID == j.id))\n\n目标：\(j.finalPath)\n临时载荷：\(join(j.destination.path,j.payload))\n源清理暂存：\(join(j.source.path,j.quarantine))\n复制累计：\(String(format:"%.3f",j.copySeconds)) 秒\n校验累计：\(String(format:"%.3f",j.verifySeconds)) 秒\n续用已校验文件：\(j.reused.count)\n\(j.memberProgressDescription ?? "")\n\(j.recoveryPolicyDescription)\n尚未记录清理完成：\n\(remaining.joined(separator:"\n"))\n\n\(j.error ?? "")"
+      "\(j.package.name) · \(j.displayStateLabel(active: model.activeID == j.id))\n\n目标：\(j.finalPath)\n临时文件：\(join(j.destination.path,j.payload))\n待删除的原文件：\(join(j.source.path,j.quarantine))\n复制 \(String(format:"%.1f",j.copySeconds)) 秒 · 校验 \(String(format:"%.1f",j.verifySeconds)) 秒\n\(j.memberProgressDescription ?? "")\n原文件还剩 \(remaining.count) 个：\n\(remaining.joined(separator:"\n"))\n\n\(j.error ?? "")"
     )
   }
   func alert(_ text: String) {
