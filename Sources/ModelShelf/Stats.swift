@@ -59,6 +59,10 @@ final class StatsHub {
   var listeners = [() -> Void]()
   private let sampler = SystemSampler(), queue = DispatchQueue(label: "modelshelf.stats")
   private var timer: Timer?, sampling = false
+  /// On while the status page is showing: also measure who uses the GPU.
+  var detail = false {
+    didSet { queue.async { [detail] in self.sampler.detail = detail } }
+  }
   func start() {
     guard timer == nil else { return }
     let timer = Timer(timeInterval: 2, repeats: true) { [weak self] _ in self?.tick() }
@@ -211,6 +215,15 @@ final class DashboardView: NSView {
       let chart = NSRect(x: chartLeft, y: y + 26, width: right - chartLeft, height: rowHeight - 52)
       if let second = row.5 { trace(second, chart, top: row.4, color: .tertiaryLabelColor, dot: false) }
       trace(row.3, chart, top: row.4)
+      if row.0 == "GPU" {
+        // Who is using it, busiest first.
+        for (n, user) in s.gpuUsers.prefix(3).enumerated() {
+          let lineY = y + 30 + numberSize * 1.2 + CGFloat(n) * 17
+          guard lineY + 16 < y + rowHeight - 8 else { break }
+          text(user.name, NSRect(x: left, y: lineY, width: 150, height: 16), .systemFont(ofSize: 12), .secondaryLabelColor)
+          text(percentText(user.share), NSRect(x: left + 150, y: lineY, width: 50, height: 16), .monospacedDigitSystemFont(ofSize: 12, weight: .regular), .secondaryLabelColor, align: .right)
+        }
+      }
     }
     // Below: the models that are running now, and free space.
     let baseY = h - lower

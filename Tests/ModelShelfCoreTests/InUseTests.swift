@@ -108,3 +108,21 @@ final class LoadedModelTests: XCTestCase {
     XCTAssertEqual(RuntimeScanner.ranked([near, big], for: "/Volumes/x/m.safetensors").map(\.name), ["big", "near"])
   }
 }
+
+final class GPUUserTests: XCTestCase {
+  func testProcessLabels() {
+    XCTAssertEqual(SystemSampler.label(path: "/Users/a/t/Vidgen Studio.app/Contents/Resources/python/bin/python3", fallback: "python3"), "Vidgen Studio")
+    XCTAssertEqual(SystemSampler.label(path: "/Users/a/proj/.venvs/imgflow/bin/python", fallback: "python"), "imgflow")
+    XCTAssertEqual(SystemSampler.label(path: "/opt/homebrew/bin/python3.12", fallback: "python3.12"), "python3.12")
+    XCTAssertEqual(SystemSampler.label(path: "/System/Library/WindowServer", fallback: "WindowServer"), "WindowServer")
+    XCTAssertNotNil(SystemSampler.launchPath(pid: getpid()))
+  }
+  func testGPUTimesAreReadable() {
+    // The window server always has a client on a Mac with a display session;
+    // on a headless test machine the list may be empty, which is also valid.
+    for (pid, entry) in SystemSampler.gpuTimes() {
+      XCTAssertGreaterThan(pid, 0)
+      XCTAssertFalse(entry.name.isEmpty)
+    }
+  }
+}

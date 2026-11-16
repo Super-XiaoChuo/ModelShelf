@@ -164,6 +164,7 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
   }
   func showDashboard() {
     guard dashboard.isHidden else { return }
+    StatsHub.shared.detail = true
     model.refreshUsage()
     dashboard.frame = rootView.bounds
     dashboard.alphaValue = 0
@@ -177,6 +178,7 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
   }
   func hideDashboard() {
     guard !dashboard.isHidden else { return }
+    StatsHub.shared.detail = false
     lastActivity = Date()
     NSAnimationContext.runAnimationGroup(
       { context in

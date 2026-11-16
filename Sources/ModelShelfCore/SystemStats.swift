@@ -3,7 +3,14 @@ import Foundation
 import IOKit
 
 /// One reading of this Mac's load.
+/// A program's share of GPU time over the last sampling interval.
+public struct GPUUser: Equatable {
+  public let pid: Int32, name: String, share: Double
+}
 public struct SystemSnapshot {
+  /// Programs using the GPU since the previous sample, busiest first.
+  /// Filled only while `SystemSampler.detail` is on.
+  public var gpuUsers = [GPUUser]()
   /// 0...1 over all cores, and per core.
   public var cpu = 0.0, cores = [Double]()
   public var memoryTotal: UInt64 = 0
@@ -114,12 +121,97 @@ public final class SystemSampler {
       lastNet = (inBytes, outBytes)
     }
     snapshot.gpu = SystemSampler.gpuUtilization()
+    if detail {
+      let times = SystemSampler.gpuTimes()
+      if let last = lastGPU {
+        let elapsed = now.timeIntervalSince(last.at) * 1e9
+        snapshot.gpuUsers = times.compactMap { pid, entry -> GPUUser? in
+          guard let before = last.times[pid], entry.nanos > before.nanos, elapsed > 0 else { return nil }
+          let share = min(1, Double(entry.nanos - before.nanos) / elapsed)
+          return share >= 0.02 ? GPUUser(pid: pid, name: SystemSampler.label(pid: pid, fallback: entry.name), share: share) : nil
+        }.sorted { $0.share > $1.share }
+      }
+      lastGPU = (now, times)
+    } else {
+      lastGPU = nil
+    }
     var boot = timeval()
     var bootSize = MemoryLayout<timeval>.size
     if sysctlbyname("kern.boottime", &boot, &bootSize, nil, 0) == 0, boot.tv_sec > 0 {
       snapshot.uptime = now.timeIntervalSince1970 - Double(boot.tv_sec)
     }
     return snapshot
+  }
+  /// Turn on to also measure which programs use the GPU.
+  public var detail = false
+  private var lastGPU: (at: Date, times: [Int32: (name: String, nanos: UInt64)])?
+  /// GPU time each program has accumulated, from the accelerator's client
+  /// entries in the I/O registry. Readable without privileges.
+  static func gpuTimes() -> [Int32: (name: String, nanos: UInt64)] {
+    var result = [Int32: (name: String, nanos: UInt64)]()
+    var iterator: io_iterator_t = 0
+    guard IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("IOAccelerator"), &iterator) == KERN_SUCCESS
+    else { return result }
+    defer { IOObjectRelease(iterator) }
+    while case let service = IOIteratorNext(iterator), service != 0 {
+      defer { IOObjectRelease(service) }
+      var children: io_iterator_t = 0
+      guard IORegistryEntryGetChildIterator(service, kIOServicePlane, &children) == KERN_SUCCESS else { continue }
+      defer { IOObjectRelease(children) }
+      while case let client = IOIteratorNext(children), client != 0 {
+        defer { IOObjectRelease(client) }
+        guard
+          let creator = IORegistryEntryCreateCFProperty(client, "IOUserClientCreator" as CFString, kCFAllocatorDefault, 0)?
+            .takeRetainedValue() as? String,
+          creator.hasPrefix("pid "), let comma = creator.firstIndex(of: ","),
+          let pid = Int32(creator[creator.index(creator.startIndex, offsetBy: 4)..<comma]),
+          let usage = IORegistryEntryCreateCFProperty(client, "AppUsage" as CFString, kCFAllocatorDefault, 0)?
+            .takeRetainedValue() as? [[String: Any]]
+        else { continue }
+        let nanos = usage.reduce(UInt64(0)) { $0 + (($1["accumulatedGPUTime"] as? NSNumber)?.uint64Value ?? 0) }
+        let name = creator[creator.index(after: comma)...].trimmingCharacters(in: .whitespaces)
+        result[pid] = (name, (result[pid]?.nanos ?? 0) + nanos)
+      }
+    }
+    return result
+  }
+  /// A readable name: the app a process belongs to, or for a Python
+  /// interpreter the environment it runs from.
+  static func label(pid: Int32, fallback: String) -> String {
+    var buffer = [CChar](repeating: 0, count: 4096)
+    proc_pidpath(pid, &buffer, UInt32(buffer.count))
+    let path = String(cString: buffer)
+    // A virtual environment's interpreter is a link to the shared one; the
+    // path the program was started with still names the environment.
+    if (path as NSString).lastPathComponent.lowercased().hasPrefix("python"), let started = launchPath(pid: pid) {
+      let named = label(path: started, fallback: "")
+      if !named.isEmpty { return named }
+    }
+    return label(path: path, fallback: fallback)
+  }
+  /// The path a process was launched with (its first argument).
+  static func launchPath(pid: Int32) -> String? {
+    var mib = [CTL_KERN, KERN_PROCARGS2, pid]
+    var size = 0
+    guard sysctl(&mib, 3, nil, &size, nil, 0) == 0, size > MemoryLayout<Int32>.size else { return nil }
+    var data = [UInt8](repeating: 0, count: size)
+    guard sysctl(&mib, 3, &data, &size, nil, 0) == 0 else { return nil }
+    // Layout: argc, the executable path, padding zeros, then argv[0]…
+    var index = MemoryLayout<Int32>.size
+    while index < size, data[index] != 0 { index += 1 }
+    while index < size, data[index] == 0 { index += 1 }
+    let start = index
+    while index < size, data[index] != 0 { index += 1 }
+    return start < index ? String(decoding: data[start..<index], as: UTF8.self) : nil
+  }
+  static func label(path: String, fallback: String) -> String {
+    let parts = path.split(separator: "/").map(String.init)
+    if let app = parts.first(where: { $0.hasSuffix(".app") }) { return String(app.dropLast(4)) }
+    if parts.count >= 3, parts[parts.count - 1].lowercased().hasPrefix("python"), parts[parts.count - 2] == "bin" {
+      let home = parts[parts.count - 3]
+      if !["usr", "local", "opt", "homebrew", "Current"].contains(home), home.first?.isNumber != true { return home }
+    }
+    return fallback
   }
   /// The busiest graphics accelerator's "Device Utilization %", as 0...1.
   static func gpuUtilization() -> Double? {
