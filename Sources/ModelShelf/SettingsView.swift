@@ -184,6 +184,60 @@ final class SettingsView: FlippedView {
     addSubview(picker)
     y += 38
 
+    func check(_ title: String, _ on: Bool, _ action: Selector, x: CGFloat = 0, width: CGFloat? = nil, tag: Int = 0) -> NSButton {
+      let box = NSButton(checkboxWithTitle: title, target: self, action: action)
+      box.state = on ? .on : .off
+      box.font = .systemFont(ofSize: 13)
+      box.tag = tag
+      box.frame = NSRect(x: inset + x, y: y, width: width ?? (self.width - inset * 2 - x), height: 20)
+      addSubview(box)
+      return box
+    }
+    y += 6
+    section("启动与空闲", &y)
+    _ = check("启动时播放开场动画", Prefs.launchAnimation, #selector(toggleLaunch(_:)), width: 160)
+    let preview = ActionButton("预览", symbol: "play.fill") { [weak main] in
+      main?.window?.makeKeyAndOrderFront(nil)
+      main?.playLaunch(preview: true)
+    }
+    preview.toolTip = "在主窗口播放一次当前皮肤的开场动画"
+    preview.frame = NSRect(x: inset + 170, y: y - 4, width: preview.fittingWidth, height: 26)
+    addSubview(preview)
+    y += 28
+    _ = check("空闲时自动显示仪表页", Prefs.idleDashboard, #selector(toggleIdle(_:)), width: 170)
+    let idle = NSPopUpButton(frame: NSRect(x: inset + 178, y: y - 3, width: 110, height: 26))
+    let minutes: [Double] = [1, 3, 5, 10, 30]
+    idle.addItems(withTitles: minutes.map { "\(Int($0)) 分钟后" })
+    idle.selectItem(at: minutes.firstIndex(of: Prefs.idleMinutes) ?? 1)
+    idle.target = self
+    idle.action = #selector(pickIdle(_:))
+    idle.isEnabled = Prefs.idleDashboard
+    idle.setAccessibilityLabel("空闲多久后显示仪表页")
+    addSubview(idle)
+    y += 26
+    note("有任务在搬运时不会自动切换。在仪表页点任意空白处回到书架。", &y, indent: 20)
+
+    y += 6
+    section("菜单栏", &y)
+    _ = check("在菜单栏显示 ModelShelf", Prefs.menuBar, #selector(toggleMenuBar(_:)))
+    y += 26
+    let keep = check("关闭窗口后继续在菜单栏运行", Prefs.keepRunning, #selector(toggleKeep(_:)))
+    keep.isEnabled = Prefs.menuBar
+    y += 28
+    let showing = label("显示内容", size: 13, color: Prefs.menuBar ? .labelColor : .tertiaryLabelColor)
+    showing.frame = NSRect(x: inset, y: y, width: 80, height: 18)
+    addSubview(showing)
+    y += 24
+    for (i, choice) in Prefs.menuChoices.enumerated() {
+      let box = check(
+        choice.title, Prefs.menuItems.contains(choice.key), #selector(toggleMenuChoice(_:)),
+        x: CGFloat(i % 3) * 160, width: 156, tag: i)
+      box.isEnabled = Prefs.menuBar
+      if i % 3 == 2 { y += 24 }
+    }
+    y += 4
+    note("有搬运任务时，菜单栏还会显示进度。关闭“继续运行”后，关掉窗口就退出应用。", &y)
+
     y += 6
     section("删除与恢复", &y)
     let recover = ActionButton("查看待恢复记录…", symbol: "arrow.uturn.backward") { [weak main] in main?.recoveryPicker() }
@@ -201,6 +255,27 @@ final class SettingsView: FlippedView {
       window.setFrame(frame, display: true)
     }
     setFrameSize(NSSize(width: width, height: preferredHeight))
+  }
+  @objc private func toggleLaunch(_ sender: NSButton) { Prefs.launchAnimation = sender.state == .on }
+  @objc private func toggleIdle(_ sender: NSButton) {
+    Prefs.idleDashboard = sender.state == .on
+    reload()
+  }
+  @objc private func pickIdle(_ sender: NSPopUpButton) {
+    Prefs.idleMinutes = [1, 3, 5, 10, 30][max(0, sender.indexOfSelectedItem)]
+  }
+  @objc private func toggleMenuBar(_ sender: NSButton) {
+    Prefs.menuBar = sender.state == .on
+    (NSApp.delegate as? AppDelegate)?.menuBar?.update()
+    reload()
+  }
+  @objc private func toggleKeep(_ sender: NSButton) { Prefs.keepRunning = sender.state == .on }
+  @objc private func toggleMenuChoice(_ sender: NSButton) {
+    let key = Prefs.menuChoices[sender.tag].key
+    var chosen = Prefs.menuItems.filter { $0 != key }
+    if sender.state == .on { chosen.append(key) }
+    Prefs.menuItems = chosen
+    (NSApp.delegate as? AppDelegate)?.menuBar?.update()
   }
   @objc private func pickSkin(_ sender: NSPopUpButton) {
     Skin.current = Skin.allCases[max(0, sender.indexOfSelectedItem)]

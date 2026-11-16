@@ -1,6 +1,7 @@
 import AppKit
 import ModelShelfCore
 import ModelShelfDesktop
+import UserNotifications
 
 final class MainWindow: NSWindowController, NSSearchFieldDelegate {
   let model: Coordinator, rootView = FlippedView(), backdrop = BackdropView(),
@@ -25,7 +26,10 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
   }
   let taskScroll = NSScrollView(), taskDocument = FlippedView()
   let taskHeading = label("传输任务", size: 13.5, bold: true), taskCount = Pill()
-  var clearButton: ActionButton!
+  var clearButton: ActionButton!, statsButton: ActionButton!
+  private(set) var dashboard: DashboardView!
+  private var lastActivity = Date(), idleTimer: Timer?, eventMonitor: Any?
+  private var jobStates = [String: JobState]()
   let taskHint = label(
     "单包顺序搬运 · 未完成成员从头重传", size: ShelfStyle.captionSize, color: .tertiaryLabelColor)
   let taskEmpty = label("把一块模块拖到另一层，或把鼠标停在模块上点箭头按钮，移动整个模型包。", color: .secondaryLabelColor)
@@ -117,10 +121,124 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
 
     model.errorHandler = { [weak self] in self?.alert($0) }
     model.noticeHandler = { [weak self] in self?.alert($0) }
+    statsButton = ActionButton("CPU –  内存 –", symbol: "gauge.with.dots.needle.33percent") { [weak self] in
+      self?.showDashboard()
+    }
+    statsButton.toolTip = "这台 Mac 的 CPU 和内存占用；点开查看仪表页"
+    statsButton.setAccessibilityLabel("打开仪表页")
+    rootView.addSubview(statsButton)
+    dashboard = DashboardView(model: model)
+    dashboard.isHidden = true
+    dashboard.dismiss = { [weak self] in self?.hideDashboard() }
+    dashboard.reveal = { [weak self] in self?.reveal($0) }
+    rootView.addSubview(dashboard)
+    StatsHub.shared.listeners.append { [weak self] in self?.statsChanged() }
+    // The dashboard appears by itself when the app has been left alone.
+    window.acceptsMouseMovedEvents = true
+    eventMonitor = NSEvent.addLocalMonitorForEvents(
+      matching: [.leftMouseDown, .rightMouseDown, .keyDown, .scrollWheel, .mouseMoved]
+    ) { [weak self] event in
+      self?.lastActivity = Date()
+      return event
+    }
+    let idleTimer = Timer(timeInterval: 5, repeats: true) { [weak self] _ in self?.checkIdle() }
+    RunLoop.main.add(idleTimer, forMode: .common)
+    self.idleTimer = idleTimer
+    for job in model.jobs { jobStates[job.id] = job.state }
     window.center()
     applyBackdrop()
     layout()
     refreshUI()
+  }
+  private func statsChanged() {
+    let s = StatsHub.shared.latest
+    StatsHub.shared.paths = (0...1).map { model.online[$0] ? model.root($0)?.path : nil }
+    let title =
+      "CPU \(percentText(s.cpu))  内存 \(percentText(s.memoryTotal > 0 ? Double(s.memoryUsed) / Double(s.memoryTotal) : 0))"
+    if statsButton.title != title {
+      let old = statsButton.fittingWidth
+      statsButton.title = title
+      if abs(statsButton.fittingWidth - old) > 0.5 { layout() }
+    }
+    if !dashboard.isHidden { dashboard.needsDisplay = true }
+  }
+  func showDashboard() {
+    guard dashboard.isHidden else { return }
+    model.refreshUsage()
+    dashboard.frame = rootView.bounds
+    dashboard.alphaValue = 0
+    dashboard.isHidden = false
+    dashboard.needsDisplay = true
+    window?.makeFirstResponder(dashboard)
+    NSAnimationContext.runAnimationGroup { context in
+      context.duration = 0.28
+      dashboard.animator().alphaValue = 1
+    }
+  }
+  func hideDashboard() {
+    guard !dashboard.isHidden else { return }
+    lastActivity = Date()
+    NSAnimationContext.runAnimationGroup(
+      { context in
+        context.duration = 0.22
+        dashboard.animator().alphaValue = 0
+      },
+      completionHandler: { [weak self] in
+        self?.dashboard.isHidden = true
+        self?.window?.makeFirstResponder(nil)
+      })
+  }
+  private func checkIdle() {
+    guard Prefs.idleDashboard, dashboard.isHidden, let window, window.isVisible, !window.isMiniaturized,
+      window.attachedSheet == nil, model.activeID == nil, NSApp.modalWindow == nil,
+      rootView.subviews.allSatisfy({ !($0 is LaunchOverlay) }),
+      Date().timeIntervalSince(lastActivity) >= max(0.1, Prefs.idleMinutes) * 60
+    else { return }
+    showDashboard()
+  }
+  /// Goes back to the shelves and points out one package.
+  func reveal(_ package: ModelPackage) {
+    hideDashboard()
+    for panel in panels {
+      guard let card = panel.cards.first(where: { $0.package.id == package.id && !$0.receiving }) else { continue }
+      card.scrollToVisible(card.bounds.insetBy(dx: 0, dy: -30))
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { card.flash() }
+      return
+    }
+  }
+  /// Plays the opening animation over the window, once, at launch.
+  func playLaunch(preview: Bool = false) {
+    guard preview || (Prefs.launchAnimation && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion),
+      rootView.subviews.allSatisfy({ !($0 is LaunchOverlay) })
+    else { return }
+    hideDashboard()
+    let overlay = LaunchOverlay(frame: rootView.bounds)
+    overlay.autoresizingMask = [.width, .height]
+    overlay.onSkip = { [weak self] in self?.panels.forEach { $0.playEntrance(after: 0) } }
+    rootView.addSubview(overlay)
+    window?.makeFirstResponder(overlay)
+    overlay.play(skin: Skin.current)
+    // The modules wait above the shelves and fall as the cover clears them.
+    lastActivity = Date()
+    panels.forEach { $0.playEntrance(after: LaunchOverlay.clearAfter(Skin.current)) }
+  }
+  /// Tells the user about a finished move when the app is not in front.
+  private func noteFinishedJobs() {
+    for job in model.jobs {
+      let before = jobStates[job.id]
+      jobStates[job.id] = job.state
+      guard job.state == .completed, let before, before != .completed, !NSApp.isActive else { continue }
+      let center = UNUserNotificationCenter.current()
+      center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
+        guard granted else { return }
+        let content = UNMutableNotificationContent()
+        content.title = "搬运完成"
+        content.body = "\(job.package.name) 已移到 \(job.sourceSide == 1 ? "Mac" : "NAS")，校验通过。"
+        center.add(UNNotificationRequest(identifier: job.id, content: content, trigger: nil))
+      }
+    }
+    let known = Set(model.jobs.map(\.id))
+    jobStates = jobStates.filter { known.contains($0.key) }
   }
   required init?(coder: NSCoder) { fatalError() }
   @objc func layout() {
@@ -132,6 +250,9 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
     let rowY: CGFloat = 12
     brandIcon.frame = NSRect(x: 88, y: rowY + 7, width: 14, height: 14)
     heading.frame = NSRect(x: 108, y: rowY + 5, width: 150, height: 18)
+    let statsWidth = statsButton.fittingWidth
+    statsButton.frame = NSRect(x: 240, y: rowY, width: statsWidth, height: ShelfStyle.buttonHeight)
+    if dashboard.superview != nil { dashboard.frame = rootView.bounds }
     var right = w - inset
     for button in [settingsButton!, refreshButton!, connectButton!, sortButton!] {
       let width = button.title.isEmpty ? 32 : button.fittingWidth
@@ -382,6 +503,7 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
     layout()
   }
   func renderTasks() {
+    noteFinishedJobs()
     let visible = visibleTasks
     let pending = visible.filter { !$0.state.terminal }
     let running = pending.contains { $0.id == model.activeID }

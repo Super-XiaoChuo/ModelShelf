@@ -97,6 +97,11 @@ public final class Coordinator {
   /// Files of the listed packages that other programs on this Mac hold open
   /// or mapped right now, refreshed in the background.
   public private(set) var usage = [FileKey: Set<String>]()
+  /// The same, with process ids, for showing how much memory each program takes.
+  public private(set) var usageProcesses = [FileKey: Set<ProcessUse>]()
+  public func processes(of package: ModelPackage) -> [ProcessUse] {
+    InUseScanner.processes(of: package, in: usageProcesses)
+  }
   private var usageScanning = false, lastUsageScan = Date.distantPast
   /// Names of the programs using this package, from the last background scan.
   public func users(of package: ModelPackage) -> [String] {
@@ -113,9 +118,11 @@ public final class Coordinator {
     lastUsageScan = Date()
     let keys = InUseScanner.keys(of: localPackages + remotePackages)
     scans.async {
-      let found = InUseScanner.scan(keys)
+      let detailed = InUseScanner.scanProcesses(keys)
+      let found = detailed.mapValues { Set($0.map(\.name)) }
       DispatchQueue.main.async {
         self.usageScanning = false
+        self.usageProcesses = detailed
         guard found != self.usage else { return }
         self.usage = found
         self.onChange?()

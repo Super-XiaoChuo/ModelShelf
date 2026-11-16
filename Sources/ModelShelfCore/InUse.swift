@@ -9,6 +9,10 @@ public struct FileKey: Hashable {
     self.inode = inode
   }
 }
+/// A process that holds a file.
+public struct ProcessUse: Hashable {
+  public let pid: Int32, name: String
+}
 /// Finds which processes on this Mac currently hold given files, either
 /// through an open descriptor or a memory mapping (model runners usually map
 /// the weights and may close the descriptor afterwards).
@@ -25,8 +29,28 @@ public enum InUseScanner {
 
   /// For each wanted file that is in use: the names of the processes using it.
   public static func scan(_ wanted: Set<FileKey>, includeSelf: Bool = false) -> [FileKey: Set<String>] {
+    scanProcesses(wanted, includeSelf: includeSelf).mapValues { Set($0.map(\.name)) }
+  }
+  /// Memory the process really occupies (what Activity Monitor shows), in bytes.
+  public static func footprint(pid: Int32) -> UInt64? {
+    var usage = rusage_info_v2()
+    let result = withUnsafeMutablePointer(to: &usage) {
+      $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(pid, RUSAGE_INFO_V2, $0) }
+    }
+    return result == 0 ? usage.ri_phys_footprint : nil
+  }
+  /// The processes using any member of the package.
+  public static func processes(of package: ModelPackage, in usage: [FileKey: Set<ProcessUse>]) -> [ProcessUse] {
+    var all = Set<ProcessUse>()
+    for member in package.members {
+      if let set = usage[FileKey(device: member.stamp.device, inode: member.stamp.inode)] { all.formUnion(set) }
+    }
+    return all.sorted { ($0.name, $0.pid) < ($1.name, $1.pid) }
+  }
+  /// Like `scan`, with the process ids.
+  public static func scanProcesses(_ wanted: Set<FileKey>, includeSelf: Bool = false) -> [FileKey: Set<ProcessUse>] {
     guard !wanted.isEmpty else { return [:] }
-    var found = [FileKey: Set<String>]()
+    var found = [FileKey: Set<ProcessUse>]()
     let count = proc_listallpids(nil, 0)
     guard count > 0 else { return [:] }
     var pids = [pid_t](repeating: 0, count: Int(count) + 64)
@@ -72,7 +96,9 @@ public enum InUseScanner {
       proc_name(pid, &nameBuffer, UInt32(nameBuffer.count))
       let name = String(cString: nameBuffer)
       if ignored.contains(name) { continue }
-      for key in hits { found[key, default: []].insert(name.isEmpty ? "进程 \(pid)" : name) }
+      for key in hits {
+        found[key, default: []].insert(ProcessUse(pid: pid, name: name.isEmpty ? "进程 \(pid)" : name))
+      }
     }
     return found
   }

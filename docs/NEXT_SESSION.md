@@ -1,4 +1,4 @@
-# 当前：0.5.4 已完成必需验收 · 2026-11-16
+# 当前：0.6.0 已完成必需验收 · 2026-11-16
 
 范围和规范见 `PROJECT_SPEC.md`，逐项状态见 `ACCEPTANCE.md`，本轮改动见 `../CHANGELOG.md`。
 
@@ -18,6 +18,7 @@ A01–A23 全部 PASS（B01–B03 按约定不做）。0.4.0 把界面换成用�
 8. 0.4.1 加了“使用中”检测（`Sources/ModelShelfCore/InUse.swift`，libproc 查打开的描述符和文件映射）：只能看到当前用户的进程，NAS 上被别的电脑使用的检测不到；没有用真实推理程序验证过；真实 NAS 引擎回归 0.4.1 没重跑。
 9. NAS 开着回收站：应用里“永久删除”和测试时 `rm` 掉的东西实际进了共享的 `#recycle`，仍占空间，要在 NAS 上清空。
 10. 0.5.0 加了皮肤（`Skin`，`Sources/ModelShelf/ShelfViews.swift`）：书架和卡带。只在本地合成夹具上看过浅色底色；深色底色、数百个包、最小窗口没有检查。
+11. 0.6.0 加了开场动画（`Launch.swift`）、仪表页和读数（`Stats.swift`、`ModelShelfCore/SystemStats.swift`）、菜单栏项目。默认关闭窗口后应用继续在菜单栏运行。`evidence/ui-0.6.0/README.md` 列了没有确认到的项目（冷启动动画、菜单栏菜单、通知等）。
 
 以下为旧版本的历史检查点，不作为当前继续动作。
 

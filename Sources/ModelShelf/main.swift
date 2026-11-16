@@ -4,7 +4,7 @@ import ModelShelfCore
 import ModelShelfDesktop
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
-  var main: MainWindow?, coordinator: Coordinator?, lockFD: Int32 = -1
+  var main: MainWindow?, coordinator: Coordinator?, lockFD: Int32 = -1, menuBar: MenuBarItem?
   func applicationDidFinishLaunching(_ notification: Notification) {
     do {
       let args = CommandLine.arguments
@@ -46,6 +46,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       self.main = main
       main.showWindow(nil)
       NSApp.activate(ignoringOtherApps: true)
+      main.playLaunch()
+      StatsHub.shared.start()
+      let menuBar = MenuBarItem(model: coordinator)
+      menuBar.openShelves = { [weak main] in
+        main?.hideDashboard()
+        main?.showWindow(nil)
+        NSApp.activate(ignoringOtherApps: true)
+      }
+      menuBar.openDashboard = { [weak main] in
+        main?.showWindow(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        main?.showDashboard()
+      }
+      menuBar.openSettings = { [weak main] in
+        NSApp.activate(ignoringOtherApps: true)
+        main?.settings()
+      }
+      self.menuBar = menuBar
       coordinator.refresh()
       if synthetic != nil {
         main.notice.stringValue = "合成夹具 · 真实隔离 SMB 协议 · 尚未验证真实 NAS · 校验完整目标后清理源"
@@ -61,7 +79,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       appMenu.addItem(
         ActionItem("关于 ModelShelf") { [weak main] in
           main?.alert(
-            "ModelShelf 0.5.4 · Apple Silicon · macOS 14+\n本地免费工具，无云账号。使用 SHA-256 验证登记成员，不验证模型推理。\n原文件权限/ACL/xattr 不保证保留；NAS 使用 macOS 已挂载的 SMB 共享。"
+            "ModelShelf 0.6.0 · Apple Silicon · macOS 14+\n本地免费工具，无云账号。使用 SHA-256 验证登记成员，不验证模型推理。\n原文件权限/ACL/xattr 不保证保留；NAS 使用 macOS 已挂载的 SMB 共享。"
           )
         })
       appMenu.addItem(
@@ -134,7 +152,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     c.work.async { DispatchQueue.main.async { NSApp.reply(toApplicationShouldTerminate: true) } }
     return .terminateLater
   }
-  func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+  /// With the menu bar item kept, closing the window leaves the app running.
+  func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+    !(Prefs.menuBar && Prefs.keepRunning)
+  }
+  func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+    if !flag { main?.showWindow(nil) }
+    return true
+  }
 }
 let app = NSApplication.shared
 app.setActivationPolicy(.regular)

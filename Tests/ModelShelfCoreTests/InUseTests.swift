@@ -60,3 +60,22 @@ final class InUseTests: XCTestCase {
     XCTAssertLessThan(seconds, 3)
   }
 }
+
+final class SystemStatsTests: XCTestCase {
+  func testSamplerReportsPlausibleValues() {
+    let sampler = SystemSampler()
+    _ = sampler.sample()
+    var x = 0.0
+    for i in 0..<3_000_000 { x += Double(i).squareRoot() }
+    XCTAssertGreaterThan(x, 0)
+    let s = sampler.sample()
+    print("stats: cpu \(s.cpu) cores \(s.cores.count) mem \(s.memoryUsed >> 20)/\(s.memoryTotal >> 20) MiB pressure \(s.pressure) swap \(s.swapUsed >> 20) net \(Int(s.netIn))/\(Int(s.netOut)) gpu \(String(describing: s.gpu)) up \(Int(s.uptime))")
+    XCTAssertGreaterThan(s.cores.count, 0)
+    XCTAssertTrue((0...1).contains(s.cpu))
+    XCTAssertGreaterThan(s.memoryUsed, 0)
+    XCTAssertLessThan(s.memoryUsed, s.memoryTotal)
+    XCTAssertGreaterThan(s.uptime, 0)
+    XCTAssertNotNil(volumeSpace("/"))
+    XCTAssertNotNil(InUseScanner.footprint(pid: getpid()))
+  }
+}

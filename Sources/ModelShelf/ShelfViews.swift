@@ -240,14 +240,14 @@ func nameHash(_ name: String) -> UInt32 {
   for scalar in name.unicodeScalars { hash = (hash ^ scalar.value) &* 16_777_619 }
   return hash
 }
-private func hslColor(_ h: Double, _ s: Double, _ l: Double) -> NSColor {
+func hslColor(_ h: Double, _ s: Double, _ l: Double) -> NSColor {
   let v = l + s * min(l, 1 - l)
   let sv = v == 0 ? 0 : 2 * (1 - l / v)
   return NSColor(
     hue: CGFloat(h.truncatingRemainder(dividingBy: 360) / 360), saturation: CGFloat(sv),
     brightness: CGFloat(v), alpha: 1)
 }
-private func hex(_ value: Int) -> NSColor {
+func hex(_ value: Int) -> NSColor {
   NSColor(
     srgbRed: CGFloat((value >> 16) & 255) / 255, green: CGFloat((value >> 8) & 255) / 255,
     blue: CGFloat(value & 255) / 255, alpha: 1)
@@ -429,8 +429,35 @@ final class CardView: NSView, NSDraggingSource {
       layer.removeAnimation(forKey: "float")
     }
   }
+  /// Falls onto the shelf from above; used once after the app opens.
+  func dropIn(delay: Double) {
+    guard let layer, motion else { return }
+    let fall = CASpringAnimation(keyPath: "transform.translation.y")
+    fall.fromValue = -(frame.maxY + 80)
+    fall.toValue = 0
+    fall.isAdditive = true
+    fall.mass = 1
+    fall.stiffness = 210
+    fall.damping = 19
+    fall.duration = fall.settlingDuration
+    fall.beginTime = CACurrentMediaTime() + delay
+    fall.fillMode = .backwards
+    layer.add(fall, forKey: "dropIn")
+  }
+  /// Draws the eye to this module: a hop and a band of light.
+  func flash() {
+    guard let layer else { return }
+    sweep()
+    guard motion else { return }
+    let hop = CAKeyframeAnimation(keyPath: "transform.translation.y")
+    hop.values = [0, -16, 0, -7, 0]
+    hop.keyTimes = [0, 0.3, 0.6, 0.8, 1]
+    hop.duration = 0.7
+    hop.isAdditive = true
+    layer.add(hop, forKey: "flash")
+  }
   /// A band of light crosses the module when the pointer arrives.
-  private func sweep() {
+  func sweep() {
     guard let layer, motion, !receiving else { return }
     let w = bounds.width, h = bounds.height
     if shine.superlayer == nil {
@@ -887,6 +914,12 @@ final class LibraryPanel: SurfaceView {
     cards.forEach { $0.removeFromSuperview() }
     cards = new
     cards.forEach { document.addSubview($0, positioned: .below, relativeTo: document.ledgeView) }
+    if entrancePending, !new.isEmpty {
+      // Positions are needed before the modules can fall into them.
+      layoutSubtreeIfNeeded()
+      layout()
+      playEntrance(after: 0.1)
+    }
     empty.stringValue = message
     emptyIcon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
       .withSymbolConfiguration(.init(pointSize: 34, weight: .light))
@@ -953,6 +986,17 @@ final class LibraryPanel: SurfaceView {
     let bannerWidth = min(w - 40, max(260, ceil(dropField.attributedStringValue.size().width) + 36))
     dropBanner.frame = NSRect(x: (w - bannerWidth) / 2, y: h - 50, width: bannerWidth, height: 36)
     dropField.frame = NSRect(x: 14, y: 9, width: bannerWidth - 28, height: 18)
+  }
+  /// Set while the opening animation waits for this shelf's first modules.
+  var entrancePending = false
+  /// The modules fall onto the shelf one after another.
+  func playEntrance(after delay: Double) {
+    guard !cards.isEmpty else {
+      entrancePending = true
+      return
+    }
+    entrancePending = false
+    for (i, card) in cards.prefix(40).enumerated() { card.dropIn(delay: delay + Double(i) * 0.05) }
   }
   /// Modules flow left to right and wrap; book spines differ in width.
   private func flow(width: CGFloat) -> [[CardView]] {
