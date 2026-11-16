@@ -232,16 +232,23 @@ final class DashboardView: NSView {
     let storageX = left + (right - left) * 0.68
     caption("运行中的模型", NSPoint(x: left, y: baseY + 22))
     // Held open by a program, then those a running program has probably loaded.
-    var held = [(ModelPackage, String)]()
+    var held = [(ModelPackage?, String, String)]()
     for package in model.localPackages {
       let processes = model.processes(of: package)
       guard !processes.isEmpty else { continue }
-      held.append((package, processes.map { process -> String in
+      held.append((package, package.name, processes.map { process -> String in
         InUseScanner.footprint(pid: process.pid).map { "\(process.name) \(gb($0))" } ?? process.name
       }.joined(separator: "，")))
     }
     for package in model.localPackages where model.processes(of: package).isEmpty {
-      if let runtime = model.loadedBy(package).first { held.append((package, "可能在 \(runtime.name) \(gb(runtime.footprint))")) }
+      if let runtime = model.loadedBy(package).first { held.append((package, package.name, "可能在 \(runtime.name) \(gb(runtime.footprint))")) }
+    }
+    // Programs with an inference runtime whose models are not in this library:
+    // which model they hold is unknown, so the program itself is listed.
+    let named = held.map(\.2).joined(separator: " ")
+    for runtime in model.runtimes where !named.contains(runtime.name) && !held.contains(where: { $0.0 == nil && $0.1 == runtime.name }) {
+      let gpu = s.gpuUsers.first { $0.pid == runtime.pid || $0.name == runtime.name }
+      held.append((nil, runtime.name, "内存 \(gb(runtime.footprint))" + (gpu.map { " · GPU \(percentText($0.share))" } ?? "")))
     }
     if held.isEmpty {
       text("无", NSRect(x: left, y: baseY + 46, width: 200, height: 30), .systemFont(ofSize: 22, weight: .light), .tertiaryLabelColor)
@@ -250,11 +257,13 @@ final class DashboardView: NSView {
       let nameWidth = (storageX - left) * 0.6
       for (i, entry) in held.prefix(fits).enumerated() {
         let y = baseY + 46 + CGFloat(i) * 34
-        ShelfStyle.accent.setFill()
-        NSBezierPath(ovalIn: NSRect(x: left, y: y + 10, width: 7, height: 7)).fill()
-        text(entry.0.name, NSRect(x: left + 16, y: y, width: nameWidth - 16, height: 28), .systemFont(ofSize: 20, weight: .light), .labelColor)
-        text(entry.1, NSRect(x: left + nameWidth + 12, y: y + 7, width: storageX - left - nameWidth - 40, height: 16), .systemFont(ofSize: 12.5), .secondaryLabelColor)
-        revealRows.append((NSRect(x: left - 6, y: y - 3, width: storageX - left - 20, height: 32), entry.0))
+        let dot = NSBezierPath(ovalIn: NSRect(x: left, y: y + 10, width: 7, height: 7))
+        ShelfStyle.accent.set()
+        // A filled dot is a model in this library; a ring is a program only.
+        if entry.0 != nil { dot.fill() } else { dot.lineWidth = 1.4; dot.stroke() }
+        text(entry.1, NSRect(x: left + 16, y: y, width: nameWidth - 16, height: 28), .systemFont(ofSize: 20, weight: .light), .labelColor)
+        text(entry.2, NSRect(x: left + nameWidth + 12, y: y + 7, width: storageX - left - nameWidth - 40, height: 16), .systemFont(ofSize: 12.5), .secondaryLabelColor)
+        if let package = entry.0 { revealRows.append((NSRect(x: left - 6, y: y - 3, width: storageX - left - 20, height: 32), package)) }
       }
       if held.count > fits {
         text("+\(held.count - fits)", NSRect(x: left + 16, y: baseY + 46 + CGFloat(fits) * 34, width: 100, height: 15), .systemFont(ofSize: 12), .tertiaryLabelColor)

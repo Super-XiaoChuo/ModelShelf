@@ -92,7 +92,8 @@ public enum RuntimeScanner {
       proc_pidpath(pid, &pathBuffer, UInt32(pathBuffer.count))
       let path = String(cString: pathBuffer)
       found.append(ModelRuntime(
-        pid: pid, name: displayName(path: path, fallback: String(cString: nameBuffer)), path: path, footprint: footprint))
+        pid: pid, name: SystemSampler.label(pid: pid, fallback: displayName(path: path, fallback: String(cString: nameBuffer))),
+        path: path, footprint: footprint))
     }
     return found
   }

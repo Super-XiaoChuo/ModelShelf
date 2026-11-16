@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify exact 0.6.6 install/source archives; does not open desktop windows."""
+"""Verify exact 0.6.7 install/source archives; does not open desktop windows."""
 import argparse
 import hashlib
 import json
@@ -11,7 +11,7 @@ import subprocess
 import time
 import zipfile
 
-VERSION = '0.6.6'
+VERSION = '0.6.7'
 EXPERIMENT_DIRS = ['experiments/smb_loopback_v3', 'experiments/cancel_reconnect_v018',
                    'experiments/ui_header_font_v019', 'experiments/ui_a06_a21_v019']
 project = pathlib.Path(__file__).resolve().parents[1]
@@ -77,7 +77,7 @@ for line in (project/'dist/SHA256SUMS.txt').read_text().splitlines():
             'Unexpected release checksum entry')
     require(sha(project/'dist'/name) == digest, 'Release artifact checksum mismatch: ' + name)
     checksums[name] = digest
-require(set(checksums) == expected_artifacts, 'Checksum list must cover exactly the 0.6.6 artifacts')
+require(set(checksums) == expected_artifacts, 'Checksum list must cover exactly the 0.6.7 artifacts')
 current_vendor = json.loads(run(['python3', 'scripts/package-source.py', '--verify-vendor-only']).stdout)
 run(['ditto', '-x', '-k', str(install_archive), str(install)])
 app = install/'ModelShelf.app'

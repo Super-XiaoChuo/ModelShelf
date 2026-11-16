@@ -1,12 +1,12 @@
 # ModelShelf
 
-Mac / NAS 模型整包搬运工具。**0.6.6：必需验收 A01–A23 全部 PASS。** 界面是“模块架”：上层 Mac、下层 NAS，每个模型包是一块带封面图案的模块，拖到另一层就是移动；设置里可以换底色。传输用并行预读，逐文件 SHA-256 读回校验后才清理源。真实挂载的 SMB NAS 可以双向搬运和永久删除，NAS 侧可保存多个位置并切换；已在真实 NAS 上完成引擎级和界面验收（合成数据）。
+Mac / NAS 模型整包搬运工具。**0.6.7：必需验收 A01–A23 全部 PASS。** 界面是“模块架”：上层 Mac、下层 NAS，每个模型包是一块带封面图案的模块，拖到另一层就是移动；设置里可以换底色。传输用并行预读，逐文件 SHA-256 读回校验后才清理源。真实挂载的 SMB NAS 可以双向搬运和永久删除，NAS 侧可保存多个位置并切换；已在真实 NAS 上完成引擎级和界面验收（合成数据）。
 
 见[当前逐项验收](docs/ACCEPTANCE.md)、[变更记录](CHANGELOG.md)、[项目规范与范围](docs/PROJECT_SPEC.md)。0.1.x 的分版本文档保留在 docs/ 下作为历史。
 
 ## 安装和使用
 
-1. 解压 `dist/ModelShelf-0.6.6-arm64.zip`，将 `ModelShelf.app` 拖入自己的“应用程序”目录并双击。支持 Apple Silicon、macOS 14 及以上；目前实际构建机器为 macOS 27.3，macOS 14 尚未实测。
+1. 解压 `dist/ModelShelf-0.6.7-arm64.zip`，将 `ModelShelf.app` 拖入自己的“应用程序”目录并双击。支持 Apple Silicon、macOS 14 及以上；目前实际构建机器为 macOS 27.3，macOS 14 尚未实测。
 2. 首次选择本地模型库。通过 Finder“前往 → 连接服务器”登录 `smb://服务器/共享`，再选择已经挂载的 NAS 库。应用内也有“连接 NAS”入口；密码只交给系统登录框。
    NAS 侧可以保存多个位置（例如 SSD 卷和 HDD 卷上的目录）：在 NAS 面板右上角的“位置”菜单或设置窗口里添加、切换。拖到 NAS 的模型进入当前显示的位置。
 3. 把一块模块拖到另一层，或把鼠标停在模块上点箭头按钮。目录包保持内部结构；散落单文件和分片会在目标库生成一层包目录。任务详情会显示准确目标路径。**这是移动：完整复制、逐文件 SHA-256 校验、发布目标后，才永久清理源路径。**
@@ -48,8 +48,8 @@ python3 scripts/package-source.py
 ```
 
 - 应用：`dist/ModelShelf.app`
-- 安装包：`dist/ModelShelf-0.6.6-arm64.zip`
-- 源码包：`dist/ModelShelf-0.6.6-source.zip`
+- 安装包：`dist/ModelShelf-0.6.7-arm64.zip`
+- 源码包：`dist/ModelShelf-0.6.7-source.zip`
 - 校验清单：`dist/SHA256SUMS.txt`
 - [开发与重现步骤](docs/DEVELOPMENT.md)
 - [当前逐项验收](docs/ACCEPTANCE.md)、[继续执行位置](docs/NEXT_SESSION.md)；历史：[0.1.10 验收](docs/ACCEPTANCE_0.1.10.md)、[0.1.0 基线证据](docs/ACCEPTANCE_REPORT.md)、[旧工作清单](docs/WORK_STATUS.md)

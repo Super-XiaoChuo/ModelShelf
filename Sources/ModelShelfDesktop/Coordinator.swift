@@ -107,6 +107,9 @@ public final class Coordinator {
   /// files. A hint only; such a package can still be moved.
   public private(set) var loaded = [String: [ModelRuntime]]()
   public func loadedBy(_ package: ModelPackage) -> [ModelRuntime] { loaded[package.id] ?? [] }
+  /// Running programs that have an inference runtime loaded and hold a lot of
+  /// memory, whether or not their models are in this library.
+  public private(set) var runtimes = [ModelRuntime]()
   private var usageScanning = false, lastUsageScan = Date.distantPast
   /// Names of the programs using this package, from the last background scan.
   public func users(of package: ModelPackage) -> [String] {
@@ -127,8 +130,8 @@ public final class Coordinator {
       let detailed = InUseScanner.scanProcesses(keys)
       let found = detailed.mapValues { Set($0.map(\.name)) }
       var loaded = [String: [ModelRuntime]]()
+      let runtimes = RuntimeScanner.scan().sorted { $0.footprint > $1.footprint }
       if let local, !local.isSMB {
-        let runtimes = RuntimeScanner.scan()
         if !runtimes.isEmpty {
           for package in packages where FileCache.residentShare(of: package, root: local.path) >= 0.8 {
             loaded[package.id] = RuntimeScanner.ranked(runtimes, for: local.path + "/" + (package.spec.paths.first ?? ""))
@@ -138,9 +141,10 @@ public final class Coordinator {
       DispatchQueue.main.async {
         self.usageScanning = false
         self.usageProcesses = detailed
-        guard found != self.usage || loaded != self.loaded else { return }
+        guard found != self.usage || loaded != self.loaded || runtimes != self.runtimes else { return }
         self.usage = found
         self.loaded = loaded
+        self.runtimes = runtimes
         self.onChange?()
       }
     }

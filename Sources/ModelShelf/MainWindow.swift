@@ -160,7 +160,11 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
       statsButton.title = title
       if abs(statsButton.fittingWidth - old) > 0.5 { layout() }
     }
-    if !dashboard.isHidden { dashboard.needsDisplay = true }
+    if !dashboard.isHidden {
+      // While the status page is up, keep the list of running programs current.
+      model.refreshUsage(cooldown: 10)
+      dashboard.needsDisplay = true
+    }
   }
   func showDashboard() {
     guard dashboard.isHidden else { return }
