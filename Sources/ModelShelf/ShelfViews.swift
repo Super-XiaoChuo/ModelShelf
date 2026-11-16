@@ -231,7 +231,7 @@ enum Skin: String, CaseIterable {
       // The thicker the book, the bigger the model.
       let gigabytes = Double(package.size) / 1e9
       return NSSize(
-        width: (40 + min(92, gigabytes * 0.9)).rounded(), height: maxHeight)
+        width: (60 + min(80, gigabytes * 0.8)).rounded(), height: maxHeight)
     }
   }
 }

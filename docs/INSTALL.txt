@@ -1,8 +1,8 @@
-ModelShelf 0.5.2 / Apple Silicon / macOS 14+
+ModelShelf 0.5.3 / Apple Silicon / macOS 14+
 必需验收 A01–A23 已通过，逐项情况见源码包 docs/ACCEPTANCE.md。
 
 最短安装与使用步骤：
-1. 解压 ModelShelf-0.5.2-arm64.zip，将 ModelShelf.app 拖入自己的“应用程序”目录，双击打开。
+1. 解压 ModelShelf-0.5.3-arm64.zip，将 ModelShelf.app 拖入自己的“应用程序”目录，双击打开。
 2. 左侧选择 Mac 模型库。右侧选择系统已挂载的 NAS 共享或外置卷里的目录；先在访达“前往 → 连接服务器”登录 smb://服务器/共享，密码由系统保管。
 3. NAS 侧可以保存多个位置（例如 SSD 卷和 HDD 卷上的目录）。在 NAS 面板右上角的“位置”菜单或设置窗口里添加、切换；拖到 NAS 的模型进入当前显示的位置。
 4. 点击“成员详情”核对完整包，再将整张卡拖到另一侧。逐文件 SHA-256 校验并发布完整目标后才清理源。
@@ -17,7 +17,7 @@ ModelShelf 0.5.2 / Apple Silicon / macOS 14+
 
 签名与依赖：
 签名为 ad-hoc，未 Developer ID 签名或公证。若系统阻止打开，只使用系统对该应用提供的“仍要打开”选项，不全局关闭系统保护。
-App 的 Contents/Resources/ThirdParty 内附 libsmb2 COPYING、完整 LGPL 2.1 文本、归属说明和锁定源码哈希。请保留同版本 ModelShelf-0.5.2-source.zip。
+App 的 Contents/Resources/ThirdParty 内附 libsmb2 COPYING、完整 LGPL 2.1 文本、归属说明和锁定源码哈希。请保留同版本 ModelShelf-0.5.3-source.zip。
 
 源码包内最短构建：在 ModelShelf 目录执行 /bin/zsh scripts/build-macos.sh。
 构建先核对 Vendor/libsmb2/SOURCE_LOCK.json，禁止网络依赖解析；修改库后的锁更新和重链接步骤见 LICENSES.md。

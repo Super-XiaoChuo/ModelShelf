@@ -61,7 +61,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       appMenu.addItem(
         ActionItem("关于 ModelShelf") { [weak main] in
           main?.alert(
-            "ModelShelf 0.5.2 · Apple Silicon · macOS 14+\n本地免费工具，无云账号。使用 SHA-256 验证登记成员，不验证模型推理。\n原文件权限/ACL/xattr 不保证保留；NAS 使用 macOS 已挂载的 SMB 共享。"
+            "ModelShelf 0.5.3 · Apple Silicon · macOS 14+\n本地免费工具，无云账号。使用 SHA-256 验证登记成员，不验证模型推理。\n原文件权限/ACL/xattr 不保证保留；NAS 使用 macOS 已挂载的 SMB 共享。"
           )
         })
       appMenu.addItem(
