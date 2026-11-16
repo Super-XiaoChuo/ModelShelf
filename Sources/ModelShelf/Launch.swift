@@ -335,41 +335,47 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
       item = created
     }
     let s = StatsHub.shared.latest, space = StatsHub.shared.space
-    var parts = [String]()
+    var parts = [(key: String, text: String)]()
     if let job = model.jobs.first(where: { $0.id == model.activeID }) {
-      parts.append("MOVE \(percentText(Double(job.completedBytes) / Double(max(1, job.package.size))))")
+      parts.append(("move", percentText(Double(job.completedBytes) / Double(max(1, job.package.size)))))
     }
     for key in Prefs.menuChoices.map(\.key) where Prefs.menuItems.contains(key) {
       switch key {
-      case "cpu": parts.append("CPU \(percentText(s.cpu))")
-      case "mem": parts.append("MEM \(percentText(s.memoryTotal > 0 ? Double(s.memoryUsed) / Double(s.memoryTotal) : 0))")
-      case "net": parts.append("↑\(rateText(s.netOut)) ↓\(rateText(s.netIn))")
-      case "mac": if let free = space[0]?.free { parts.append("Mac \(bytesText(Int64(free)))") }
-      case "nas": if let free = space[1]?.free, model.online[1] { parts.append("NAS \(bytesText(Int64(free)))") }
-      case "use": parts.append("USE \(model.localPackages.filter { !model.users(of: $0).isEmpty }.count)")
+      case "cpu": parts.append((key, percentText(s.cpu)))
+      case "mem": parts.append((key, percentText(s.memoryTotal > 0 ? Double(s.memoryUsed) / Double(s.memoryTotal) : 0)))
+      case "net": parts.append((key, "↑\(rateText(s.netOut)) ↓\(rateText(s.netIn))"))
+      case "mac": if let free = space[0]?.free { parts.append((key, bytesText(Int64(free)))) }
+      case "nas": if let free = space[1]?.free, model.online[1] { parts.append((key, bytesText(Int64(free)))) }
+      case "use": parts.append((key, "\(model.localPackages.filter { !model.users(of: $0).isEmpty }.count)"))
       default: break
       }
     }
-    item?.button?.attributedTitle = NSAttributedString(
-      string: parts.isEmpty ? "" : " " + parts.joined(separator: "  "),
-      attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)])
+    // One template image: the system colours it for a light or dark menu bar.
+    item?.button?.image =
+      parts.isEmpty
+      ? NSImage(systemSymbolName: "books.vertical", accessibilityDescription: "ModelShelf")
+      : MenuIcon.strip(parts)
+    item?.button?.title = ""
+    item?.button?.setAccessibilityLabel(
+      "ModelShelf " + parts.map { "\(Prefs.menuHelp[$0.key] ?? L("搬运", "Moving")) \($0.text)" }.joined(separator: ", "))
   }
   func menuNeedsUpdate(_ menu: NSMenu) {
     model.refreshUsage(cooldown: 8)
     menu.removeAllItems()
     let s = StatsHub.shared.latest, space = StatsHub.shared.space
-    func info(_ name: String, _ value: String) {
+    func info(_ name: String, _ value: String, _ icon: String? = nil) {
       let row = NSMenuItem(title: "\(name)    \(value)", action: nil, keyEquivalent: "")
       row.isEnabled = false
+      row.image = icon.map(MenuIcon.image)
       menu.addItem(row)
     }
-    info("CPU", percentText(s.cpu))
-    info(L("内存", "Memory"), "\(bytesText(Int64(s.memoryUsed))) / \(bytesText(Int64(s.memoryTotal)))")
-    info(L("网络", "Network"), "↑ \(rateText(s.netOut))B/s   ↓ \(rateText(s.netIn))B/s")
-    if let mac = space[0] { info(L("Mac 可用", "Mac free"), bytesText(Int64(mac.free))) }
-    if model.online[1], let nas = space[1] { info(L("NAS 可用", "NAS free"), bytesText(Int64(nas.free))) }
+    info("CPU", percentText(s.cpu), "cpu")
+    info(L("内存", "Memory"), "\(bytesText(Int64(s.memoryUsed))) / \(bytesText(Int64(s.memoryTotal)))", "mem")
+    info(L("网络", "Network"), "↑ \(rateText(s.netOut))B/s   ↓ \(rateText(s.netIn))B/s", "net")
+    if let mac = space[0] { info(L("Mac 可用", "Mac free"), bytesText(Int64(mac.free)), "mac") }
+    if model.online[1], let nas = space[1] { info(L("NAS 可用", "NAS free"), bytesText(Int64(nas.free)), "nas") }
     let held = model.localPackages.filter { !model.users(of: $0).isEmpty }
-    info(L("使用中的模型", "Models in use"), held.isEmpty ? L("没有", "None") : held.map(\.name).joined(separator: "、"))
+    info(L("使用中的模型", "Models in use"), held.isEmpty ? L("没有", "None") : held.map(\.name).joined(separator: "、"), "use")
     if let job = model.jobs.first(where: { $0.id == model.activeID }) {
       info(L("正在搬运", "Moving"), "\(job.package.name) · \(percentText(Double(job.completedBytes) / Double(max(1, job.package.size))))")
     }
