@@ -81,6 +81,35 @@ public final class Coordinator {
   public func busy(_ package: ModelPackage) -> Bool {
     operationBusy || pendingJob(for: package) != nil
   }
+  /// Files of the listed packages that other programs on this Mac hold open
+  /// or mapped right now, refreshed in the background.
+  public private(set) var usage = [FileKey: Set<String>]()
+  private var usageScanning = false
+  /// Names of the programs using this package, from the last background scan.
+  public func users(of package: ModelPackage) -> [String] {
+    InUseScanner.users(of: package, in: usage)
+  }
+  /// Checks right now, for the moment just before a move or a delete.
+  public func usersNow(of package: ModelPackage) -> [String] {
+    InUseScanner.users(of: package, in: InUseScanner.scan(InUseScanner.keys(of: [package])))
+  }
+  public func refreshUsage() {
+    guard !usageScanning else { return }
+    usageScanning = true
+    let keys = InUseScanner.keys(of: localPackages + remotePackages)
+    scans.async {
+      let found = InUseScanner.scan(keys)
+      DispatchQueue.main.async {
+        self.usageScanning = false
+        guard found != self.usage else { return }
+        self.usage = found
+        self.onChange?()
+      }
+    }
+  }
+  private func inUseMessage(_ package: ModelPackage, _ names: [String], action: String) -> String {
+    "“\(package.name)”正在被 \(names.joined(separator: "、")) 使用，不能\(action)。请先在该程序里卸载这个模型或退出它，再试一次。"
+  }
   public func refresh() {
     scanGeneration += 1
     let gen = scanGeneration
@@ -122,6 +151,7 @@ public final class Coordinator {
             self.volumes[side] = vol
             self.status[side] = "已连接 · \(vol.type.uppercased()) · \(packages.count) 个模型包"
             self.onChange?()
+            self.refreshUsage()
           }
         } catch {
           let reason = error.localizedDescription
@@ -286,6 +316,12 @@ public final class Coordinator {
     }
     guard package.issues.isEmpty else {
       errorHandler?(package.issues.joined(separator: "\n"))
+      return
+    }
+    let users = usersNow(of: package)
+    guard users.isEmpty else {
+      errorHandler?(inUseMessage(package, users, action: "移动"))
+      refreshUsage()
       return
     }
     var job = TransferJob(source: src, destination: dst, package: package, targetName: targetName)
@@ -602,6 +638,12 @@ public final class Coordinator {
     }
     guard let root = root(side), online[side], !busy(package), activeID == nil else {
       errorHandler?("此包或队列正在操作，或目录离线。请先暂停任务。")
+      return
+    }
+    let users = usersNow(of: package)
+    guard users.isEmpty else {
+      errorHandler?(inUseMessage(package, users, action: "删除"))
+      refreshUsage()
       return
     }
     operationBusy = true

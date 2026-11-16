@@ -1,6 +1,14 @@
 import Foundation
 
 public enum Scanner {
+  /// Folders a NAS or macOS keeps at the top of a share: the recycle bin,
+  /// snapshots, thumbnails and indexes. They are never model packages, and a
+  /// recycle bin can hold enough files to make a scan take minutes.
+  public static let systemNames: Set<String> = [
+    "#recycle", "#snapshot", "@eaDir", "@Recycle", "@Recently-Snapshot", ".Trashes", ".Trash",
+    ".Spotlight-V100", ".fseventsd", ".TemporaryItems", ".DocumentRevisions-V100",
+    "$RECYCLE.BIN", "System Volume Information", "lost+found", "desktop.ini", "Thumbs.db",
+  ]
   public static func scan(_ root: LibraryRoot, registrations: [PackageSpec] = []) throws
     -> [ModelPackage]
   {
@@ -23,6 +31,7 @@ public enum Scanner {
     }
     let names = try fs.names().filter {
       ![".modelshelf-incoming", ".modelshelf-cleanup", ".DS_Store"].contains($0)
+        && !Scanner.systemNames.contains($0)
     }
     var groups = [String: [String]]()
     for name in names {

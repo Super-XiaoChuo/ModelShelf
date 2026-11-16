@@ -107,6 +107,10 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
         self, selector: #selector(volumesChanged), name: name, object: nil)
     }
     model.onChange = { [weak self] in self?.refreshUI() }
+    // Which models are loaded by other programs changes without any file
+    // changing, so it is polled.
+    let usageTimer = Timer(timeInterval: 4, repeats: true) { [weak self] _ in self?.model.refreshUsage() }
+    RunLoop.main.add(usageTimer, forMode: .common)
     model.errorHandler = { [weak self] in self?.alert($0) }
     model.noticeHandler = { [weak self] in self?.alert($0) }
     window.center()
@@ -224,6 +228,8 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
       panel.statusField.stringValue = model.status[side]
       if root == nil {
         panel.statusPill.set("未配置", .systemGray)
+      } else if model.status[side].hasPrefix("扫描中") {
+        panel.statusPill.set("扫描中", .systemOrange)
       } else if online {
         panel.statusPill.set("已连接", .systemGreen)
       } else {
@@ -272,6 +278,7 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
         + incoming.map { $0.id + $0.state.rawValue }.joined()
         + model.jobs.map { $0.id + $0.state.rawValue + $0.displayStateLabel(active: model.activeID == $0.id) }.joined() + String(online) + String(model.online[1 - side])
         + String(model.operationBusy) + q + (root?.id ?? "") + sortKey
+        + filtered.map { model.users(of: $0).joined(separator: ",") }.joined(separator: ";")
       if key != panelKeys[side] {
         panelKeys[side] = key
         var cards = [CardView]()
@@ -283,24 +290,28 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
           // only say why it is locked.
           let bystander = job.map { $0.source.id != p.rootID && !$0.published } ?? false
           let own = p.issues.first ?? "完整"
+          let users = job == nil ? model.users(of: p) : []
           let phase =
             !online
             ? "离线缓存 · 禁止操作"
             : bystander
               ? "\(own) · 同名任务未结束，暂不可操作"
               : job.map { $0.displayStateLabel(active: model.activeID == $0.id) }
-                ?? (p.issues.first ?? "完整 · 可移动")
+                ?? (!users.isEmpty
+                  ? "\(users.joined(separator: "、")) 使用中 · 不能移动或删除"
+                  : (p.issues.first ?? "完整 · 可移动"))
           let state = phase + (cleanup == nil ? "" : " · 原整包清单 · 剩余源/暂存待核对")
           let tone: CardTone =
             !online
             ? .offline
             : bystander
               ? (p.issues.isEmpty ? .attention : .error)
-              : job.map { self.tone($0) } ?? (p.issues.isEmpty ? .ready : .error)
+              : job.map { self.tone($0) }
+                ?? (!users.isEmpty ? .attention : (p.issues.isEmpty ? .ready : .error))
           let card = CardView(
             package: p, side: side, state: state, tone: tone,
             enabled: online && model.online[1 - side] && model.root(1 - side) != nil
-              && !model.busy(p) && p.movable,
+              && !model.busy(p) && p.movable && users.isEmpty,
             details: { [weak self] in self?.details(p, side: side) },
             delete: { [weak self] in self?.confirmDelete(p, side: side) },
             move: { [weak self] in self?.model.enqueue(p, from: side) })
@@ -419,13 +430,16 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
     if side == destination { return "同侧拖拽不搬运" }
     if !model.online[side] || !model.online[destination] { return "模型库离线；连接两侧目录后再移动" }
     if model.busy(package) { return "该模型包已有待处理任务；请先处理现有任务" }
+    let users = model.users(of: package)
+    if !users.isEmpty { return "\(users.joined(separator: "、")) 正在使用这个模型，不能移动" }
     if !package.movable { return package.issues.first ?? "模型包成员不完整，禁止移动" }
     if model.root(destination) == nil { return "请先选择目标模型库" }
     return nil
   }
   func preview(_ token: String, destination: Int) -> String? {
     guard let (side, p) = parse(token), side != destination, model.online[side],
-      model.online[destination], !model.busy(p), p.movable, let root = model.root(destination)
+      model.online[destination], !model.busy(p), p.movable, model.users(of: p).isEmpty,
+      let root = model.root(destination)
     else { return nil }
     return "移动 \(p.name)（\(bytesText(Int64(p.size)))）到 \(destination == 0 ? "Mac" : "NAS") · \((root.path as NSString).lastPathComponent)"
   }

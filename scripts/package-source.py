@@ -9,7 +9,7 @@ import re
 import tempfile
 import zipfile
 
-VERSION = '0.4.0'
+VERSION = '0.4.1'
 PROJECT = pathlib.Path(__file__).resolve().parents[1]
 SOURCE_DIRS = ['Sources', 'Tests', 'scripts', 'docs', 'evidence', 'Vendor', 'Resources',
                'experiments/smb_loopback_v3', 'experiments/cancel_reconnect_v018',

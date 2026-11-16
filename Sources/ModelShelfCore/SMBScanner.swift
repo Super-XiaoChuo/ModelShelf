@@ -35,6 +35,7 @@ public enum SMBScanner {
     }
     let names = try fs.names().filter {
       ![".modelshelf-incoming", ".modelshelf-cleanup", ".DS_Store"].contains($0)
+        && !Scanner.systemNames.contains($0)
     }
     var groups = [String: [String]]()
     for name in names {
