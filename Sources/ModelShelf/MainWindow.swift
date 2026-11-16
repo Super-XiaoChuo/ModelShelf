@@ -661,8 +661,10 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
     let view = SettingsView(main: self)
     let panel = NSWindow(
       contentRect: NSRect(x: 0, y: 0, width: 560, height: view.preferredHeight),
-      styleMask: [.titled, .closable], backing: .buffered, defer: false)
+      styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
     panel.title = "ModelShelf 设置"
+    panel.titlebarAppearsTransparent = true
+    panel.titleVisibility = .hidden
     panel.isReleasedWhenClosed = false
     panel.contentView = view
     let controller = NSWindowController(window: panel)
