@@ -1111,15 +1111,8 @@ final class LibraryPanel: SurfaceView {
     super.layout()
     let w = bounds.width
     let h = bounds.height
-    // Header line: name, status, path ...... count, capacity, buttons.
-    var right = w - 8
-    // The NAS shelf has no buttons here but keeps their room, so that the
-    // capacity figures and bars of both shelves line up.
-    for button in [chooseButton, registerButton] {
-      let width = button.fittingWidth
-      button.frame = NSRect(x: right - width, y: 5, width: width, height: 26)
-      right -= width + 6
-    }
+    // Count, bar and capacity sit at the far right on both shelves, so they line up.
+    let right = w - 6
     func fit(_ field: NSTextField, limit: CGFloat) -> CGFloat {
       min(limit, ceil(field.attributedStringValue.size().width) + 8)
     }
@@ -1134,7 +1127,17 @@ final class LibraryPanel: SurfaceView {
     let pillWidth = statusPill.fittingWidth
     statusPill.frame = NSRect(x: titleField.frame.maxX + 6, y: 8, width: pillWidth, height: 20)
     let pathX = statusPill.frame.maxX + 10
-    pathField.frame = NSRect(x: pathX, y: 10, width: max(0, countField.frame.minX - 10 - pathX), height: 16)
+    // The Mac shelf's buttons follow its path.
+    let buttons = [registerButton, chooseButton].filter { !$0.isHidden }
+    let buttonsWidth = buttons.reduce(CGFloat(0)) { $0 + $1.fittingWidth + 6 }
+    let pathWidth = max(0, min(fit(pathField, limit: 2000), countField.frame.minX - 16 - buttonsWidth - pathX))
+    pathField.frame = NSRect(x: pathX, y: 10, width: pathWidth, height: 16)
+    var buttonX = pathField.frame.maxX + 8
+    for button in buttons {
+      let width = button.fittingWidth
+      button.frame = NSRect(x: buttonX, y: 5, width: width, height: 26)
+      buttonX += width + 6
+    }
     var tabX = pathX - 2
     for button in tabButtons {
       let width = button.title.isEmpty ? 26 : min(200, button.fittingWidth)
