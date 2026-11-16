@@ -708,6 +708,15 @@ final class CardView: NSView, NSDraggingSource {
     pressed = false
     restyle()
   }
+  /// Scrolling moves modules under a still pointer without enter/exit events.
+  func syncHover() {
+    guard let window else { return }
+    let inside = bounds.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil))
+    guard inside != hovering else { return }
+    hovering = inside
+    if !inside { pressed = false }
+    restyle()
+  }
   override func layout() {
     super.layout()
     applyPose(animated: false)
@@ -841,7 +850,20 @@ final class ShelfDocument: FlippedView {
   }
   required init?(coder: NSCoder) { fatalError() }
 }
-/// One library (Mac or NAS) as a shelf: a header line and rows of modules.
+/// A shelf scrolls sideways; an ordinary mouse wheel moves it as well.
+final class ShelfScroll: NSScrollView {
+  override func scrollWheel(with event: NSEvent) {
+    guard let document = documentView, document.frame.width > contentSize.width,
+      abs(event.scrollingDeltaY) > abs(event.scrollingDeltaX), !event.hasPreciseScrollingDeltas
+    else { return super.scrollWheel(with: event) }
+    let step = event.scrollingDeltaY * 28
+    let x = min(
+      max(0, contentView.bounds.origin.x - step), document.frame.width - contentSize.width)
+    contentView.scroll(to: NSPoint(x: x, y: 0))
+    reflectScrolledClipView(contentView)
+  }
+}
+/// One library (Mac or NAS) as a shelf: a header line and one row of modules.
 final class LibraryPanel: SurfaceView {
   let side: Int, titleField: NSTextField, statusPill = Pill(),
     statusField = label("未配置", size: ShelfStyle.captionSize, color: .secondaryLabelColor),
@@ -850,7 +872,7 @@ final class LibraryPanel: SurfaceView {
     countField = label("", size: ShelfStyle.captionSize, color: .secondaryLabelColor),
     capacityBar = BarView()
   let dropBanner = SurfaceView(), dropField = label("", size: 12.5, bold: true, color: .white)
-  let scroll = NSScrollView(), document = ShelfDocument(), chooseButton: ActionButton,
+  let scroll = ShelfScroll(), document = ShelfDocument(), chooseButton: ActionButton,
     registerButton: ActionButton
   /// NAS side only: switch between saved storage locations (e.g. SSD / HDD).
   var locationButton: ActionButton?
@@ -895,8 +917,16 @@ final class LibraryPanel: SurfaceView {
     capacityField.font = .monospacedDigitSystemFont(ofSize: ShelfStyle.captionSize, weight: .regular)
     countField.font = capacityField.font
     ShelfStyle.configureScroll(scroll)
+    scroll.hasVerticalScroller = false
+    scroll.hasHorizontalScroller = true
+    scroll.horizontalScrollElasticity = .allowed
+    scroll.verticalScrollElasticity = .none
     scroll.documentView = document
     scroll.automaticallyAdjustsContentInsets = false
+    scroll.contentView.postsBoundsChangedNotifications = true
+    NotificationCenter.default.addObserver(
+      forName: NSView.boundsDidChangeNotification, object: scroll.contentView, queue: .main
+    ) { [weak self] _ in self?.cards.forEach { $0.syncHover() } }
     emptyIcon.imageScaling = .scaleProportionallyUpOrDown
     emptyIcon.contentTintColor = .tertiaryLabelColor
     empty.alignment = .center
@@ -960,24 +990,20 @@ final class LibraryPanel: SurfaceView {
     scroll.frame = NSRect(x: 0, y: 38, width: w, height: max(60, h - 38))
     let dw = scroll.contentSize.width
     let skin = Skin.current
-    let rows = flow(width: dw)
-    let height = max(scroll.contentSize.height, CGFloat(max(1, rows.count)) * skin.row)
-    document.frame = NSRect(x: 0, y: 0, width: dw, height: height)
-    func ledgeY(_ row: Int) -> CGFloat { CGFloat(row) * skin.row + skin.topPad + skin.maxHeight - skin.sink }
-    for (r, row) in rows.enumerated() {
-      var x: CGFloat = 18
-      for card in row {
-        let size = card.moduleSize
-        card.frame = NSRect(
-          x: x, y: ledgeY(r) + skin.sink - size.height - (card.lifted ? 18 : 0), width: size.width,
-          height: size.height)
-        x += size.width + skin.gap
-      }
+    // One row; more modules than fit are reached by scrolling sideways.
+    let ledgeY = skin.topPad + skin.maxHeight - skin.sink
+    var x: CGFloat = 18
+    for card in cards {
+      let size = card.moduleSize
+      card.frame = NSRect(
+        x: x, y: ledgeY + skin.sink - size.height - (card.lifted ? 18 : 0), width: size.width,
+        height: size.height)
+      x += size.width + skin.gap
     }
-    // Empty shelves continue to the bottom of the visible area.
-    let shelfCount = max(rows.count, Int((height + 14) / skin.row))
+    document.frame = NSRect(
+      x: 0, y: 0, width: max(dw, x - skin.gap + 18), height: scroll.contentSize.height)
     document.ledgeView.frame = document.bounds
-    document.ledgeView.ledges = (0..<shelfCount).map(ledgeY)
+    document.ledgeView.ledges = [ledgeY]
     emptyIcon.frame = NSRect(x: dw / 2 - 24, y: 30, width: 48, height: 40)
     empty.frame = NSRect(x: 24, y: 78, width: dw - 48, height: 38)
     empty.preferredMaxLayoutWidth = dw - 48
@@ -998,23 +1024,9 @@ final class LibraryPanel: SurfaceView {
     entrancePending = false
     for (i, card) in cards.prefix(40).enumerated() { card.dropIn(delay: delay + Double(i) * 0.05) }
   }
-  /// Modules flow left to right and wrap; book spines differ in width.
-  private func flow(width: CGFloat) -> [[CardView]] {
-    let gap = Skin.current.gap
-    var rows = [[CardView]](), x: CGFloat = 18
-    for card in cards {
-      if rows.isEmpty || x + card.moduleSize.width > width - 18 {
-        rows.append([])
-        x = 18
-      }
-      rows[rows.count - 1].append(card)
-      x += card.moduleSize.width + gap
-    }
-    return rows
-  }
   /// Height this shelf needs to show all its modules at the given width.
   func neededHeight(width: CGFloat) -> CGFloat {
-    38 + CGFloat(max(1, flow(width: width).count)) * Skin.current.row
+    38 + Skin.current.row
   }
   override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { feedback(sender) }
   override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation { feedback(sender) }
