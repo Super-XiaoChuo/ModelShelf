@@ -102,6 +102,11 @@ public final class Coordinator {
   public func processes(of package: ModelPackage) -> [ProcessUse] {
     InUseScanner.processes(of: package, in: usageProcesses)
   }
+  /// Local packages whose files are in the file cache while a program with an
+  /// inference runtime is running: it has probably loaded them and closed the
+  /// files. A hint only; such a package can still be moved.
+  public private(set) var loaded = [String: [ModelRuntime]]()
+  public func loadedBy(_ package: ModelPackage) -> [ModelRuntime] { loaded[package.id] ?? [] }
   private var usageScanning = false, lastUsageScan = Date.distantPast
   /// Names of the programs using this package, from the last background scan.
   public func users(of package: ModelPackage) -> [String] {
@@ -117,14 +122,25 @@ public final class Coordinator {
     usageScanning = true
     lastUsageScan = Date()
     let keys = InUseScanner.keys(of: localPackages + remotePackages)
+    let local = online[0] ? root(0) : nil, packages = localPackages
     scans.async {
       let detailed = InUseScanner.scanProcesses(keys)
       let found = detailed.mapValues { Set($0.map(\.name)) }
+      var loaded = [String: [ModelRuntime]]()
+      if let local, !local.isSMB {
+        let runtimes = RuntimeScanner.scan()
+        if !runtimes.isEmpty {
+          for package in packages where FileCache.residentShare(of: package, root: local.path) >= 0.8 {
+            loaded[package.id] = RuntimeScanner.ranked(runtimes, for: local.path + "/" + (package.spec.paths.first ?? ""))
+          }
+        }
+      }
       DispatchQueue.main.async {
         self.usageScanning = false
         self.usageProcesses = detailed
-        guard found != self.usage else { return }
+        guard found != self.usage || loaded != self.loaded else { return }
         self.usage = found
+        self.loaded = loaded
         self.onChange?()
       }
     }
@@ -393,6 +409,13 @@ public final class Coordinator {
       let result = engine.run(job, control: c)
       if result.state == .completed || result.state == .cancelled {
         self.purgeRecycled([result.source, result.destination], keep: keep)
+      }
+      // What this app has just written is in the file cache; drop it so the
+      // package does not look as if another program had loaded it.
+      if result.state == .completed, !result.destination.isSMB,
+        let arrived = try? Scanner.scan(result.destination).first(where: { $0.name == result.targetName })
+      {
+        for member in arrived.members { FileCache.evict(result.destination.path + "/" + member.source) }
       }
       DispatchQueue.main.async {
         self.replace(result)

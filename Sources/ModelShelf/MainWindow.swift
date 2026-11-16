@@ -408,7 +408,7 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
         + incoming.map { $0.id + $0.state.rawValue }.joined()
         + model.jobs.map { $0.id + $0.state.rawValue + $0.displayStateLabel(active: model.activeID == $0.id) }.joined() + String(online) + String(model.online[1 - side])
         + String(model.operationBusy) + q + (root?.id ?? "") + sortKey
-        + filtered.map { model.users(of: $0).joined(separator: ",") }.joined(separator: ";")
+        + filtered.map { model.users(of: $0).joined(separator: ",") + "/" + (model.loadedBy($0).first?.name ?? "") }.joined(separator: ";")
       if key != panelKeys[side] {
         panelKeys[side] = key
         var cards = [CardView]()
@@ -421,6 +421,7 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
           let bystander = job.map { $0.source.id != p.rootID && !$0.published } ?? false
           let own = p.issues.first ?? "完整"
           let users = job == nil ? model.users(of: p) : []
+          let loaded = job == nil && side == 0 && users.isEmpty ? model.loadedBy(p).first?.name : nil
           let phase =
             !online
             ? "离线缓存 · 禁止操作"
@@ -429,7 +430,7 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
               : job.map { $0.displayStateLabel(active: model.activeID == $0.id) }
                 ?? (!users.isEmpty
                   ? "\(users.joined(separator: "、")) 使用中 · 不能移动或删除"
-                  : (p.issues.first ?? "完整 · 可移动"))
+                  : (p.issues.first ?? (loaded.map { "可能已载入 \($0)" } ?? "完整 · 可移动")))
           let state = phase + (cleanup == nil ? "" : " · 原整包清单 · 剩余源/暂存待核对")
           let tone: CardTone =
             !online
@@ -437,14 +438,14 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
             : bystander
               ? (p.issues.isEmpty ? .attention : .error)
               : job.map { self.tone($0) }
-                ?? (!users.isEmpty ? .attention : (p.issues.isEmpty ? .ready : .error))
+                ?? (!users.isEmpty || (loaded != nil && p.issues.isEmpty) ? .attention : (p.issues.isEmpty ? .ready : .error))
           let card = CardView(
             package: p, side: side, state: state, tone: tone,
             enabled: online && model.online[1 - side] && model.root(1 - side) != nil
               && !model.busy(p) && p.movable && users.isEmpty,
             details: { [weak self] in self?.details(p, side: side) },
             delete: { [weak self] in self?.confirmDelete(p, side: side) },
-            move: { [weak self] in self?.model.enqueue(p, from: side) })
+            move: { [weak self] in self?.move(p, from: side) })
           // Pointing at a module is a hint that it is about to be moved.
           card.hovered = { [weak self] in self?.model.refreshUsage(cooldown: 8) }
           if online, let root, let first = p.spec.paths.first {
@@ -579,6 +580,21 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
   func performDrop(_ token: String, destination: Int) {
     guard preview(token, destination: destination) != nil, let (side, p) = parse(token) else {
       return
+    }
+    move(p, from: side)
+  }
+  /// Moves the package, asking first when a running program has probably
+  /// loaded it into memory.
+  func move(_ p: ModelPackage, from side: Int) {
+    let runtimes = side == 0 ? model.loadedBy(p) : []
+    if let runtime = runtimes.first {
+      let a = NSAlert()
+      let all = runtimes.prefix(3).map { "\($0.name)（\(bytesText(Int64($0.footprint)))）" }.joined(separator: "、")
+      a.messageText = "“\(p.name)”可能已被 \(runtime.name) 载入内存"
+      a.informativeText = "它的文件最近被整个读过，现在还在内存缓存里；正在运行的推理程序：\(all)。现在搬走不影响正在跑的任务，但程序下次加载时会找不到它。"
+      a.addButton(withTitle: "取消")
+      a.addButton(withTitle: "仍然移动")
+      guard a.runModal().rawValue == 1001 else { return }
     }
     model.enqueue(p, from: side)
   }
@@ -759,6 +775,7 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
     a.messageText = permanent ? (recycle ? "删除 NAS 上的整个模型包？" : "永久删除 NAS 上的整个模型包？") : "将本地整个模型包移入废纸篓？"
     a.informativeText =
       "位置：\(side==0 ? "Mac":"NAS") · \(root.path)\n模型：\(p.name)\n\(p.members.count) 个文件 · \(bytesText(Int64(p.size)))\n成员路径：\n\(p.spec.paths.joined(separator:"\n"))\n\n"
+      + (side == 0 ? (model.loadedBy(p).first.map { "注意：它可能已被 \($0.name) 载入内存，删除后该程序下次加载会找不到它。\n" } ?? "") : "")
       + (permanent ? (recycle ? "NAS 开了回收站时文件会留在那里，否则直接删除。应用不能恢复。" : "不可恢复；NAS 回收站里的副本也会清掉。") : "可从系统废纸篓恢复；废纸篓失败时保留剩余源，不自动永久删除。")
     a.addButton(withTitle: "取消")
     a.addButton(withTitle: permanent ? (recycle ? "确认删除" : "确认永久删除") : "移入废纸篓")
@@ -772,7 +789,7 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
       locationText:
         recorded + "\(side == 0 ? "Mac" : "NAS")：\(model.root(side)?.path ?? "") / \(p.spec.paths.joined(separator: ", "))",
       side: side, enabled: model.online[side] && !model.busy(p) && p.movable,
-      move: { [weak self] in self?.model.enqueue(p, from: side) },
+      move: { [weak self] in self?.move(p, from: side) },
       delete: { [weak self] in self?.confirmDelete(p, side: side) })
     if let cleanup {
       let notice = "原整包成员，不是剩余实存数量；已清理 \(cleanup.cleaned.count)/\(cleanup.package.members.count)。剩余成员可能在源目录或清源暂存，见任务详情。"

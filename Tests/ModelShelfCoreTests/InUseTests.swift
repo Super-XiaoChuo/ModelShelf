@@ -79,3 +79,32 @@ final class SystemStatsTests: XCTestCase {
     XCTAssertNotNil(InUseScanner.footprint(pid: getpid()))
   }
 }
+
+final class LoadedModelTests: XCTestCase {
+  func testFileCacheSeesAReadFileAndEvictionClearsIt() throws {
+    let path = FileManager.default.currentDirectoryPath + "/.test-data/unit/cache-" + UUID().uuidString
+    try FileManager.default.createDirectory(atPath: (path as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+    try Data(repeating: 7, count: 8 << 20).write(to: URL(fileURLWithPath: path))
+    defer { try? FileManager.default.removeItem(atPath: path) }
+    let fd = open(path, O_RDONLY)
+    fsync(fd)
+    close(fd)
+    FileCache.evict(path)
+    let cold = try XCTUnwrap(FileCache.resident(path))
+    XCTAssertEqual(cold.size, 8 << 20)
+    XCTAssertLessThan(cold.cached, 1 << 20)
+    _ = try Data(contentsOf: URL(fileURLWithPath: path), options: .uncached).count
+    _ = FileManager.default.contents(atPath: path)
+    let warm = try XCTUnwrap(FileCache.resident(path))
+    XCTAssertGreaterThan(warm.cached, 7 << 20)
+    XCTAssertNil(FileCache.resident(path + "-missing"))
+  }
+  func testRuntimeNamingAndRanking() {
+    XCTAssertEqual(RuntimeScanner.displayName(path: "/Users/a/tools/Vidgen Studio.app/Contents/Resources/python/bin/python3", fallback: "python3"), "Vidgen Studio")
+    XCTAssertEqual(RuntimeScanner.displayName(path: "/opt/homebrew/bin/python3.12", fallback: "python3.12"), "python3.12")
+    let near = ModelRuntime(pid: 1, name: "near", path: "/Users/a/proj/runtime/app/python", footprint: 2 << 30)
+    let big = ModelRuntime(pid: 2, name: "big", path: "/opt/x/python", footprint: 30 << 30)
+    XCTAssertEqual(RuntimeScanner.ranked([big, near], for: "/Users/a/proj/runtime/models/m.safetensors").map(\.name), ["near", "big"])
+    XCTAssertEqual(RuntimeScanner.ranked([near, big], for: "/Volumes/x/m.safetensors").map(\.name), ["big", "near"])
+  }
+}

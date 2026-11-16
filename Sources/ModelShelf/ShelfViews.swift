@@ -617,7 +617,7 @@ final class CardView: NSView, NSDraggingSource {
     } else if tone == .ready {
       caption = w < 64 ? shortKind.replacingOccurrences(of: "GGUF 分片", with: "分片") : shortKind
     } else {
-      caption = brief.contains("使用中") && w < 90 ? "使用中" : brief
+      caption = brief.contains("使用中") && w < 90 ? "使用中" : brief.hasPrefix("可能已载入") && w < 120 ? "可能已载入" : brief
     }
     text(
       caption, in: NSRect(x: 2, y: 18.5, width: w - 4, height: 12),

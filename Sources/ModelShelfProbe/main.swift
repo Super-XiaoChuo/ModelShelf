@@ -269,6 +269,19 @@ do {
     let allowed = job.destination.canRebind(to: selected)
     try output(["allowed": allowed, "actualSMB": selected.isSMB])
     exit(allowed ? 0 : 1)
+  case "loaded":
+    // Read-only: which packages under a directory a running program has probably loaded.
+    let root = try LibraryRoot.capture(args[2])
+    let started = Date()
+    let runtimes = RuntimeScanner.scan()
+    var lines = runtimes.map { "runtime \($0.name) pid \($0.pid) \($0.footprint >> 20) MiB" }
+    for package in try Scanner.scan(root) {
+      let share = FileCache.residentShare(of: package, root: root.path)
+      let who = share >= 0.8 ? RuntimeScanner.ranked(runtimes, for: root.path + "/" + (package.spec.paths.first ?? "")).first?.name ?? "-" : "-"
+      lines.append("\(Int(share * 100))% \(who) | \(package.name)")
+    }
+    lines.append("seconds \(Date().timeIntervalSince(started))")
+    try output(lines)
   case "purge-recycled":
     let root = try LibraryRoot.capture(args[2])
     guard let mirror = NASRecycleBin.mirror(of: root) else { throw ShelfError.message("不是 SMB 位置") }

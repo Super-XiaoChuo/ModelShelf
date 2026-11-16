@@ -218,9 +218,17 @@ final class DashboardView: NSView {
     NSRect(x: left, y: baseY, width: right - left, height: 1).fill()
     let storageX = left + (right - left) * 0.68
     caption("运行中的模型", NSPoint(x: left, y: baseY + 22))
-    let held = model.localPackages.compactMap { package -> (ModelPackage, [ProcessUse])? in
+    // Held open by a program, then those a running program has probably loaded.
+    var held = [(ModelPackage, String)]()
+    for package in model.localPackages {
       let processes = model.processes(of: package)
-      return processes.isEmpty ? nil : (package, processes)
+      guard !processes.isEmpty else { continue }
+      held.append((package, processes.map { process -> String in
+        InUseScanner.footprint(pid: process.pid).map { "\(process.name) \(gb($0))" } ?? process.name
+      }.joined(separator: "，")))
+    }
+    for package in model.localPackages where model.processes(of: package).isEmpty {
+      if let runtime = model.loadedBy(package).first { held.append((package, "可能在 \(runtime.name) \(gb(runtime.footprint))")) }
     }
     if held.isEmpty {
       text("无", NSRect(x: left, y: baseY + 46, width: 200, height: 30), .systemFont(ofSize: 22, weight: .light), .tertiaryLabelColor)
@@ -232,10 +240,7 @@ final class DashboardView: NSView {
         ShelfStyle.accent.setFill()
         NSBezierPath(ovalIn: NSRect(x: left, y: y + 10, width: 7, height: 7)).fill()
         text(entry.0.name, NSRect(x: left + 16, y: y, width: nameWidth - 16, height: 28), .systemFont(ofSize: 20, weight: .light), .labelColor)
-        let who = entry.1.map { process -> String in
-          InUseScanner.footprint(pid: process.pid).map { "\(process.name) \(gb($0))" } ?? process.name
-        }.joined(separator: "，")
-        text(who, NSRect(x: left + nameWidth + 12, y: y + 7, width: storageX - left - nameWidth - 40, height: 16), .systemFont(ofSize: 12.5), .secondaryLabelColor)
+        text(entry.1, NSRect(x: left + nameWidth + 12, y: y + 7, width: storageX - left - nameWidth - 40, height: 16), .systemFont(ofSize: 12.5), .secondaryLabelColor)
         revealRows.append((NSRect(x: left - 6, y: y - 3, width: storageX - left - 20, height: 32), entry.0))
       }
       if held.count > fits {
