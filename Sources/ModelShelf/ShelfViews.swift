@@ -1113,7 +1113,9 @@ final class LibraryPanel: SurfaceView {
     let h = bounds.height
     // Header line: name, status, path ...... count, capacity, buttons.
     var right = w - 8
-    for button in [chooseButton, registerButton] where !button.isHidden {
+    // The NAS shelf has no buttons here but keeps their room, so that the
+    // capacity figures and bars of both shelves line up.
+    for button in [chooseButton, registerButton] {
       let width = button.fittingWidth
       button.frame = NSRect(x: right - width, y: 5, width: width, height: 26)
       right -= width + 6
@@ -1121,7 +1123,8 @@ final class LibraryPanel: SurfaceView {
     func fit(_ field: NSTextField, limit: CGFloat) -> CGFloat {
       min(limit, ceil(field.attributedStringValue.size().width) + 8)
     }
-    let capacityWidth = fit(capacityField, limit: 330)
+    // A fixed width, so the bar starts at the same place on both shelves.
+    let capacityWidth = max(Lang.english ? 190 : 196, fit(capacityField, limit: 330))
     capacityField.frame = NSRect(x: right - 6 - capacityWidth, y: 10, width: capacityWidth, height: 16)
     capacityBar.frame = NSRect(x: capacityField.frame.minX - 8 - 110, y: 16, width: 110, height: 4)
     let countWidth = fit(countField, limit: 220)
