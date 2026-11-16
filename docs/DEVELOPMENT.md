@@ -95,3 +95,13 @@ open -n "$PWD/dist/ModelShelf.app" --args --state "$PWD/.test-data/ui-new/state"
 ## 当前限制
 
 见 `docs/ACCEPTANCE.md`。应用直接从系统废纸篓恢复受 TCC 限制，界面给出原路径由用户在访达放回。
+
+## 提交前清理私人信息
+
+测试和交付脚本写出的日志、证据里有本机的绝对路径。提交前运行：
+
+```sh
+NAS_HOST=<NAS 主机名> NAS_USER=<SMB 账号> python3 scripts/scrub-private.py
+```
+
+它把登录名换成 `user`，把 NAS 主机名和 SMB 账号换成 `my-nas`、`user`；`Vendor/` 不动。截图里的路径不会被处理。
