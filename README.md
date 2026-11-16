@@ -54,4 +54,8 @@ python3 scripts/package-source.py
 - [开发与重现步骤](docs/DEVELOPMENT.md)
 - [当前逐项验收](docs/ACCEPTANCE.md)、[继续执行位置](docs/NEXT_SESSION.md)；历史：[0.1.10 验收](docs/ACCEPTANCE_0.1.10.md)、[0.1.0 基线证据](docs/ACCEPTANCE_REPORT.md)、[旧工作清单](docs/WORK_STATUS.md)
 
+## 许可
+
+ModelShelf 自身的代码以 [PolyForm Noncommercial 1.0.0 许可](LICENSE) 发布。随附的 libsmb2 为 LGPL 2.1 或更高版本，见 [LICENSES.md](LICENSES.md)。
+
 没有聊天、推理、模型市场、自动冷热调度、后台守护服务、遥测、订阅或付费墙。实际 SMB、万兆和雷电验证情况只以验收报告为准。

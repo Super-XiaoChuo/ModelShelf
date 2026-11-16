@@ -1,5 +1,7 @@
 # 运行依赖与授权说明
 
+ModelShelf 自身的源码以 PolyForm Noncommercial License 1.0.0 发布，见根目录的 `LICENSE`：可免费用于个人和非商业用途，商业使用需另行取得作者授权。下面是随附依赖 libsmb2 的授权说明，它不受该许可覆盖。
+
 ModelShelf 0.1.6 使用项目内的 C 依赖 libsmb2，不使用网络解析的第三方 SwiftPM 软件包。本开发交付提供完整应用源码、实际使用的依赖源码、输入哈希、构建脚本与重链接说明；没有公开发布，也没有把整个 ModelShelf 项目改为 LGPL 授权。安装包不含真实模型、他人的权重/配置、Swift 编译器或 Python 运行环境。合成夹具只用于文件与协议行为验证，不声称验证模型推理。
 
 ## libsmb2
