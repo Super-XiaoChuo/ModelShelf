@@ -123,10 +123,13 @@ final class CoverView: NSView {
       seed = seed &* 1_664_525 &+ 1_013_904_223
       return Double(seed) / 4_294_967_296
     }
-    let hue = Double(hash % 360)
-    let c1 = hsl(hue, 0.62, 0.50), c2 = hsl(hue + 38, 0.70, 0.66), c3 = hsl(hue + 200, 0.38, 0.26)
+    // A calm family: blues from sky to slate, with sand or a paler blue beside them.
+    let hue = 198 + Double(hash % 30)
+    let c1 = hsl(hue, 0.46, 0.60)
+    let c2 = (hash / 30) % 2 == 0 ? hsl(30, 0.52, 0.78) : hsl(hue - 14, 0.42, 0.80)
+    let c3 = hsl(hue + 12, 0.34, 0.33)
     NSBezierPath(roundedRect: bounds, xRadius: 5, yRadius: 5).addClip()
-    hsl(hue, 0.34, 0.87).setFill()
+    hsl(hue, 0.36, 0.93).setFill()
     bounds.fill()
     // Patterns are laid out in a 120 x 84 design space.
     context.scaleBy(x: bounds.width / 120, y: bounds.height / 84)
@@ -272,7 +275,12 @@ final class CardView: NSView, NSDraggingSource {
   private let shine = CALayer(), shineBand = CAGradientLayer(), shineMask = CAShapeLayer()
   private var pose = CATransform3DIdentity
   private var motion: Bool { !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
-  private static let cream = hex(0xf3efe4), labelInk = hex(0x1e2227)
+  private static let cream = hex(0xf6f3ea), labelInk = hex(0x1e2a3a), navy = hex(0x22344e)
+  /// Book cloth colours: pale to slate blue, with sage and sand for variety.
+  private static let cloths: [(color: Int, dark: Bool)] = [
+    (0xa9c6e2, false), (0x7d9fc6, true), (0x4f6b92, true), (0xc9d8e8, false), (0x9bb8ad, false),
+    (0xe6dcc8, false), (0x6c8fa3, true), (0xd9b9a0, false),
+  ]
   override var isFlipped: Bool { true }
   init(
     package: ModelPackage, side: Int, state: String, tone: CardTone, enabled: Bool,
@@ -472,11 +480,11 @@ final class CardView: NSView, NSDraggingSource {
   /// Cartridge shell colours by package kind: top, bottom, text.
   private var shell: (top: NSColor, bottom: NSColor, ink: NSColor) {
     let kind = package.kind
-    if tone == .offline || !package.issues.isEmpty { return (hex(0x7c828c), hex(0x5f656f), hex(0xf0f1f3)) }
-    if kind.contains("MLX") { return (hex(0x2f7f7a), hex(0x215e5a), hex(0xeaf6f4)) }
-    if kind.contains("分片") { return (hex(0x4a5d86), hex(0x36456a), hex(0xeef1f6)) }
-    if kind.contains("GGUF") { return (hex(0xd4d7dc), hex(0xb9bdc4), hex(0x22252a)) }
-    return (hex(0x565b64), hex(0x3c4047), hex(0xeceef1))
+    if tone == .offline || !package.issues.isEmpty { return (hex(0xa3a9b3), hex(0x8b929d), hex(0xf4f5f7)) }
+    if kind.contains("MLX") { return (hex(0xb7d5d8), hex(0x9cc1c6), hex(0x1c3a40)) }
+    if kind.contains("分片") { return (hex(0x7d9fc6), hex(0x6588b2), hex(0xf4f8fc)) }
+    if kind.contains("GGUF") { return (hex(0xc6dbf0), hex(0xa9c6e2), hex(0x22344e)) }
+    return (hex(0xe6ecf3), hex(0xd0dae6), hex(0x22344e))
   }
   private var outline: NSBezierPath {
     let w = bounds.width, h = bounds.height
@@ -521,7 +529,9 @@ final class CardView: NSView, NSDraggingSource {
     let w = bounds.width, h = bounds.height
     let hash = nameHash(package.name)
     let damaged = !package.issues.isEmpty || tone == .offline
-    let ink = receiving ? NSColor.labelColor : CardView.cream
+    let cloth = CardView.cloths[Int(hash % UInt32(CardView.cloths.count))]
+    let ink =
+      receiving ? NSColor.labelColor : (damaged || cloth.dark ? CardView.cream : CardView.navy)
     if !receiving {
       NSGraphicsContext.saveGraphicsState()
       path.addClip()
@@ -538,14 +548,14 @@ final class CardView: NSView, NSDraggingSource {
         }
         hatch.stroke()
       } else {
-        hslColor(Double(hash % 360), 0.36, 0.30 + Double(hash % 9) / 100).setFill()
+        hex(cloth.color).setFill()
         bounds.fill()
       }
       // Rounded spine: darker towards both edges.
       NSGradient(
-        colorsAndLocations: (NSColor(white: 0, alpha: 0.32), 0), (NSColor(white: 1, alpha: 0.07), 0.14),
+        colorsAndLocations: (NSColor(white: 0, alpha: 0.22), 0), (NSColor(white: 1, alpha: 0.12), 0.14),
         (NSColor(white: 0, alpha: 0), 0.3), (NSColor(white: 0, alpha: 0), 0.78),
-        (NSColor(white: 0, alpha: 0.34), 1))?.draw(in: bounds, angle: 0)
+        (NSColor(white: 0, alpha: 0.24), 1))?.draw(in: bounds, angle: 0)
       NSColor(white: 1, alpha: 0.14).setFill()
       NSRect(x: 0, y: 0, width: w, height: 2).fill()
       if let progress {
@@ -617,17 +627,17 @@ final class CardView: NSView, NSDraggingSource {
       NSRect(x: 0, y: 0, width: w, height: 1.5).fill()
       // Metal contacts on the tongue that goes into the slot.
       let pins = NSRect(x: w * 0.13, y: h - 15, width: w * 0.74, height: 15)
-      hex(0x5d646f).setFill()
+      hex(0x8a94a3).setFill()
       pins.fill()
-      hex(0xc9ced6).setFill()
+      hex(0xe3e7ed).setFill()
       for x in stride(from: pins.minX, to: pins.maxX - 4, by: 8) {
         NSRect(x: x, y: pins.minY, width: 5, height: pins.height).fill()
       }
       // Grip ridges.
-      NSColor(white: 0, alpha: 0.28).setFill()
+      NSColor(white: 0, alpha: 0.16).setFill()
       for y in [148.0, 153.0, 158.0] { NSRect(x: 34, y: y, width: w - 68, height: 2).fill() }
       NSGraphicsContext.restoreGraphicsState()
-      hex(0xf4f5f7).setFill()
+      hex(0xfbfcfd).setFill()
       NSBezierPath(roundedRect: NSRect(x: 11, y: 27, width: w - 22, height: 114), xRadius: 5, yRadius: 5)
         .fill()
     }
@@ -783,7 +793,8 @@ final class LedgeView: NSView {
         // A slot: dark at the lip the cartridges go into.
         NSGradient(
           colorsAndLocations: (ShelfStyle.ledgeTop, 0), (ShelfStyle.ledgeBottom, 0.45),
-          (NSColor(white: 0.05, alpha: 1), 1))?.draw(in: path, angle: -90)
+          (ShelfStyle.ledgeBottom.blended(withFraction: 0.5, of: .black) ?? .black, 1))?
+          .draw(in: path, angle: -90)
       } else {
         NSGradient(starting: ShelfStyle.ledgeTop, ending: ShelfStyle.ledgeBottom)?.draw(in: path, angle: -90)
       }
