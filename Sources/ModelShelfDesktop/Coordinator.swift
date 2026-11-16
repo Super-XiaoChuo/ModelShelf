@@ -78,6 +78,19 @@ public final class Coordinator {
   public func pendingJob(for package: ModelPackage) -> TransferJob? {
     jobs.last { $0.blocks(package) }
   }
+  /// Forgets the records of finished and cancelled tasks. Tasks that are
+  /// running, paused or waiting for a decision are kept.
+  public func clearFinishedJobs() {
+    var failures = [String]()
+    for job in jobs where job.state.terminal {
+      do {
+        try store.deleteJob(id: job.id)
+        jobs.removeAll { $0.id == job.id }
+      } catch { failures.append("\(job.package.name)：\(error)") }
+    }
+    if !failures.isEmpty { errorHandler?("有任务记录没能清理：\n" + failures.joined(separator: "\n")) }
+    onChange?()
+  }
   public func busy(_ package: ModelPackage) -> Bool {
     operationBusy || pendingJob(for: package) != nil
   }

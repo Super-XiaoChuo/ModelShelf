@@ -25,6 +25,7 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
   }
   let taskScroll = NSScrollView(), taskDocument = FlippedView()
   let taskHeading = label("传输任务", size: 13.5, bold: true), taskCount = Pill()
+  var clearButton: ActionButton!
   let taskHint = label(
     "单包顺序搬运 · 未完成成员从头重传", size: ShelfStyle.captionSize, color: .tertiaryLabelColor)
   let taskEmpty = label("把一块模块拖到另一层，或把鼠标停在模块上点箭头按钮，移动整个模型包。", color: .secondaryLabelColor)
@@ -100,7 +101,10 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
     notice.toolTip = notice.stringValue
     taskHint.alignment = .right
     taskCount.showsDot = false
-    for view in [taskHeading, taskCount, taskHint] as [NSView] { rootView.addSubview(view) }
+    clearButton = ActionButton("清理", symbol: "trash") { [weak self] in self?.model.clearFinishedJobs() }
+    clearButton.toolTip = "清除已完成和已取消的任务记录；进行中、暂停和待处理的任务不受影响，模型文件不会被动"
+    clearButton.setAccessibilityLabel("清理任务记录")
+    for view in [taskHeading, taskCount, taskHint, clearButton] as [NSView] { rootView.addSubview(view) }
     NotificationCenter.default.addObserver(
       self, selector: #selector(layout), name: NSWindow.didResizeNotification, object: window)
     // A share that is mounted or unmounted while the app is open shows up
@@ -166,7 +170,11 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
     taskHeading.frame = NSRect(x: inset + 6, y: taskTop, width: 62, height: 20)
     self.taskCount.frame = NSRect(
       x: taskHeading.frame.maxX + 4, y: taskTop + 1, width: max(24, self.taskCount.fittingWidth), height: 18)
-    taskHint.frame = NSRect(x: 320, y: taskTop + 3, width: w - 320 - inset - 6, height: 16)
+    clearButton.isHidden = !model.jobs.contains { $0.state.terminal }
+    let clearWidth = clearButton.fittingWidth
+    clearButton.frame = NSRect(x: w - inset - 6 - clearWidth, y: taskTop - 3, width: clearWidth, height: 24)
+    let hintRight = clearButton.isHidden ? w - inset - 6 : clearButton.frame.minX - 10
+    taskHint.frame = NSRect(x: 320, y: taskTop + 3, width: max(0, hintRight - 320), height: 16)
     taskScroll.frame = NSRect(x: inset, y: taskTop + 30, width: w - inset * 2, height: taskBodyHeight)
     let noticeWidth = min(w - inset * 2 - 24, ceil(notice.attributedStringValue.size().width) + 8)
     let noticeX = (w - noticeWidth - 20) / 2

@@ -140,3 +140,17 @@ extension QueueTests {
     XCTAssertEqual(try store.jobs()[0].state, .completed)
   }
 }
+
+final class JobRecordDeletionTests: XCTestCase {
+  func testDeleteJobRemovesOnlyThatRecord() throws {
+    // The store refuses paths that pass through a symlink, as /var does.
+    let dir = String(cString: realpath(NSTemporaryDirectory(), nil)) + "/modelshelf-store-\(UUID().uuidString)"
+    try FileManager.default.createDirectory(atPath: dir + "/jobs", withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(atPath: dir) }
+    try Data("{}".utf8).write(to: URL(fileURLWithPath: dir + "/jobs/a.json"))
+    try Data("{}".utf8).write(to: URL(fileURLWithPath: dir + "/jobs/b.json"))
+    let store = try JournalStore(path: dir)
+    try store.deleteJob(id: "a")
+    XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: dir + "/jobs"), ["b.json"])
+  }
+}

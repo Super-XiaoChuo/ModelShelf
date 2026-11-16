@@ -24,7 +24,7 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 <key>CFBundleName</key><string>ModelShelf</string>
 <key>CFBundleDisplayName</key><string>ModelShelf</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.5.3</string>
+<key>CFBundleShortVersionString</key><string>0.5.4</string>
 <key>CFBundleVersion</key><string>1</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSHighResolutionCapable</key><true/>
@@ -37,5 +37,5 @@ STAGING="$(mktemp -d "$PWD/.build/package-XXXXXX")"
 trap 'rm -rf "$STAGING"' EXIT
 ditto "$APP" "$STAGING/ModelShelf.app"
 cp docs/INSTALL.txt "$STAGING/安装说明.txt"
-ditto -c -k --sequesterRsrc "$STAGING" dist/ModelShelf-0.5.3-arm64.zip
-shasum -a 256 dist/ModelShelf-0.5.3-arm64.zip > dist/SHA256SUMS.txt
+ditto -c -k --sequesterRsrc "$STAGING" dist/ModelShelf-0.5.4-arm64.zip
+shasum -a 256 dist/ModelShelf-0.5.4-arm64.zip > dist/SHA256SUMS.txt

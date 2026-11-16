@@ -43,6 +43,10 @@ public final class JournalStore {
     try beforeSave?(job)
     try save(job, name: "jobs/\(job.id).json")
   }
+  /// Removes the saved record of one task.
+  public func deleteJob(id: String) throws {
+    try SafeRoot(path: path).unlink("jobs/\(id).json")
+  }
   public func jobs() throws -> [TransferJob] {
     let fs = try SafeRoot(path: path)
     return try fs.names("jobs").filter { $0.hasSuffix(".json") }.map {
