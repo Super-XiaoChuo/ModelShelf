@@ -31,6 +31,9 @@ enum Backdrop: String, CaseIterable {
       srgbRed: CGFloat((hex >> 16) & 255) / 255, green: CGFloat((hex >> 8) & 255) / 255,
       blue: CGFloat(hex & 255) / 255, alpha: 1)
   }
+  /// The default look: a very pale blue page with a grey-blue shelf, and its dark counterpart.
+  private static let skyLight = [0xeef4fa, 0xffffff, 0xf2f6fa, 0xbccde0, 0x9db3cc]
+  private static let skyDark = [0x131c2a, 0x2b384d, 0x1f2a3b, 0x6583ad, 0x465f88]
   /// page, module top, module bottom, ledge top, ledge bottom
   private var hexes: [Int] {
     switch self {
@@ -44,8 +47,7 @@ enum Backdrop: String, CaseIterable {
   func color(_ index: Int) -> NSColor {
     if self == .auto {
       return dynamicColor(
-        light: Backdrop.rgb(Backdrop.fog.hexes[index]),
-        dark: Backdrop.rgb(Backdrop.graphite.hexes[index]))
+        light: Backdrop.rgb(Backdrop.skyLight[index]), dark: Backdrop.rgb(Backdrop.skyDark[index]))
     }
     return Backdrop.rgb(hexes[index])
   }
@@ -938,7 +940,7 @@ final class LedgeView: NSView {
       let path = NSBezierPath(roundedRect: rect, xRadius: 3, yRadius: 3)
       NSGraphicsContext.saveGraphicsState()
       let shadow = NSShadow()
-      shadow.shadowColor = NSColor(white: 0, alpha: 0.28)
+      shadow.shadowColor = NSColor(white: 0, alpha: 0.2)
       shadow.shadowBlurRadius = 9
       shadow.shadowOffset = NSSize(width: 0, height: -6)
       shadow.set()
@@ -949,7 +951,7 @@ final class LedgeView: NSView {
         // A slot: dark at the lip the cartridges go into.
         NSGradient(
           colorsAndLocations: (ShelfStyle.ledgeTop, 0), (ShelfStyle.ledgeBottom, 0.45),
-          (ShelfStyle.ledgeBottom.blended(withFraction: 0.5, of: .black) ?? .black, 1))?
+          (ShelfStyle.ledgeBottom.blended(withFraction: 0.22, of: .black) ?? .black, 1))?
           .draw(in: path, angle: -90)
       } else {
         NSGradient(starting: ShelfStyle.ledgeTop, ending: ShelfStyle.ledgeBottom)?.draw(in: path, angle: -90)
