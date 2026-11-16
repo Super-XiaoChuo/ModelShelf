@@ -402,11 +402,11 @@ final class CardView: NSView, NSDraggingSource {
   }
   private func text(
     _ string: String, in rect: NSRect, font: NSFont, color: NSColor, kern: CGFloat = 0,
-    alignment: NSTextAlignment = .center
+    alignment: NSTextAlignment = .center, wrap: Bool = false
   ) {
     let style = NSMutableParagraphStyle()
     style.alignment = alignment
-    style.lineBreakMode = .byTruncatingTail
+    style.lineBreakMode = wrap ? .byCharWrapping : .byTruncatingTail
     (string as NSString).draw(
       with: rect, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine],
       attributes: [.font: font, .foregroundColor: color, .kern: kern, .paragraphStyle: style])
@@ -509,9 +509,11 @@ final class CardView: NSView, NSDraggingSource {
     context.saveGState()
     context.translateBy(x: w / 2, y: 31 + 8)
     context.rotate(by: .pi / 2)
+    // A thick spine has room for the name on two lines.
+    let lines: CGFloat = w >= 64 ? 2 : 1
     text(
-      package.name, in: NSRect(x: 0, y: -9, width: length, height: 18), font: font, color: ink,
-      alignment: .left)
+      package.name, in: NSRect(x: 0, y: -9 * lines, width: length, height: 18 * lines), font: font,
+      color: ink, alignment: .left, wrap: lines > 1)
     context.restoreGState()
   }
   private func drawCartridge(_ path: NSBezierPath) {
