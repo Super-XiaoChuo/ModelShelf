@@ -188,29 +188,19 @@ final class DashboardView: NSView {
     ShelfStyle.accent.setFill()
     NSBezierPath(ovalIn: NSRect(x: 90, y: 21, width: 9, height: 9)).fill()
     text("MODELSHELF", NSRect(x: 108, y: 17, width: 200, height: 16), ShelfStyle.mono(12.5, .semibold), .labelColor, kern: 2.6)
-    text("点任意处回到书架", NSRect(x: right - 300, y: 18, width: 300, height: 16), .systemFont(ofSize: 12), .tertiaryLabelColor, align: .right)
     // Four readings, each a number in type and a line.
     let memory = s.memoryTotal > 0 ? Double(s.memoryUsed) / Double(s.memoryTotal) : 0
-    let average = hub.cpuHistory.suffix(30)
-    let pressure = s.pressure >= 4 ? "紧张" : s.pressure == 2 ? "偏高" : "正常"
     let peak = max(1e5, (hub.inHistory + hub.outHistory).max() ?? 0)
-    let days = Int(s.uptime) / 86400, hours = Int(s.uptime) % 86400 / 3600, minutes = Int(s.uptime) % 3600 / 60
-    var rows: [(String, String, String, String, [Double], Double, [Double]?)] = [
-      ("CPU", "\(Int((s.cpu * 100).rounded()))", "%",
-        "\(s.cores.count) 核 · 一分钟平均 \(percentText(average.isEmpty ? 0 : average.reduce(0, +) / Double(average.count)))",
-        hub.cpuHistory, 1, nil),
-      ("内存", "\(Int((memory * 100).rounded()))", "%",
-        "\(gb(s.memoryUsed)) / \(gb(s.memoryTotal)) · 压力\(pressure)", hub.memoryHistory, 1, nil),
+    var rows: [(String, String, String, [Double], Double, [Double]?)] = [
+      ("CPU", "\(Int((s.cpu * 100).rounded()))", "%", hub.cpuHistory, 1, nil),
+      ("内存", "\(Int((memory * 100).rounded()))", "%", hub.memoryHistory, 1, nil),
     ]
-    if let gpu = s.gpu {
-      rows.append(("GPU", "\(Int((gpu * 100).rounded()))", "%",
-        "已开机 " + (days > 0 ? "\(days) 天 \(hours) 小时" : "\(hours) 小时 \(minutes) 分"), hub.gpuHistory, 1, nil))
-    }
-    rows.append(("网络", rateText(s.netOut), "B/s ↑", "↓ \(rateText(s.netIn))B/s · 两分钟内最高 \(rateText(peak))B/s", hub.outHistory, peak, hub.inHistory))
-    let top: CGFloat = 76, lower = max(170, h * 0.24)
+    if let gpu = s.gpu { rows.append(("GPU", "\(Int((gpu * 100).rounded()))", "%", hub.gpuHistory, 1, nil)) }
+    rows.append(("网络", rateText(s.netOut), "B/s", hub.outHistory, peak, hub.inHistory))
+    let top: CGFloat = 76, lower = max(190, h * 0.27)
     let rowHeight = (h - top - lower - 20) / CGFloat(rows.count)
     let numberSize = min(58, rowHeight * 0.44)
-    let chartLeft = left + 330
+    let chartLeft = left + 250
     for (i, row) in rows.enumerated() {
       let y = top + CGFloat(i) * rowHeight
       caption(row.0, NSPoint(x: left, y: y + 8))
@@ -218,63 +208,50 @@ final class DashboardView: NSView {
       let numberWidth = (row.1 as NSString).size(withAttributes: [.font: number]).width
       text(row.1, NSRect(x: left - 2, y: y + 24, width: 300, height: numberSize * 1.25), number, .labelColor)
       text(row.2, NSRect(x: left + numberWidth + 6, y: y + 24 + numberSize * 0.62, width: 100, height: 18), .systemFont(ofSize: 14), .secondaryLabelColor)
-      text(row.3, NSRect(x: left, y: y + 30 + numberSize * 1.2, width: 310, height: 16), .systemFont(ofSize: 12), .secondaryLabelColor)
       let chart = NSRect(x: chartLeft, y: y + 26, width: right - chartLeft, height: rowHeight - 52)
-      if let second = row.6 { trace(second, chart, top: row.5, color: .tertiaryLabelColor, dot: false) }
-      trace(row.4, chart, top: row.5)
+      if let second = row.5 { trace(second, chart, top: row.4, color: .tertiaryLabelColor, dot: false) }
+      trace(row.3, chart, top: row.4)
     }
-    // Storage, models and what is in use, as plain lines of type.
+    // Below: the models that are running now, and free space.
     let baseY = h - lower
     ShelfStyle.hairline.setFill()
     NSRect(x: left, y: baseY, width: right - left, height: 1).fill()
-    let column = (right - left) / 3
-    caption("存储", NSPoint(x: left, y: baseY + 22))
-    for side in 0...1 {
-      let y = baseY + 48 + CGFloat(side) * 46
-      let name = side == 0 ? "Mac" : "NAS"
-      if model.online[side], let space = hub.space[side], space.total > 0 {
-        text("\(name)　\(gb(space.free)) 可用", NSRect(x: left, y: y, width: column - 50, height: 18), .systemFont(ofSize: 14), .labelColor)
-        text("共 \(gb(space.total))", NSRect(x: left, y: y, width: column - 50, height: 18), .systemFont(ofSize: 12), .secondaryLabelColor, align: .right)
-        proportion(1 - Double(space.free) / Double(space.total), NSRect(x: left, y: y + 22, width: column - 50, height: 8))
-      } else {
-        text("\(name)　\(model.root(side) == nil ? "还没有选择目录" : "未连接")", NSRect(x: left, y: y, width: column - 50, height: 18), .systemFont(ofSize: 14), .secondaryLabelColor)
-      }
-    }
-    let middle = left + column
-    caption("模型", NSPoint(x: middle, y: baseY + 22))
-    for side in 0...1 {
-      let packages = side == 0 ? model.localPackages : model.remotePackages
-      let size = packages.reduce(UInt64(0)) { $0 + UInt64($1.size) }
-      text(
-        "\(side == 0 ? "Mac" : "NAS")　\(packages.count) 个 · \(gb(size))",
-        NSRect(x: middle, y: baseY + 48 + CGFloat(side) * 26, width: column - 50, height: 18), .systemFont(ofSize: 14),
-        model.online[side] ? .labelColor : .secondaryLabelColor)
-    }
-    if let largest = (model.localPackages + model.remotePackages).max(by: { $0.size < $1.size }) {
-      text("最大　\(largest.name) · \(gb(UInt64(largest.size)))", NSRect(x: middle, y: baseY + 100, width: column - 50, height: 16), .systemFont(ofSize: 12), .secondaryLabelColor)
-    }
-    let third = left + column * 2
-    caption("使用中", NSPoint(x: third, y: baseY + 22))
+    let storageX = left + (right - left) * 0.68
+    caption("运行中的模型", NSPoint(x: left, y: baseY + 22))
     let held = model.localPackages.compactMap { package -> (ModelPackage, [ProcessUse])? in
       let processes = model.processes(of: package)
       return processes.isEmpty ? nil : (package, processes)
     }
     if held.isEmpty {
-      text("没有模型被其他程序占用", NSRect(x: third, y: baseY + 48, width: column, height: 18), .systemFont(ofSize: 14), .secondaryLabelColor)
+      text("无", NSRect(x: left, y: baseY + 46, width: 200, height: 30), .systemFont(ofSize: 22, weight: .light), .tertiaryLabelColor)
     } else {
-      let fits = max(1, Int((lower - 60) / 40))
+      let fits = max(1, Int((lower - 56) / 34))
+      let nameWidth = (storageX - left) * 0.6
       for (i, entry) in held.prefix(fits).enumerated() {
-        let y = baseY + 48 + CGFloat(i) * 40
-        text(entry.0.name, NSRect(x: third, y: y, width: column - 70, height: 18), .systemFont(ofSize: 14), .labelColor)
-        text("显示 →", NSRect(x: right - 70, y: y, width: 70, height: 18), .systemFont(ofSize: 12, weight: .medium), ShelfStyle.accent, align: .right)
+        let y = baseY + 46 + CGFloat(i) * 34
+        ShelfStyle.accent.setFill()
+        NSBezierPath(ovalIn: NSRect(x: left, y: y + 10, width: 7, height: 7)).fill()
+        text(entry.0.name, NSRect(x: left + 16, y: y, width: nameWidth - 16, height: 28), .systemFont(ofSize: 20, weight: .light), .labelColor)
         let who = entry.1.map { process -> String in
-          InUseScanner.footprint(pid: process.pid).map { "\(process.name) · \(gb($0))" } ?? process.name
+          InUseScanner.footprint(pid: process.pid).map { "\(process.name) \(gb($0))" } ?? process.name
         }.joined(separator: "，")
-        text(who, NSRect(x: third, y: y + 19, width: column, height: 15), .systemFont(ofSize: 12), .secondaryLabelColor)
-        revealRows.append((NSRect(x: third - 6, y: y - 4, width: right - third + 12, height: 40), entry.0))
+        text(who, NSRect(x: left + nameWidth + 12, y: y + 7, width: storageX - left - nameWidth - 40, height: 16), .systemFont(ofSize: 12.5), .secondaryLabelColor)
+        revealRows.append((NSRect(x: left - 6, y: y - 3, width: storageX - left - 20, height: 32), entry.0))
       }
       if held.count > fits {
-        text("另有 \(held.count - fits) 个", NSRect(x: third, y: baseY + 48 + CGFloat(fits) * 40, width: column, height: 15), .systemFont(ofSize: 12), .tertiaryLabelColor)
+        text("+\(held.count - fits)", NSRect(x: left + 16, y: baseY + 46 + CGFloat(fits) * 34, width: 100, height: 15), .systemFont(ofSize: 12), .tertiaryLabelColor)
+      }
+    }
+    caption("可用空间", NSPoint(x: storageX, y: baseY + 22))
+    for side in 0...1 {
+      let y = baseY + 46 + CGFloat(side) * 44
+      let name = side == 0 ? "Mac" : "NAS"
+      text(name, NSRect(x: storageX, y: y + 5, width: 50, height: 18), .systemFont(ofSize: 13), .secondaryLabelColor)
+      if model.online[side], let space = hub.space[side], space.total > 0 {
+        text(gb(space.free), NSRect(x: storageX + 50, y: y, width: right - storageX - 50, height: 28), .monospacedDigitSystemFont(ofSize: 20, weight: .light), .labelColor)
+        proportion(1 - Double(space.free) / Double(space.total), NSRect(x: storageX, y: y + 28, width: right - storageX, height: 8))
+      } else {
+        text("—", NSRect(x: storageX + 50, y: y, width: 100, height: 28), .systemFont(ofSize: 20, weight: .light), .tertiaryLabelColor)
       }
     }
   }
