@@ -212,7 +212,7 @@ enum Skin: String, CaseIterable {
     set { UserDefaults.standard.set(newValue.rawValue, forKey: "skin") }
   }
   /// Tallest module of this skin.
-  var maxHeight: CGFloat { self == .books ? 242 : 214 }
+  var maxHeight: CGFloat { self == .books ? 228 : 214 }
   var gap: CGFloat { self == .books ? 3 : 14 }
   /// Space above the modules; a module being moved is lifted into it.
   var topPad: CGFloat { 26 }
@@ -228,8 +228,7 @@ enum Skin: String, CaseIterable {
       // The thicker the book, the bigger the model.
       let gigabytes = Double(package.size) / 1e9
       return NSSize(
-        width: (40 + min(92, gigabytes * 0.9)).rounded(),
-        height: 196 + CGFloat(nameHash(package.name) % 46))
+        width: (40 + min(92, gigabytes * 0.9)).rounded(), height: maxHeight)
     }
   }
 }
@@ -270,6 +269,9 @@ final class CardView: NSView, NSDraggingSource {
   private let tone: CardTone, brief: String, shortKind: String
   private var progress: Double?, progressColor = ShelfStyle.accent
   private var pressed = false, hovering = false, tracking: NSTrackingArea?
+  private let shine = CALayer(), shineBand = CAGradientLayer(), shineMask = CAShapeLayer()
+  private var pose = CATransform3DIdentity
+  private var motion: Bool { !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
   private static let cream = hex(0xf3efe4), labelInk = hex(0x1e2227)
   override var isFlipped: Bool { true }
   init(
@@ -371,8 +373,101 @@ final class CardView: NSView, NSDraggingSource {
     layer?.shadowColor = NSColor.black.cgColor
     layer?.shadowOpacity = receiving ? 0 : (hovering || pressed ? 0.5 : 0.32)
     layer?.shadowRadius = hovering || pressed ? 9 : 5
-    layer?.shadowOffset = CGSize(width: 0, height: 4)
+    layer?.shadowOffset = CGSize(width: 0, height: hovering || pressed ? 9 : 4)
     needsDisplay = true
+    applyPose(animated: true)
+    float()
+  }
+  /// The module rises under the pointer and dips slightly while pressed.
+  private func applyPose(animated: Bool) {
+    guard let layer else { return }
+    let lift: CGFloat = receiving ? 0 : (pressed ? 5 : hovering ? 11 : 0)
+    let scale: CGFloat = pressed && !receiving ? 0.97 : 1
+    // The backing layer is anchored at its corner; scale about the centre.
+    var target = CATransform3DMakeTranslation(bounds.width / 2, bounds.height / 2 - lift, 0)
+    target = CATransform3DScale(target, scale, scale, 1)
+    target = CATransform3DTranslate(target, -bounds.width / 2, -bounds.height / 2, 0)
+    if CATransform3DEqualToTransform(target, pose), CATransform3DEqualToTransform(layer.transform, target) {
+      return
+    }
+    if animated, motion, !CATransform3DEqualToTransform(target, pose) {
+      let spring = CASpringAnimation(keyPath: "transform")
+      spring.fromValue = layer.presentation()?.transform ?? layer.transform
+      spring.toValue = target
+      spring.mass = 1
+      spring.stiffness = 320
+      spring.damping = 20
+      spring.duration = spring.settlingDuration
+      layer.add(spring, forKey: "pose")
+    }
+    pose = target
+    layer.transform = target
+  }
+  /// A module that is being moved away hovers gently above the shelf.
+  private func float() {
+    guard let layer else { return }
+    let wanted = lifted && motion
+    if wanted, layer.animation(forKey: "float") == nil {
+      let bob = CABasicAnimation(keyPath: "transform.translation.y")
+      bob.fromValue = -2.5
+      bob.toValue = 2.5
+      bob.isAdditive = true
+      bob.autoreverses = true
+      bob.repeatCount = .infinity
+      bob.duration = 0.9
+      bob.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+      layer.add(bob, forKey: "float")
+    } else if !wanted {
+      layer.removeAnimation(forKey: "float")
+    }
+  }
+  /// A band of light crosses the module when the pointer arrives.
+  private func sweep() {
+    guard let layer, motion, !receiving else { return }
+    let w = bounds.width, h = bounds.height
+    if shine.superlayer == nil {
+      shine.zPosition = 100
+      shine.mask = shineMask
+      shineBand.colors = [
+        NSColor(white: 1, alpha: 0).cgColor, NSColor(white: 1, alpha: 0.42).cgColor,
+        NSColor(white: 1, alpha: 0).cgColor,
+      ]
+      shineBand.startPoint = CGPoint(x: 0, y: 0.5)
+      shineBand.endPoint = CGPoint(x: 1, y: 0.5)
+      shine.addSublayer(shineBand)
+      layer.addSublayer(shine)
+    }
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    shine.frame = bounds
+    shineMask.frame = bounds
+    let path = CGMutablePath()
+    path.addLines(between: outlinePoints)
+    path.closeSubpath()
+    shineMask.path = path
+    let band = max(34, w * 0.5)
+    shineBand.bounds = CGRect(x: 0, y: 0, width: band, height: h * 1.7)
+    shineBand.position = CGPoint(x: -band, y: h / 2)
+    shineBand.setAffineTransform(CGAffineTransform(rotationAngle: 0.38))
+    CATransaction.commit()
+    let slide = CABasicAnimation(keyPath: "position.x")
+    slide.fromValue = -band
+    slide.toValue = w + band
+    slide.duration = 0.7
+    slide.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+    shineBand.add(slide, forKey: "sweep")
+  }
+  /// Corners of the module's silhouette, in view coordinates.
+  private var outlinePoints: [CGPoint] {
+    let w = bounds.width, h = bounds.height
+    let unit: [(CGFloat, CGFloat)] =
+      skin == .books
+      ? [(0, 0), (1, 0), (1, 1), (0, 1)]
+      : [
+        (0.07, 0), (0.93, 0), (1, 0.05), (1, 0.88), (0.91, 0.88), (0.91, 1), (0.09, 1), (0.09, 0.88),
+        (0, 0.88), (0, 0.05),
+      ]
+    return unit.map { CGPoint(x: 0.5 + $0.0 * (w - 1), y: 0.5 + $0.1 * (h - 1)) }
   }
   /// Cartridge shell colours by package kind: top, bottom, text.
   private var shell: (top: NSColor, bottom: NSColor, ink: NSColor) {
@@ -389,12 +484,7 @@ final class CardView: NSView, NSDraggingSource {
       return NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 3, yRadius: 3)
     }
     let path = NSBezierPath()
-    let points: [(CGFloat, CGFloat)] = [
-      (0.07, 0), (0.93, 0), (1, 0.05), (1, 0.88), (0.91, 0.88), (0.91, 1), (0.09, 1), (0.09, 0.88),
-      (0, 0.88), (0, 0.05),
-    ]
-    for (i, p) in points.enumerated() {
-      let point = NSPoint(x: 0.5 + p.0 * (w - 1), y: 0.5 + p.1 * (h - 1))
+    for (i, point) in outlinePoints.enumerated() {
       if i == 0 { path.move(to: point) } else { path.line(to: point) }
     }
     path.close()
@@ -573,6 +663,7 @@ final class CardView: NSView, NSDraggingSource {
   override func mouseEntered(with event: NSEvent) {
     hovering = true
     restyle()
+    sweep()
     hovered?()
   }
   override func mouseExited(with event: NSEvent) {
@@ -582,6 +673,7 @@ final class CardView: NSView, NSDraggingSource {
   }
   override func layout() {
     super.layout()
+    applyPose(animated: false)
     let w = bounds.width
     if skin == .books {
       // Buttons stack down the middle of the spine while the pointer is on it.
