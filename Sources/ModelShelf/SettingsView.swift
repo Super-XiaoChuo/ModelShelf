@@ -161,6 +161,17 @@ final class SettingsView: FlippedView {
 
     y += 6
     section("外观", &y)
+    let skinLabel = label("皮肤", size: 13)
+    skinLabel.frame = NSRect(x: inset, y: y + 4, width: 40, height: 18)
+    addSubview(skinLabel)
+    let skinPicker = NSPopUpButton(frame: NSRect(x: inset + 44, y: y, width: 150, height: 26))
+    skinPicker.addItems(withTitles: Skin.allCases.map(\.title))
+    skinPicker.selectItem(at: Skin.allCases.firstIndex(of: Skin.current) ?? 0)
+    skinPicker.target = self
+    skinPicker.action = #selector(pickSkin(_:))
+    skinPicker.setAccessibilityLabel("皮肤")
+    addSubview(skinPicker)
+    y += 34
     let tint = label("底色", size: 13)
     tint.frame = NSRect(x: inset, y: y + 4, width: 40, height: 18)
     addSubview(tint)
@@ -190,6 +201,10 @@ final class SettingsView: FlippedView {
       window.setFrame(frame, display: true)
     }
     setFrameSize(NSSize(width: width, height: preferredHeight))
+  }
+  @objc private func pickSkin(_ sender: NSPopUpButton) {
+    Skin.current = Skin.allCases[max(0, sender.indexOfSelectedItem)]
+    main?.applySkin()
   }
   @objc private func pickBackdrop(_ sender: NSPopUpButton) {
     Backdrop.current = Backdrop.allCases[max(0, sender.indexOfSelectedItem)]

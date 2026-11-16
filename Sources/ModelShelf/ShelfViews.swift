@@ -57,12 +57,6 @@ extension ShelfStyle {
   static var moduleBottom: NSColor { Backdrop.current.color(2) }
   static var ledgeTop: NSColor { Backdrop.current.color(3) }
   static var ledgeBottom: NSColor { Backdrop.current.color(4) }
-  static let moduleWidth: CGFloat = 148
-  static let moduleHeight: CGFloat = 196
-  static let moduleGap: CGFloat = 12
-  static let ledgeHeight: CGFloat = 12
-  /// Top of one shelf row to the top of the next.
-  static let shelfRow: CGFloat = 8 + moduleHeight + ledgeHeight + 18
   static func mono(_ size: CGFloat, _ weight: NSFont.Weight = .regular) -> NSFont {
     .monospacedSystemFont(ofSize: size, weight: weight)
   }
@@ -204,10 +198,62 @@ final class ProgressBadge: NSView {
       withAttributes: attributes)
   }
 }
-/// One model package as a module that sits on a shelf and can be dragged
-/// to the other shelf.
+/// How a model package is drawn on the shelf.
+enum Skin: String, CaseIterable {
+  case books, cartridge
+  var title: String {
+    switch self {
+    case .books: return "书架"
+    case .cartridge: return "卡带"
+    }
+  }
+  static var current: Skin {
+    get { Skin(rawValue: UserDefaults.standard.string(forKey: "skin") ?? "") ?? .books }
+    set { UserDefaults.standard.set(newValue.rawValue, forKey: "skin") }
+  }
+  /// Tallest module of this skin.
+  var maxHeight: CGFloat { self == .books ? 242 : 214 }
+  var gap: CGFloat { self == .books ? 3 : 14 }
+  /// Space above the modules; a module being moved is lifted into it.
+  var topPad: CGFloat { 26 }
+  /// How far a module sinks into the ledge (the cartridge slot).
+  var sink: CGFloat { self == .books ? 0 : 9 }
+  var ledge: CGFloat { self == .books ? 14 : 20 }
+  /// Top of one shelf row to the top of the next.
+  var row: CGFloat { topPad + maxHeight - sink + ledge + 14 }
+  func size(for package: ModelPackage) -> NSSize {
+    switch self {
+    case .cartridge: return NSSize(width: 148, height: maxHeight)
+    case .books:
+      // The thicker the book, the bigger the model.
+      let gigabytes = Double(package.size) / 1e9
+      return NSSize(
+        width: (40 + min(92, gigabytes * 0.9)).rounded(),
+        height: 196 + CGFloat(nameHash(package.name) % 46))
+    }
+  }
+}
+func nameHash(_ name: String) -> UInt32 {
+  var hash: UInt32 = 2_166_136_261
+  for scalar in name.unicodeScalars { hash = (hash ^ scalar.value) &* 16_777_619 }
+  return hash
+}
+private func hslColor(_ h: Double, _ s: Double, _ l: Double) -> NSColor {
+  let v = l + s * min(l, 1 - l)
+  let sv = v == 0 ? 0 : 2 * (1 - l / v)
+  return NSColor(
+    hue: CGFloat(h.truncatingRemainder(dividingBy: 360) / 360), saturation: CGFloat(sv),
+    brightness: CGFloat(v), alpha: 1)
+}
+private func hex(_ value: Int) -> NSColor {
+  NSColor(
+    srgbRed: CGFloat((value >> 16) & 255) / 255, green: CGFloat((value >> 8) & 255) / 255,
+    blue: CGFloat(value & 255) / 255, alpha: 1)
+}
+/// One model package on a shelf, drawn as a book spine or a cartridge. It can
+/// be dragged to the other shelf.
 final class CardView: NSView, NSDraggingSource {
-  let package: ModelPackage, side: Int
+  let package: ModelPackage, side: Int, skin = Skin.current
   let titleField: NSTextField, stateField: NSTextField, sizeField: NSTextField
   let cover = CoverView(), badge = ProgressBadge()
   let detailsButton: ActionButton, menuButton: ActionButton, moveButton: ActionButton
@@ -218,8 +264,13 @@ final class CardView: NSView, NSDraggingSource {
   var stateText: String
   /// A package that is still arriving: drawn as an empty outlined slot.
   var receiving = false { didSet { restyle() } }
-  private let tone: CardTone
+  /// A package being moved away is pulled part of the way off the shelf.
+  var lifted: Bool { progress != nil && !receiving }
+  let moduleSize: NSSize
+  private let tone: CardTone, brief: String, shortKind: String
+  private var progress: Double?, progressColor = ShelfStyle.accent
   private var pressed = false, hovering = false, tracking: NSTrackingArea?
+  private static let cream = hex(0xf3efe4), labelInk = hex(0x1e2227)
   override var isFlipped: Bool { true }
   init(
     package: ModelPackage, side: Int, state: String, tone: CardTone, enabled: Bool,
@@ -233,20 +284,26 @@ final class CardView: NSView, NSDraggingSource {
     self.move = move
     stateText = state
     dragEnabled = enabled
-    titleField = multilineLabel(package.name, size: 11, lines: 2, bold: true)
-    titleField.font = ShelfStyle.mono(11, .semibold)
+    moduleSize = skin.size(for: package)
+    titleField = multilineLabel(package.name, size: 10, lines: 2, bold: true)
+    titleField.font = ShelfStyle.mono(10, .semibold)
     titleField.lineBreakMode = .byCharWrapping
     titleField.cell?.truncatesLastVisibleLine = true
-    // The footer has room for a few characters; the full text is in the tooltip.
-    let brief = state.components(separatedBy: CharacterSet(charactersIn: "：:·")).first?
+    // There is room for a few characters; the full text is in the tooltip.
+    let first = state.components(separatedBy: CharacterSet(charactersIn: "：:·")).first?
       .trimmingCharacters(in: .whitespaces) ?? state
-    stateField = label(
-      tone == .ready ? package.kind.replacingOccurrences(of: " / safetensors", with: "") : brief, size: 10.5,
-      color: tone == .ready ? .secondaryLabelColor : tone.color)
-    if tone != .ready { stateField.font = .systemFont(ofSize: 10.5, weight: .medium) }
+    brief = first
+    let kind = package.kind
+    shortKind =
+      kind.contains("MLX") ? "MLX" : kind.contains("分片") ? "GGUF 分片" : kind.contains("GGUF") ? "GGUF" : "文件"
+    stateField = label(first, size: 9.5, color: .white)
+    stateField.font = .systemFont(ofSize: 9.5, weight: .semibold)
+    stateField.drawsBackground = true
+    stateField.backgroundColor = tone.color
+    stateField.lineBreakMode = .byTruncatingTail
     sizeField = label(bytesText(Int64(package.size)), size: 12, bold: true)
     sizeField.font = .monospacedDigitSystemFont(ofSize: 12, weight: .semibold)
-    sizeField.alignment = .right
+    sizeField.alignment = .center
     cover.name = package.name
     cover.kind = package.kind
     cover.gray = !package.issues.isEmpty || tone == .offline
@@ -256,14 +313,14 @@ final class CardView: NSView, NSDraggingSource {
     menuButton = ActionButton("", symbol: "ellipsis", look: .overlay, {})
     menuButton.toolTip = "模型包操作"
     menuButton.setAccessibilityLabel("模型包操作")
+    let compact = skin == .books
     moveButton = ActionButton(
-      side == 0 ? "NAS" : "Mac", symbol: side == 0 ? "arrow.right" : "arrow.left",
+      compact ? "" : (side == 0 ? "NAS" : "Mac"), symbol: side == 0 ? "arrow.right" : "arrow.left",
       look: .accent, move)
-    if side == 0 { moveButton.imagePosition = .imageTrailing }
+    if side == 0 && !compact { moveButton.imagePosition = .imageTrailing }
     moveButton.toolTip = side == 0 ? "把整个模型包移到 NAS 当前位置" : "把整个模型包移到 Mac"
     moveButton.setAccessibilityLabel(side == 0 ? "移到 NAS" : "移到 Mac")
-    super.init(
-      frame: NSRect(x: 0, y: 0, width: ShelfStyle.moduleWidth, height: ShelfStyle.moduleHeight))
+    super.init(frame: NSRect(origin: .zero, size: moduleSize))
     wantsLayer = true
     for field in [titleField, stateField, sizeField] {
       field.isSelectable = false
@@ -274,9 +331,12 @@ final class CardView: NSView, NSDraggingSource {
       button.isHidden = true
       button.layer?.cornerRadius = 5
     }
-    for v in [cover, badge, titleField, stateField, sizeField, detailsButton, menuButton, moveButton]
-      as [NSView]
-    { addSubview(v) }
+    // A spine is drawn entirely by hand; a cartridge carries a label.
+    let parts: [NSView] =
+      skin == .books
+      ? [detailsButton, menuButton, moveButton]
+      : [cover, badge, titleField, stateField, sizeField, detailsButton, menuButton, moveButton]
+    for v in parts { addSubview(v) }
     menuButton.actionBlock = { [weak self] in self?.showMenu() }
     let formatter = DateFormatter()
     formatter.dateFormat = "yyyy-MM-dd HH:mm"
@@ -291,6 +351,8 @@ final class CardView: NSView, NSDraggingSource {
   required init?(coder: NSCoder) { fatalError() }
   /// Copy progress of the task that currently moves this package, or nil.
   func setProgress(_ fraction: Double?, color: NSColor = ShelfStyle.accent) {
+    progress = fraction
+    progressColor = color
     badge.isHidden = fraction == nil
     badge.fraction = fraction ?? 0
     badge.color = color
@@ -298,45 +360,192 @@ final class CardView: NSView, NSDraggingSource {
   }
   private func restyle() {
     alphaValue = tone == .offline ? 0.55 : 1
-    cover.alphaValue = receiving || !badge.isHidden ? 0.4 : 1
+    cover.alphaValue = receiving || progress != nil ? 0.4 : 1
     let showActions = hovering && !receiving
     detailsButton.isHidden = !showActions
     menuButton.isHidden = !showActions
     moveButton.isHidden = !showActions || !dragEnabled
+    stateField.isHidden = tone == .ready || receiving
+    titleField.textColor = receiving ? .labelColor : CardView.labelInk
+    sizeField.textColor = receiving ? .labelColor : shell.ink
     layer?.shadowColor = NSColor.black.cgColor
-    layer?.shadowOpacity = receiving ? 0 : (hovering || pressed ? 0.38 : 0.2)
-    layer?.shadowRadius = hovering || pressed ? 10 : 5
+    layer?.shadowOpacity = receiving ? 0 : (hovering || pressed ? 0.5 : 0.32)
+    layer?.shadowRadius = hovering || pressed ? 9 : 5
     layer?.shadowOffset = CGSize(width: 0, height: 4)
     needsDisplay = true
   }
+  /// Cartridge shell colours by package kind: top, bottom, text.
+  private var shell: (top: NSColor, bottom: NSColor, ink: NSColor) {
+    let kind = package.kind
+    if tone == .offline || !package.issues.isEmpty { return (hex(0x7c828c), hex(0x5f656f), hex(0xf0f1f3)) }
+    if kind.contains("MLX") { return (hex(0x2f7f7a), hex(0x215e5a), hex(0xeaf6f4)) }
+    if kind.contains("分片") { return (hex(0x4a5d86), hex(0x36456a), hex(0xeef1f6)) }
+    if kind.contains("GGUF") { return (hex(0xd4d7dc), hex(0xb9bdc4), hex(0x22252a)) }
+    return (hex(0x565b64), hex(0x3c4047), hex(0xeceef1))
+  }
+  private var outline: NSBezierPath {
+    let w = bounds.width, h = bounds.height
+    if skin == .books {
+      return NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 3, yRadius: 3)
+    }
+    let path = NSBezierPath()
+    let points: [(CGFloat, CGFloat)] = [
+      (0.07, 0), (0.93, 0), (1, 0.05), (1, 0.88), (0.91, 0.88), (0.91, 1), (0.09, 1), (0.09, 0.88),
+      (0, 0.88), (0, 0.05),
+    ]
+    for (i, p) in points.enumerated() {
+      let point = NSPoint(x: 0.5 + p.0 * (w - 1), y: 0.5 + p.1 * (h - 1))
+      if i == 0 { path.move(to: point) } else { path.line(to: point) }
+    }
+    path.close()
+    return path
+  }
+  private func text(
+    _ string: String, in rect: NSRect, font: NSFont, color: NSColor, kern: CGFloat = 0,
+    alignment: NSTextAlignment = .center
+  ) {
+    let style = NSMutableParagraphStyle()
+    style.alignment = alignment
+    style.lineBreakMode = .byTruncatingTail
+    (string as NSString).draw(
+      with: rect, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine],
+      attributes: [.font: font, .foregroundColor: color, .kern: kern, .paragraphStyle: style])
+  }
   override func draw(_ dirtyRect: NSRect) {
-    let body = bounds.insetBy(dx: 0.75, dy: 0.75)
-    let path = NSBezierPath(roundedRect: body, xRadius: 9, yRadius: 9)
+    let path = outline
     if receiving {
       NSColor.secondaryLabelColor.setStroke()
       path.lineWidth = 1.5
       path.setLineDash([5, 4], count: 2, phase: 0)
       path.stroke()
-    } else {
-      NSGradient(starting: ShelfStyle.moduleTop, ending: ShelfStyle.moduleBottom)?
-        .draw(in: path, angle: 90)
-      if hovering || pressed {
-        ShelfStyle.accent.withAlphaComponent(pressed ? 1 : 0.7).setStroke()
-        path.lineWidth = 1.5
-      } else {
-        ShelfStyle.hairline.setStroke()
-        path.lineWidth = 1
-      }
+    }
+    if skin == .books { drawSpine(path) } else { drawCartridge(path) }
+    if !receiving, hovering || pressed {
+      ShelfStyle.accent.withAlphaComponent(pressed ? 1 : 0.85).setStroke()
+      path.lineWidth = 1.5
       path.stroke()
     }
-    // Grip ridges and the status light along the top edge.
-    ShelfStyle.ledgeTop.setFill()
-    for i in 0..<10 {
-      NSRect(x: bounds.midX - 30 + CGFloat(i) * 6, y: 8, width: 3, height: 5).fill()
+  }
+  private func drawSpine(_ path: NSBezierPath) {
+    guard let context = NSGraphicsContext.current?.cgContext else { return }
+    let w = bounds.width, h = bounds.height
+    let hash = nameHash(package.name)
+    let damaged = !package.issues.isEmpty || tone == .offline
+    let ink = receiving ? NSColor.labelColor : CardView.cream
+    if !receiving {
+      NSGraphicsContext.saveGraphicsState()
+      path.addClip()
+      if damaged {
+        hex(0x565d6b).setFill()
+        bounds.fill()
+        // A damaged or unreachable package is a grey, hatched spine.
+        hex(0x474e5b).setStroke()
+        let hatch = NSBezierPath()
+        hatch.lineWidth = 6
+        for i in stride(from: -h, to: w + h, by: 16) {
+          hatch.move(to: NSPoint(x: i, y: h))
+          hatch.line(to: NSPoint(x: i + h, y: 0))
+        }
+        hatch.stroke()
+      } else {
+        hslColor(Double(hash % 360), 0.36, 0.30 + Double(hash % 9) / 100).setFill()
+        bounds.fill()
+      }
+      // Rounded spine: darker towards both edges.
+      NSGradient(
+        colorsAndLocations: (NSColor(white: 0, alpha: 0.32), 0), (NSColor(white: 1, alpha: 0.07), 0.14),
+        (NSColor(white: 0, alpha: 0), 0.3), (NSColor(white: 0, alpha: 0), 0.78),
+        (NSColor(white: 0, alpha: 0.34), 1))?.draw(in: bounds, angle: 0)
+      NSColor(white: 1, alpha: 0.14).setFill()
+      NSRect(x: 0, y: 0, width: w, height: 2).fill()
+      if let progress {
+        // Progress climbs the left edge of a book that is being moved.
+        NSColor(white: 0, alpha: 0.35).setFill()
+        NSRect(x: 0, y: 0, width: 5, height: h).fill()
+        progressColor.setFill()
+        let filled = h * CGFloat(min(1, max(0, progress)))
+        NSRect(x: 0, y: h - filled, width: 5, height: filled).fill()
+      }
+      NSGraphicsContext.restoreGraphicsState()
+      if tone != .ready {
+        // Bookmark ribbon in the state colour.
+        let ribbon = NSBezierPath()
+        let x = w - 17
+        ribbon.move(to: NSPoint(x: x, y: 0))
+        ribbon.line(to: NSPoint(x: x + 11, y: 0))
+        ribbon.line(to: NSPoint(x: x + 11, y: 13))
+        ribbon.line(to: NSPoint(x: x + 5.5, y: 9))
+        ribbon.line(to: NSPoint(x: x, y: 13))
+        ribbon.close()
+        tone.color.setFill()
+        ribbon.fill()
+      }
     }
-    let led = NSRect(x: bounds.width - 16, y: 7, width: 7, height: 7)
-    if tone == .busy || receiving {
-      tone.color.withAlphaComponent(0.3).setFill()
+    let band = (w * 0.76).rounded(), bandX = ((w - band) / 2).rounded()
+    ink.withAlphaComponent(0.5).setFill()
+    for y in [16.0, 31.0, h - 41] { NSRect(x: bandX, y: y, width: band, height: 1).fill() }
+    let caption: String
+    if let progress, !receiving {
+      caption = "\(Int((min(1, max(0, progress)) * 100).rounded(.down)))%"
+    } else if tone == .ready {
+      caption = w < 64 ? shortKind.replacingOccurrences(of: "GGUF 分片", with: "分片") : shortKind
+    } else {
+      caption = brief.contains("使用中") && w < 90 ? "使用中" : brief
+    }
+    text(
+      caption, in: NSRect(x: 2, y: 18.5, width: w - 4, height: 12),
+      font: .systemFont(ofSize: 8.5, weight: .semibold), color: ink, kern: w < 64 ? 0 : 0.6)
+    let pieces = bytesText(Int64(package.size)).split(whereSeparator: { $0.isWhitespace })
+    text(
+      String(pieces.first ?? ""), in: NSRect(x: 0, y: h - 37, width: w, height: 16),
+      font: .monospacedDigitSystemFont(ofSize: w < 52 ? 10.5 : 12, weight: .bold), color: ink)
+    text(
+      pieces.dropFirst().joined(separator: " "), in: NSRect(x: 0, y: h - 22, width: w, height: 12),
+      font: ShelfStyle.mono(9), color: ink)
+    // The name runs down the spine.
+    let base = NSFont.systemFont(ofSize: 13.5, weight: .semibold)
+    let font = base.fontDescriptor.withDesign(.serif).flatMap { NSFont(descriptor: $0, size: 13.5) } ?? base
+    let length = h - 41 - 31 - 16
+    context.saveGState()
+    context.translateBy(x: w / 2, y: 31 + 8)
+    context.rotate(by: .pi / 2)
+    text(
+      package.name, in: NSRect(x: 0, y: -9, width: length, height: 18), font: font, color: ink,
+      alignment: .left)
+    context.restoreGState()
+  }
+  private func drawCartridge(_ path: NSBezierPath) {
+    let w = bounds.width, h = bounds.height
+    let colors = shell
+    if !receiving {
+      NSGradient(starting: colors.top, ending: colors.bottom)?.draw(in: path, angle: -90)
+      NSGraphicsContext.saveGraphicsState()
+      path.addClip()
+      NSColor(white: 1, alpha: 0.2).setFill()
+      NSRect(x: 0, y: 0, width: w, height: 1.5).fill()
+      // Metal contacts on the tongue that goes into the slot.
+      let pins = NSRect(x: w * 0.13, y: h - 15, width: w * 0.74, height: 15)
+      hex(0x5d646f).setFill()
+      pins.fill()
+      hex(0xc9ced6).setFill()
+      for x in stride(from: pins.minX, to: pins.maxX - 4, by: 8) {
+        NSRect(x: x, y: pins.minY, width: 5, height: pins.height).fill()
+      }
+      // Grip ridges.
+      NSColor(white: 0, alpha: 0.28).setFill()
+      for y in [148.0, 153.0, 158.0] { NSRect(x: 34, y: y, width: w - 68, height: 2).fill() }
+      NSGraphicsContext.restoreGraphicsState()
+      hex(0xf4f5f7).setFill()
+      NSBezierPath(roundedRect: NSRect(x: 11, y: 27, width: w - 22, height: 114), xRadius: 5, yRadius: 5)
+        .fill()
+    }
+    let ink = receiving ? NSColor.secondaryLabelColor : colors.ink
+    text(
+      shortKind, in: NSRect(x: 12, y: 9, width: w - 40, height: 12), font: ShelfStyle.mono(9, .medium),
+      color: ink.withAlphaComponent(0.85), kern: 1.2, alignment: .left)
+    let led = NSRect(x: w - 20, y: 11, width: 7, height: 7)
+    if tone == .busy || tone == .attention || receiving {
+      tone.color.withAlphaComponent(0.35).setFill()
       NSBezierPath(ovalIn: led.insetBy(dx: -3, dy: -3)).fill()
     }
     tone.color.setFill()
@@ -347,12 +556,9 @@ final class CardView: NSView, NSDraggingSource {
     needsDisplay = true
   }
   override func hitTest(_ point: NSPoint) -> NSView? {
-    guard let hit = super.hitTest(point) else { return nil }
-    // The whole module is the drag target, including its labels and cover.
-    // Preserve the explicit actions so a click on a button never starts a drag.
-    for button in [detailsButton, menuButton, moveButton]
-    where !button.isHidden && (hit === button || hit.isDescendant(of: button)) { return hit }
-    return self
+    // The whole module is the drag target, including its hover buttons: a
+    // click on a button runs it (see mouseUp), a drag from it moves the module.
+    super.hitTest(point) == nil ? nil : self
   }
   override func updateTrackingAreas() {
     super.updateTrackingAreas()
@@ -375,20 +581,28 @@ final class CardView: NSView, NSDraggingSource {
   override func layout() {
     super.layout()
     let w = bounds.width
-    cover.frame = NSRect(x: 8, y: 20, width: w - 16, height: ((w - 16) * 0.7).rounded())
+    if skin == .books {
+      // Buttons stack down the middle of the spine while the pointer is on it.
+      var y: CGFloat = 38
+      for button in [moveButton, detailsButton, menuButton] {
+        button.frame = NSRect(x: ((w - 28) / 2).rounded(), y: y, width: 28, height: 24)
+        y += 28
+      }
+      return
+    }
+    cover.frame = NSRect(x: 16, y: 32, width: w - 32, height: 70)
     badge.frame = NSRect(x: cover.frame.minX + 5, y: cover.frame.midY - 10, width: cover.frame.width - 10, height: 20)
-    let by = cover.frame.maxY - 27
-    detailsButton.frame = NSRect(x: cover.frame.minX + 4, y: by, width: 26, height: 22)
-    menuButton.frame = NSRect(x: detailsButton.frame.maxX + 4, y: by, width: 26, height: 22)
+    let by = cover.frame.maxY - 26
+    detailsButton.frame = NSRect(x: cover.frame.minX + 4, y: by, width: 24, height: 22)
+    menuButton.frame = NSRect(x: detailsButton.frame.maxX + 3, y: by, width: 24, height: 22)
     moveButton.frame = NSRect(
-      x: menuButton.frame.maxX + 4, y: by, width: cover.frame.maxX - 4 - menuButton.frame.maxX - 4,
+      x: menuButton.frame.maxX + 3, y: by, width: cover.frame.maxX - 4 - menuButton.frame.maxX - 3,
       height: 22)
-    titleField.frame = NSRect(x: 9, y: cover.frame.maxY + 7, width: w - 18, height: 30)
-    titleField.preferredMaxLayoutWidth = w - 18
-    let footerY = bounds.height - 25
-    let sizeWidth = ceil(sizeField.attributedStringValue.size().width) + 6
-    sizeField.frame = NSRect(x: w - 9 - sizeWidth, y: footerY - 1, width: sizeWidth, height: 17)
-    stateField.frame = NSRect(x: 9, y: footerY + 1, width: max(20, sizeField.frame.minX - 13), height: 15)
+    let tagWidth = min(cover.frame.width - 6, ceil(stateField.attributedStringValue.size().width) + 8)
+    stateField.frame = NSRect(x: cover.frame.minX + 3, y: cover.frame.minY + 3, width: tagWidth, height: 15)
+    titleField.frame = NSRect(x: 16, y: cover.frame.maxY + 5, width: w - 32, height: 28)
+    titleField.preferredMaxLayoutWidth = w - 32
+    sizeField.frame = NSRect(x: 0, y: 165, width: w, height: 17)
   }
   func showMenu() {
     let menu = NSMenu()
@@ -406,14 +620,19 @@ final class CardView: NSView, NSDraggingSource {
     menu.popUp(positioning: nil, at: NSPoint(x: menuButton.frame.minX, y: menuButton.frame.maxY + 4), in: self)
   }
   override func rightMouseDown(with event: NSEvent) { if !receiving { showMenu() } }
+  private func button(at event: NSEvent) -> ActionButton? {
+    let point = convert(event.locationInWindow, from: nil)
+    return [detailsButton, menuButton, moveButton].first { !$0.isHidden && $0.frame.contains(point) }
+  }
   override func mouseDown(with event: NSEvent) {
     pressed = true
     restyle()
-    if event.clickCount == 2 { showDetails() }
+    if event.clickCount == 2, button(at: event) == nil { showDetails() }
   }
   override func mouseUp(with event: NSEvent) {
     pressed = false
     restyle()
+    button(at: event)?.run()
   }
   override func mouseDragged(with event: NSEvent) {
     guard dragEnabled else { return }
@@ -445,12 +664,16 @@ final class CardView: NSView, NSDraggingSource {
   }
   func ignoreModifierKeys(for session: NSDraggingSession) -> Bool { true }
 }
-/// Scrolling content of one shelf: the modules plus the ledges they stand on.
-final class ShelfDocument: FlippedView {
+/// The ledges of one shelf. Drawn above the modules so that a cartridge can
+/// sit in its slot.
+final class LedgeView: NSView {
   var ledges = [CGFloat]() { didSet { needsDisplay = true } }
+  override var isFlipped: Bool { true }
+  override func hitTest(_ point: NSPoint) -> NSView? { nil }
   override func draw(_ dirtyRect: NSRect) {
+    let skin = Skin.current
     for y in ledges {
-      let rect = NSRect(x: 4, y: y, width: bounds.width - 8, height: ShelfStyle.ledgeHeight)
+      let rect = NSRect(x: 4, y: y, width: bounds.width - 8, height: skin.ledge)
       guard rect.insetBy(dx: 0, dy: -16).intersects(dirtyRect) else { continue }
       let path = NSBezierPath(roundedRect: rect, xRadius: 3, yRadius: 3)
       NSGraphicsContext.saveGraphicsState()
@@ -462,13 +685,29 @@ final class ShelfDocument: FlippedView {
       ShelfStyle.ledgeBottom.setFill()
       path.fill()
       NSGraphicsContext.restoreGraphicsState()
-      NSGradient(starting: ShelfStyle.ledgeTop, ending: ShelfStyle.ledgeBottom)?.draw(in: path, angle: 90)
+      if skin == .cartridge {
+        // A slot: dark at the lip the cartridges go into.
+        NSGradient(
+          colorsAndLocations: (ShelfStyle.ledgeTop, 0), (ShelfStyle.ledgeBottom, 0.45),
+          (NSColor(white: 0.05, alpha: 1), 1))?.draw(in: path, angle: -90)
+      } else {
+        NSGradient(starting: ShelfStyle.ledgeTop, ending: ShelfStyle.ledgeBottom)?.draw(in: path, angle: -90)
+      }
     }
   }
   override func viewDidChangeEffectiveAppearance() {
     super.viewDidChangeEffectiveAppearance()
     needsDisplay = true
   }
+}
+/// Scrolling content of one shelf: the modules and, above them, the ledges.
+final class ShelfDocument: FlippedView {
+  let ledgeView = LedgeView()
+  override init(frame: NSRect) {
+    super.init(frame: frame)
+    addSubview(ledgeView)
+  }
+  required init?(coder: NSCoder) { fatalError() }
 }
 /// One library (Mac or NAS) as a shelf: a header line and rows of modules.
 final class LibraryPanel: SurfaceView {
@@ -542,7 +781,7 @@ final class LibraryPanel: SurfaceView {
   func replaceCards(_ new: [CardView], message: String, symbol: String, offerChoose: Bool) {
     cards.forEach { $0.removeFromSuperview() }
     cards = new
-    cards.forEach { document.addSubview($0) }
+    cards.forEach { document.addSubview($0, positioned: .below, relativeTo: document.ledgeView) }
     empty.stringValue = message
     emptyIcon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
       .withSymbolConfiguration(.init(pointSize: 34, weight: .light))
@@ -582,21 +821,25 @@ final class LibraryPanel: SurfaceView {
     pathField.frame = NSRect(x: pathX, y: 10, width: max(0, countField.frame.minX - 10 - pathX), height: 16)
     scroll.frame = NSRect(x: 0, y: 38, width: w, height: max(60, h - 38))
     let dw = scroll.contentSize.width
-    let step = ShelfStyle.moduleWidth + ShelfStyle.moduleGap
-    let columns = max(1, Int((dw - 28 + ShelfStyle.moduleGap) / step))
-    let rows = max(1, (cards.count + columns - 1) / columns)
-    let height = max(scroll.contentSize.height, CGFloat(rows) * ShelfStyle.shelfRow)
+    let skin = Skin.current
+    let rows = flow(width: dw)
+    let height = max(scroll.contentSize.height, CGFloat(max(1, rows.count)) * skin.row)
     document.frame = NSRect(x: 0, y: 0, width: dw, height: height)
-    for (i, card) in cards.enumerated() {
-      card.frame = NSRect(
-        x: 14 + CGFloat(i % columns) * step, y: CGFloat(i / columns) * ShelfStyle.shelfRow + 8,
-        width: ShelfStyle.moduleWidth, height: ShelfStyle.moduleHeight)
+    func ledgeY(_ row: Int) -> CGFloat { CGFloat(row) * skin.row + skin.topPad + skin.maxHeight - skin.sink }
+    for (r, row) in rows.enumerated() {
+      var x: CGFloat = 18
+      for card in row {
+        let size = card.moduleSize
+        card.frame = NSRect(
+          x: x, y: ledgeY(r) + skin.sink - size.height - (card.lifted ? 18 : 0), width: size.width,
+          height: size.height)
+        x += size.width + skin.gap
+      }
     }
     // Empty shelves continue to the bottom of the visible area.
-    let shelfCount = max(rows, Int((height + 18) / ShelfStyle.shelfRow))
-    document.ledges = (0..<shelfCount).map {
-      CGFloat($0) * ShelfStyle.shelfRow + 8 + ShelfStyle.moduleHeight
-    }
+    let shelfCount = max(rows.count, Int((height + 14) / skin.row))
+    document.ledgeView.frame = document.bounds
+    document.ledgeView.ledges = (0..<shelfCount).map(ledgeY)
     emptyIcon.frame = NSRect(x: dw / 2 - 24, y: 30, width: 48, height: 40)
     empty.frame = NSRect(x: 24, y: 78, width: dw - 48, height: 38)
     empty.preferredMaxLayoutWidth = dw - 48
@@ -605,6 +848,24 @@ final class LibraryPanel: SurfaceView {
     let bannerWidth = min(w - 40, max(260, ceil(dropField.attributedStringValue.size().width) + 36))
     dropBanner.frame = NSRect(x: (w - bannerWidth) / 2, y: h - 50, width: bannerWidth, height: 36)
     dropField.frame = NSRect(x: 14, y: 9, width: bannerWidth - 28, height: 18)
+  }
+  /// Modules flow left to right and wrap; book spines differ in width.
+  private func flow(width: CGFloat) -> [[CardView]] {
+    let gap = Skin.current.gap
+    var rows = [[CardView]](), x: CGFloat = 18
+    for card in cards {
+      if rows.isEmpty || x + card.moduleSize.width > width - 18 {
+        rows.append([])
+        x = 18
+      }
+      rows[rows.count - 1].append(card)
+      x += card.moduleSize.width + gap
+    }
+    return rows
+  }
+  /// Height this shelf needs to show all its modules at the given width.
+  func neededHeight(width: CGFloat) -> CGFloat {
+    38 + CGFloat(max(1, flow(width: width).count)) * Skin.current.row
   }
   override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { feedback(sender) }
   override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation { feedback(sender) }

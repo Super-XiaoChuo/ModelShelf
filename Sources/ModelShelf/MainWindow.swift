@@ -152,11 +152,7 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
     // A shelf with few packages gives its spare height to the fuller one.
     let shelfWidth = w - inset * 2 + 12
     let total = taskTop - 12 - ShelfStyle.headerHeight - 6
-    let step = ShelfStyle.moduleWidth + ShelfStyle.moduleGap
-    let columns = max(1, Int((shelfWidth - 28 + ShelfStyle.moduleGap) / step))
-    let needs = panels.map {
-      38 + CGFloat(max(1, ($0.cards.count + columns - 1) / columns)) * ShelfStyle.shelfRow
-    }
+    let needs = panels.map { $0.neededHeight(width: shelfWidth) }
     var heights = [total / 2, total / 2]
     for side in 0...1 where needs[side] < total / 2 && needs[1 - side] > total / 2 {
       heights[side] = needs[side]
@@ -184,9 +180,14 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
     window?.appearance = Backdrop.current.dark.map { NSAppearance(named: $0 ? .darkAqua : .aqua) } ?? nil
     backdrop.needsDisplay = true
     for panel in panels {
-      panel.document.needsDisplay = true
+      panel.document.ledgeView.needsDisplay = true
       panel.cards.forEach { $0.needsDisplay = true }
     }
+  }
+  /// Rebuilds the shelves in the skin chosen in settings.
+  func applySkin() {
+    panelKeys = ["", ""]
+    refreshUI()
   }
   @objc private func volumesChanged() {
     // Let the system finish the mount table change before rescanning.
