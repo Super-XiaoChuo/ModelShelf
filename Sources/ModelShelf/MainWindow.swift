@@ -65,8 +65,11 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
     search.delegate = self
     search.controlSize = .large
     rootView.addSubview(search)
-    refreshButton = ActionButton("", symbol: "arrow.clockwise") { [weak self] in self?.model.refresh() }
-    refreshButton.toolTip = "重新扫描两侧模型库"
+    refreshButton = ActionButton("", symbol: "arrow.clockwise") { [weak self] in
+      self?.model.refresh()
+      self?.model.refreshUsage()
+    }
+    refreshButton.toolTip = "重新扫描两侧模型库，并检查哪些模型正在被其他程序使用"
     refreshButton.setAccessibilityLabel("刷新")
     settingsButton = ActionButton("", symbol: "gearshape") { [weak self] in self?.settings() }
     settingsButton.toolTip = "设置"
@@ -107,10 +110,7 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
         self, selector: #selector(volumesChanged), name: name, object: nil)
     }
     model.onChange = { [weak self] in self?.refreshUI() }
-    // Which models are loaded by other programs changes without any file
-    // changing, so it is polled.
-    let usageTimer = Timer(timeInterval: 4, repeats: true) { [weak self] _ in self?.model.refreshUsage() }
-    RunLoop.main.add(usageTimer, forMode: .common)
+
     model.errorHandler = { [weak self] in self?.alert($0) }
     model.noticeHandler = { [weak self] in self?.alert($0) }
     window.center()
@@ -315,6 +315,8 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
             details: { [weak self] in self?.details(p, side: side) },
             delete: { [weak self] in self?.confirmDelete(p, side: side) },
             move: { [weak self] in self?.model.enqueue(p, from: side) })
+          // Pointing at a module is a hint that it is about to be moved.
+          card.hovered = { [weak self] in self?.model.refreshUsage(cooldown: 8) }
           if online, let root, let first = p.spec.paths.first {
             card.reveal = {
               NSWorkspace.shared.activateFileViewerSelecting([

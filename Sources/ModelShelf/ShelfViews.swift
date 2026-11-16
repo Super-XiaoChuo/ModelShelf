@@ -213,6 +213,8 @@ final class CardView: NSView, NSDraggingSource {
   let detailsButton: ActionButton, menuButton: ActionButton, moveButton: ActionButton
   var dragEnabled = true, showDetails: () -> Void, delete: () -> Void, move: () -> Void
   var reveal: (() -> Void)?
+  /// Called when the pointer enters the module.
+  var hovered: (() -> Void)?
   var stateText: String
   /// A package that is still arriving: drawn as an empty outlined slot.
   var receiving = false { didSet { restyle() } }
@@ -363,6 +365,7 @@ final class CardView: NSView, NSDraggingSource {
   override func mouseEntered(with event: NSEvent) {
     hovering = true
     restyle()
+    hovered?()
   }
   override func mouseExited(with event: NSEvent) {
     hovering = false

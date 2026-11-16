@@ -84,7 +84,7 @@ public final class Coordinator {
   /// Files of the listed packages that other programs on this Mac hold open
   /// or mapped right now, refreshed in the background.
   public private(set) var usage = [FileKey: Set<String>]()
-  private var usageScanning = false
+  private var usageScanning = false, lastUsageScan = Date.distantPast
   /// Names of the programs using this package, from the last background scan.
   public func users(of package: ModelPackage) -> [String] {
     InUseScanner.users(of: package, in: usage)
@@ -93,9 +93,11 @@ public final class Coordinator {
   public func usersNow(of package: ModelPackage) -> [String] {
     InUseScanner.users(of: package, in: InUseScanner.scan(InUseScanner.keys(of: [package])))
   }
-  public func refreshUsage() {
-    guard !usageScanning else { return }
+  /// `cooldown` skips the check when the last one is more recent than that.
+  public func refreshUsage(cooldown: TimeInterval = 0) {
+    guard !usageScanning, Date().timeIntervalSince(lastUsageScan) >= cooldown else { return }
     usageScanning = true
+    lastUsageScan = Date()
     let keys = InUseScanner.keys(of: localPackages + remotePackages)
     scans.async {
       let found = InUseScanner.scan(keys)
