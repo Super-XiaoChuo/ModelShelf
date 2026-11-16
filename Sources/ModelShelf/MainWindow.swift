@@ -8,7 +8,7 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
     search = NSSearchField(), brandIcon = LedView(),
     heading = label("MODELSHELF", size: 12.5, bold: true),
     notice = label(
-      "校验通过后才删除原文件",
+      L("校验通过后才删除原文件", "Originals are deleted only after verification"),
       size: ShelfStyle.captionSize, color: .tertiaryLabelColor),
     noticeIcon = NSImageView()
   var panels = [LibraryPanel](), panelKeys = ["", ""], detailsWindows = [NSWindowController]()
@@ -25,14 +25,14 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
     visibleTasks.reduce(0) { $0 + Int(TaskRowView.height($1)) + 1000 }
   }
   let taskScroll = NSScrollView(), taskDocument = FlippedView()
-  let taskHeading = label("任务", size: 13.5, bold: true), taskCount = Pill()
+  let taskHeading = label(L("任务", "Tasks"), size: 13.5, bold: true), taskCount = Pill()
   var clearButton: ActionButton!, statsButton: ActionButton!
   private(set) var dashboard: DashboardView!
   private var lastActivity = Date(), idleTimer: Timer?, eventMonitor: Any?
   private var jobStates = [String: JobState]()
   let taskHint = label(
     "", size: ShelfStyle.captionSize, color: .tertiaryLabelColor)
-  let taskEmpty = label("把模型拖到另一层，就会搬过去。", color: .secondaryLabelColor)
+  let taskEmpty = label(L("把模型拖到另一层，就会搬过去。", "Drag a model to the other shelf to move it."), color: .secondaryLabelColor)
   private var taskRows = [String: TaskRowView]()
   var refreshButton: ActionButton!, settingsButton: ActionButton!, connectButton: ActionButton!,
     sortButton: ActionButton!
@@ -66,7 +66,7 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
       attributes: [.font: ShelfStyle.mono(12.5, .semibold), .kern: 2.6])
     rootView.addSubview(brandIcon)
     rootView.addSubview(heading)
-    search.placeholderString = "搜索"
+    search.placeholderString = L("搜索", "Search")
     search.delegate = self
     search.controlSize = .large
     rootView.addSubview(search)
@@ -74,14 +74,14 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
       self?.model.refresh()
       self?.model.refreshUsage()
     }
-    refreshButton.toolTip = "重新扫描"
-    refreshButton.setAccessibilityLabel("刷新")
+    refreshButton.toolTip = L("重新扫描", "Rescan")
+    refreshButton.setAccessibilityLabel(L("刷新", "Refresh"))
     settingsButton = ActionButton("", symbol: "gearshape") { [weak self] in self?.settings() }
-    settingsButton.toolTip = "设置"
-    settingsButton.setAccessibilityLabel("设置")
-    connectButton = ActionButton("连接 NAS", symbol: "network") { [weak self] in self?.connectNAS() }
-    sortButton = ActionButton("排序", symbol: "arrow.up.arrow.down") { [weak self] in self?.showSortMenu() }
-    sortButton.toolTip = "排序方式"
+    settingsButton.toolTip = L("设置", "Settings")
+    settingsButton.setAccessibilityLabel(L("设置", "Settings"))
+    connectButton = ActionButton(L("连接 NAS", "Connect NAS"), symbol: "network") { [weak self] in self?.connectNAS() }
+    sortButton = ActionButton(L("排序", "Sort"), symbol: "arrow.up.arrow.down") { [weak self] in self?.showSortMenu() }
+    sortButton.toolTip = L("排序方式", "Sort order")
     [refreshButton!, settingsButton!, connectButton!, sortButton!].forEach { rootView.addSubview($0) }
     for side in 0...1 {
       let p = LibraryPanel(
@@ -105,9 +105,9 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
     notice.toolTip = notice.stringValue
     taskHint.alignment = .right
     taskCount.showsDot = false
-    clearButton = ActionButton("清空", symbol: "trash") { [weak self] in self?.model.clearFinishedJobs() }
-    clearButton.toolTip = "清除已结束的任务记录，不动模型文件"
-    clearButton.setAccessibilityLabel("清空任务记录")
+    clearButton = ActionButton(L("清空", "Clear"), symbol: "trash") { [weak self] in self?.model.clearFinishedJobs() }
+    clearButton.toolTip = L("清除已结束的任务记录，不动模型文件", "Clear finished task records; model files are untouched")
+    clearButton.setAccessibilityLabel(L("清空任务记录", "Clear task records"))
     for view in [taskHeading, taskCount, taskHint, clearButton] as [NSView] { rootView.addSubview(view) }
     NotificationCenter.default.addObserver(
       self, selector: #selector(layout), name: NSWindow.didResizeNotification, object: window)
@@ -121,11 +121,11 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
 
     model.errorHandler = { [weak self] in self?.alert($0) }
     model.noticeHandler = { [weak self] in self?.alert($0) }
-    statsButton = ActionButton("CPU –  内存 –", symbol: "gauge.with.dots.needle.33percent") { [weak self] in
+    statsButton = ActionButton("CPU –  MEM –", symbol: "gauge.with.dots.needle.33percent") { [weak self] in
       self?.showDashboard()
     }
-    statsButton.toolTip = "查看状态页"
-    statsButton.setAccessibilityLabel("打开状态页")
+    statsButton.toolTip = L("查看状态页", "Show status page")
+    statsButton.setAccessibilityLabel(L("打开状态页", "Open status page"))
     rootView.addSubview(statsButton)
     dashboard = DashboardView(model: model)
     dashboard.isHidden = true
@@ -154,7 +154,7 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
     let s = StatsHub.shared.latest
     StatsHub.shared.paths = (0...1).map { model.online[$0] ? model.root($0)?.path : nil }
     let title =
-      "CPU \(percentText(s.cpu))  内存 \(percentText(s.memoryTotal > 0 ? Double(s.memoryUsed) / Double(s.memoryTotal) : 0))"
+      "CPU \(percentText(s.cpu))  MEM \(percentText(s.memoryTotal > 0 ? Double(s.memoryUsed) / Double(s.memoryTotal) : 0))"
     if statsButton.title != title {
       let old = statsButton.fittingWidth
       statsButton.title = title
@@ -238,8 +238,8 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
       center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
         guard granted else { return }
         let content = UNMutableNotificationContent()
-        content.title = "搬运完成"
-        content.body = "\(job.package.name) 已移到 \(job.sourceSide == 1 ? "Mac" : "NAS")，校验通过。"
+        content.title = L("搬运完成", "Move finished")
+        content.body = L("\(job.package.name) 已移到 \(job.sourceSide == 1 ? "Mac" : "NAS")，校验通过。", "\(job.package.name) moved to \(job.sourceSide == 1 ? "Mac" : "NAS") and verified.")
         center.add(UNNotificationRequest(identifier: job.id, content: content, trigger: nil))
       }
     }
@@ -294,7 +294,8 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
       panels[side].frame = NSRect(x: inset - 6, y: shelfY, width: shelfWidth, height: heights[side])
       shelfY += heights[side] + 6
     }
-    taskHeading.frame = NSRect(x: inset + 6, y: taskTop, width: 34, height: 20)
+    taskHeading.frame = NSRect(
+      x: inset + 6, y: taskTop, width: ceil(taskHeading.attributedStringValue.size().width) + 6, height: 20)
     self.taskCount.frame = NSRect(
       x: taskHeading.frame.maxX + 4, y: taskTop + 1, width: max(24, self.taskCount.fittingWidth), height: 18)
     clearButton.isHidden = !model.jobs.contains { $0.state.terminal }
@@ -330,7 +331,7 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
   }
   private func showSortMenu() {
     let menu = NSMenu()
-    for (key, title) in [("name", "按名称"), ("size", "按大小"), ("date", "按时间")] {
+    for (key, title) in [("name", L("按名称", "By name")), ("size", L("按大小", "By size")), ("date", L("按时间", "By date"))] {
       let item = ActionItem(title) { [weak self] in
         self?.sortKey = key
         self?.panelKeys = ["", ""]
@@ -363,16 +364,16 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
       let online = model.online[side]
       panel.statusField.stringValue = model.status[side]
       if root == nil {
-        panel.statusPill.set("未配置", .systemGray)
-      } else if model.status[side].hasPrefix("扫描中") {
-        panel.statusPill.set("扫描中", .systemOrange)
+        panel.statusPill.set(L("未配置", "Not set"), .systemGray)
+      } else if model.status[side].hasPrefix(L("扫描中", "Scanning")) {
+        panel.statusPill.set(L("扫描中", "Scanning"), .systemOrange)
       } else if online {
-        panel.statusPill.set("已连接", .systemGreen)
+        panel.statusPill.set(L("已连接", "Connected"), .systemGreen)
       } else {
-        panel.statusPill.set("未连接", .systemRed)
+        panel.statusPill.set(L("未连接", "Offline"), .systemRed)
       }
       panel.statusPill.toolTip = model.status[side]
-      panel.pathField.stringValue = root.map { ($0.path as NSString).abbreviatingWithTildeInPath } ?? "未选择文件夹"
+      panel.pathField.stringValue = root.map { ($0.path as NSString).abbreviatingWithTildeInPath } ?? L("未选择文件夹", "No folder selected")
       panel.pathField.toolTip = online ? root?.path : model.status[side]
       if side == 1 {
         let count = model.remoteLocations.count
@@ -380,12 +381,12 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
           count > 1
           ? "NAS · \((model.remoteLocations.firstIndex { $0.id == root?.id } ?? 0) + 1)/\(count)"
           : "NAS"
-        panel.titleField.toolTip = count > 1 ? "用“位置”切换" : nil
+        panel.titleField.toolTip = count > 1 ? L("用“位置”切换", "Switch with “Location”") : nil
       }
       let shown = model.packagesForDisplay(side)
       if let v = model.volumes[side], online {
         panel.capacityField.stringValue =
-          "可用 \(bytesText(Int64(v.available)))"
+          L("可用 \(bytesText(Int64(v.available)))", "\(bytesText(Int64(v.available))) free")
           + (v.total == 0 ? "" : " / \(bytesText(Int64(v.total)))")
         let used = v.total == 0 ? 0 : 1 - Double(v.available) / Double(v.total)
         panel.capacityBar.fraction = used
@@ -400,8 +401,8 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
         root == nil
         ? ""
         : (shown.isEmpty
-          ? "空"
-          : "\(shown.count) 个 · \(bytesText(Int64(shown.reduce(0) { $0 + $1.size })))")
+          ? L("空", "Empty")
+          : L("\(shown.count) 个 · \(bytesText(Int64(shown.reduce(0) { $0 + $1.size })))", "\(shown.count) \(shown.count == 1 ? "model" : "models") · \(bytesText(Int64(shown.reduce(0) { $0 + $1.size })))"))
       let q = search.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
       let filtered = sorted(
         shown.filter { q.isEmpty || $0.name.localizedCaseInsensitiveContains(q) })
@@ -425,19 +426,19 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
           // the other side is not that task's package: keep its own state and
           // only say why it is locked.
           let bystander = job.map { $0.source.id != p.rootID && !$0.published } ?? false
-          let own = p.issues.first ?? "完整"
+          let own = p.issues.first.map(coreText) ?? L("完整", "Complete")
           let users = job == nil ? model.users(of: p) : []
           let loaded = job == nil && side == 0 && users.isEmpty ? model.loadedBy(p).first?.name : nil
           let phase =
             !online
-            ? "离线"
+            ? L("离线", "Offline")
             : bystander
-              ? (p.issues.isEmpty ? "同名任务进行中" : "\(own) · 同名任务进行中")
+              ? (p.issues.isEmpty ? L("同名任务进行中", "Same-name task running") : L("\(own) · 同名任务进行中", "\(own) · same-name task running"))
               : job.map { $0.displayStateLabel(active: model.activeID == $0.id) }
                 ?? (!users.isEmpty
-                  ? "\(users.joined(separator: "、")) 使用中"
-                  : (p.issues.first ?? (loaded.map { "可能已载入 \($0)" } ?? "可移动")))
-          let state = phase + (cleanup == nil ? "" : " · 原文件待删除")
+                  ? L("\(users.joined(separator: "、")) 使用中", "\(users.joined(separator: ", ")) in use")
+                  : (p.issues.first.map(coreText) ?? (loaded.map { L("可能已载入 \($0)", "May be loaded by \($0)") } ?? L("可移动", "Ready"))))
+          let state = phase + (cleanup == nil ? "" : L(" · 原文件待删除", " · originals pending deletion"))
           let tone: CardTone =
             !online
             ? .offline
@@ -469,7 +470,7 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
         where !(j.completedBytes == 0 && shown.contains { $0.name == j.package.name }) {
           let slot = CardView(
             package: j.package, side: side,
-            state: "接收中 · \(j.displayStateLabel(active: model.activeID == j.id))",
+            state: L("接收中 · \(j.displayStateLabel(active: model.activeID == j.id))", "Receiving · \(j.displayStateLabel(active: model.activeID == j.id))"),
             tone: tone(j),
             enabled: false, details: { [weak self] in self?.taskDetails(j) }, delete: {}, move: {})
           slot.receiving = true
@@ -477,16 +478,16 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
         }
         let message: String, symbol: String
         if root == nil {
-          message = side == 0 ? "选择放模型的文件夹" : "先连接 NAS，再选择放模型的文件夹"
+          message = side == 0 ? L("选择放模型的文件夹", "Choose the folder that holds your models") : L("先连接 NAS，再选择放模型的文件夹", "Connect the NAS, then choose the folder that holds your models")
           symbol = side == 0 ? "laptopcomputer" : "externaldrive.badge.plus"
         } else if !online {
           message = model.status[side]
           symbol = "wifi.slash"
         } else if q.isEmpty {
-          message = "这里还没有模型"
+          message = L("这里还没有模型", "No models here yet")
           symbol = "tray"
         } else {
-          message = "没有找到“\(q)”"
+          message = L("没有找到“\(q)”", "No match for “\(q)”")
           symbol = "magnifyingglass"
         }
         panel.replaceCards(cards, message: message, symbol: symbol, offerChoose: root == nil)
@@ -515,7 +516,7 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
     let pending = visible.filter { !$0.state.terminal }
     let running = pending.contains { $0.id == model.activeID }
     taskCount.set(
-      pending.isEmpty ? "空闲" : running ? "\(pending.count) 个进行中" : "\(pending.count) 个待处理",
+      pending.isEmpty ? L("空闲", "Idle") : running ? L("\(pending.count) 个进行中", "\(pending.count) running") : L("\(pending.count) 个待处理", "\(pending.count) waiting"),
       pending.isEmpty ? .systemGray : running ? ShelfStyle.accent : .systemOrange)
     taskCount.frame.size.width = max(24, taskCount.fittingWidth)
     let width = taskScroll.contentSize.width
@@ -566,14 +567,14 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
     return (side, package)
   }
   func dropRejection(_ token: String, destination: Int) -> String? {
-    guard let (side, package) = parse(token) else { return "模型有变化，请刷新后再试" }
-    if side == destination { return "已在这一侧" }
-    if !model.online[side] || !model.online[destination] { return "有一侧未连接" }
-    if model.busy(package) { return "这个模型已有任务在进行" }
+    guard let (side, package) = parse(token) else { return L("模型有变化，请刷新后再试", "The model changed; refresh and try again") }
+    if side == destination { return L("已在这一侧", "Already on this side") }
+    if !model.online[side] || !model.online[destination] { return L("有一侧未连接", "One side is offline") }
+    if model.busy(package) { return L("这个模型已有任务在进行", "This model already has a task") }
     let users = model.users(of: package)
-    if !users.isEmpty { return "\(users.joined(separator: "、")) 正在使用，不能移动" }
-    if !package.movable { return package.issues.first ?? "文件不完整，不能移动" }
-    if model.root(destination) == nil { return "请先选择另一侧的文件夹" }
+    if !users.isEmpty { return L("\(users.joined(separator: "、")) 正在使用，不能移动", "In use by \(users.joined(separator: ", ")); cannot move") }
+    if !package.movable { return package.issues.first.map(coreText) ?? L("文件不完整，不能移动", "Files incomplete; cannot move") }
+    if model.root(destination) == nil { return L("请先选择另一侧的文件夹", "Choose a folder on the other side first") }
     return nil
   }
   func preview(_ token: String, destination: Int) -> String? {
@@ -581,7 +582,7 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
       model.online[destination], !model.busy(p), p.movable, model.users(of: p).isEmpty,
       model.root(destination) != nil
     else { return nil }
-    return "移到 \(destination == 0 ? "Mac" : "NAS")"
+    return L("移到 \(destination == 0 ? "Mac" : "NAS")", "Move to \(destination == 0 ? "Mac" : "NAS")")
   }
   func performDrop(_ token: String, destination: Int) {
     guard preview(token, destination: destination) != nil, let (side, p) = parse(token) else {
@@ -596,10 +597,10 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
     if let runtime = runtimes.first {
       let a = NSAlert()
       let all = runtimes.prefix(3).map { "\($0.name)（\(bytesText(Int64($0.footprint)))）" }.joined(separator: "、")
-      a.messageText = "\(runtime.name) 可能正在使用“\(p.name)”"
-      a.informativeText = "搬走不影响正在跑的任务，但 \(all) 下次加载会找不到它。"
-      a.addButton(withTitle: "取消")
-      a.addButton(withTitle: "仍然移动")
+      a.messageText = L("\(runtime.name) 可能正在使用“\(p.name)”", "\(runtime.name) may be using “\(p.name)”")
+      a.informativeText = L("搬走不影响正在跑的任务，但 \(all) 下次加载会找不到它。", "Moving it will not affect the running job, but \(all) will not find it on the next load.")
+      a.addButton(withTitle: L("取消", "Cancel"))
+      a.addButton(withTitle: L("仍然移动", "Move Anyway"))
       guard a.runModal().rawValue == 1001 else { return }
     }
     model.enqueue(p, from: side)
@@ -607,7 +608,7 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
   /// Saved NAS locations, so models can be sent to a chosen volume (for
   /// example an SSD share instead of an HDD share).
   func locationMenu() -> NSMenu {
-    let menu = NSMenu(title: "NAS 位置")
+    let menu = NSMenu(title: L("NAS 位置", "NAS Locations"))
     menu.autoenablesItems = false
     let current = model.root(1)?.id
     for location in model.remoteLocations {
@@ -619,20 +620,20 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
       menu.addItem(item)
     }
     if !model.remoteLocations.isEmpty { menu.addItem(.separator()) }
-    menu.addItem(ActionItem("添加 NAS 位置…") { [weak self] in self?.choose(1) })
+    menu.addItem(ActionItem(L("添加 NAS 位置…", "Add NAS Location…")) { [weak self] in self?.choose(1) })
     let removable = model.remoteLocations.filter { $0.id != current }
     if !removable.isEmpty {
-      let parent = NSMenuItem(title: "移除位置", action: nil, keyEquivalent: "")
-      let sub = NSMenu(title: "移除位置")
+      let parent = NSMenuItem(title: L("移除位置", "Remove Location"), action: nil, keyEquivalent: "")
+      let sub = NSMenu(title: L("移除位置", "Remove Location"))
       sub.autoenablesItems = false
       for location in removable {
         sub.addItem(ActionItem(location.displayName) { [weak self] in
           guard let self else { return }
           let a = NSAlert()
-          a.messageText = "移除这个位置？"
-          a.informativeText = "\(location.path)\n\nNAS 上的文件不受影响。"
-          a.addButton(withTitle: "移除位置")
-          a.addButton(withTitle: "取消")
+          a.messageText = L("移除这个位置？", "Remove this location?")
+          a.informativeText = L("\(location.path)\n\nNAS 上的文件不受影响。", "\(location.path)\n\nFiles on the NAS are not affected.")
+          a.addButton(withTitle: L("移除位置", "Remove Location"))
+          a.addButton(withTitle: L("取消", "Cancel"))
           if a.runModal() == .alertFirstButtonReturn { self.model.removeRemote(id: location.id) }
         })
       }
@@ -643,7 +644,7 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
   }
   func choose(_ side: Int) {
     let dialog = NSOpenPanel()
-    dialog.title = side == 0 ? "选择 Mac 上放模型的文件夹" : "选择 NAS 上放模型的文件夹"
+    dialog.title = side == 0 ? L("选择 Mac 上放模型的文件夹", "Choose the model folder on this Mac") : L("选择 NAS 上放模型的文件夹", "Choose the model folder on the NAS")
     dialog.canChooseDirectories = true
     dialog.canChooseFiles = false
     dialog.canCreateDirectories = false
@@ -655,22 +656,22 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
       return
     }
     let p = NSOpenPanel()
-    p.title = "选择一个文件夹，或同一文件夹里的几个文件"
+    p.title = L("选择一个文件夹，或同一文件夹里的几个文件", "Choose a folder, or several files in one folder")
     p.directoryURL = URL(fileURLWithPath: root.path)
     p.canChooseDirectories = true
     p.canChooseFiles = true
     p.allowsMultipleSelection = true
     p.canCreateDirectories = false
     guard p.runModal() == .OK, !p.urls.isEmpty else { return }
-    let defaultName = p.urls.count == 1 ? p.urls[0].lastPathComponent : "新模型"
+    let defaultName = p.urls.count == 1 ? p.urls[0].lastPathComponent : L("新模型", "New Model")
     let alert = NSAlert()
-    alert.messageText = "添加为一个模型"
-    alert.informativeText = "已选 \(p.urls.count) 项。请确认权重、配置等相关文件都选上了。"
+    alert.messageText = L("添加为一个模型", "Add as one model")
+    alert.informativeText = L("已选 \(p.urls.count) 项。请确认权重、配置等相关文件都选上了。", "\(p.urls.count) selected. Make sure weights, config and related files are all included.")
     let field = NSTextField(string: defaultName)
     field.frame = NSRect(x: 0, y: 0, width: 420, height: 26)
     alert.accessoryView = field
-    alert.addButton(withTitle: "添加")
-    alert.addButton(withTitle: "取消")
+    alert.addButton(withTitle: L("添加", "Add"))
+    alert.addButton(withTitle: L("取消", "Cancel"))
     if alert.runModal() == .alertFirstButtonReturn {
       model.register(p.urls.map(\.path), name: field.stringValue, side: side)
     }
@@ -684,7 +685,7 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
     let panel = NSWindow(
       contentRect: NSRect(x: 0, y: 0, width: 560, height: view.preferredHeight),
       styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
-    panel.title = "设置"
+    panel.title = L("设置", "Settings")
     panel.titlebarAppearsTransparent = true
     panel.titleVisibility = .hidden
     panel.isReleasedWhenClosed = false
@@ -700,18 +701,18 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
   }
   func recoveryPicker() {
     guard model.activeID == nil, !model.operationBusy else {
-      alert("有任务在进行，结束后再看。")
+      alert(L("有任务在进行，结束后再看。", "A task is running; try again when it finishes."))
       return
     }
     model.loadRecoveryRecords { [weak self] records in
       guard let self else { return }
-      guard !records.isEmpty else { self.alert("没有待恢复记录。"); return }
+      guard !records.isEmpty else { self.alert(L("没有待恢复记录。", "Nothing to restore.")); return }
       let entries = Array(records.reversed())
       let dialog = NSAlert()
-      dialog.messageText = "选择要恢复的模型"
-      dialog.informativeText = "恢复前会再核对一遍文件。"
+      dialog.messageText = L("选择要恢复的模型", "Choose a model to restore")
+      dialog.informativeText = L("恢复前会再核对一遍文件。", "Files are checked again before restoring.")
       let picker = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 560, height: 28))
-      let menu = NSMenu(title: "待恢复记录")
+      let menu = NSMenu(title: L("待恢复记录", "Restorable deletions"))
       menu.autoenablesItems = false
       picker.menu = menu
       for record in entries {
@@ -724,10 +725,10 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
         menu.addItem(item)
       }
       picker.selectItem(at: 0)
-      picker.setAccessibilityLabel("待恢复的模型")
+      picker.setAccessibilityLabel(L("待恢复的模型", "Model to restore"))
       dialog.accessoryView = picker
-      dialog.addButton(withTitle: "恢复")
-      dialog.addButton(withTitle: "取消")
+      dialog.addButton(withTitle: L("恢复", "Restore"))
+      dialog.addButton(withTitle: L("取消", "Cancel"))
       guard dialog.runModal() == .alertFirstButtonReturn,
         let selectedID = picker.selectedItem?.representedObject as? String,
         entries.contains(where: { $0.id == selectedID }) else { return }
@@ -736,19 +737,19 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
   }
   func connectNAS() {
     let a = NSAlert()
-    a.messageText = "连接 NAS"
-    a.informativeText = "输入 smb://服务器/共享，密码由系统处理。"
+    a.messageText = L("连接 NAS", "Connect NAS")
+    a.informativeText = L("输入 smb://服务器/共享，密码由系统处理。", "Enter smb://server/share. macOS handles the password.")
     let field = NSTextField(string: model.config.smbURL)
     field.placeholderString = "smb://nas/Models"
     field.frame = NSRect(x: 0, y: 0, width: 440, height: 26)
     a.accessoryView = field
-    a.addButton(withTitle: "连接")
-    a.addButton(withTitle: "取消")
+    a.addButton(withTitle: L("连接", "Connect"))
+    a.addButton(withTitle: L("取消", "Cancel"))
     guard a.runModal() == .alertFirstButtonReturn else { return }
     guard let u = URL(string: field.stringValue), u.scheme == "smb", u.host != nil, u.user == nil,
       u.password == nil, u.query == nil
     else {
-      alert("地址格式：smb://服务器/共享，不带用户名和密码。")
+      alert(L("地址格式：smb://服务器/共享，不带用户名和密码。", "Use the form smb://server/share, without user name or password."))
       return
     }
     model.config.smbURL = field.stringValue
@@ -759,17 +760,17 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
   }
   func rename(_ job: TransferJob) {
     guard !TaskRowView.publicationUncertain(job), !job.published else {
-      alert("这个任务快完成了，不能改名。请先核对结果。")
+      alert(L("这个任务快完成了，不能改名。请先核对结果。", "This task is nearly done and cannot be renamed. Check the result first."))
       return
     }
     let a = NSAlert()
-    a.messageText = "改名后移动"
-    a.informativeText = "只改目标文件夹的名字，不会覆盖已有的同名模型。"
-    let f = NSTextField(string: job.targetName + "-副本")
+    a.messageText = L("改名后移动", "Rename and move")
+    a.informativeText = L("只改目标文件夹的名字，不会覆盖已有的同名模型。", "Only the destination folder is renamed; an existing model with the same name is never overwritten.")
+    let f = NSTextField(string: job.targetName + L("-副本", "-copy"))
     f.frame = NSRect(x: 0, y: 0, width: 420, height: 26)
     a.accessoryView = f
-    a.addButton(withTitle: "改名并继续")
-    a.addButton(withTitle: "取消")
+    a.addButton(withTitle: L("改名并继续", "Rename and Continue"))
+    a.addButton(withTitle: L("取消", "Cancel"))
     if a.runModal() == .alertFirstButtonReturn { model.resume(job, targetName: f.stringValue) }
   }
   func confirmDelete(_ p: ModelPackage, side: Int) {
@@ -778,18 +779,18 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
     let recycle = model.config.nasRecycle ?? false
     let a = NSAlert()
     a.alertStyle = .warning
-    a.messageText = permanent ? (recycle ? "删除 NAS 上的这个模型？" : "永久删除 NAS 上的这个模型？") : "把这个模型移入废纸篓？"
+    a.messageText = permanent ? (recycle ? L("删除 NAS 上的这个模型？", "Delete this model from the NAS?") : L("永久删除 NAS 上的这个模型？", "Permanently delete this model from the NAS?")) : L("把这个模型移入废纸篓？", "Move this model to the Trash?")
     a.informativeText =
-      "\(p.name) · \(p.members.count) 个文件 · \(bytesText(Int64(p.size)))\n\(root.path)\n\(p.spec.paths.joined(separator:"\n"))\n\n"
-      + (side == 0 ? (model.loadedBy(p).first.map { "\($0.name) 可能正在使用它。\n" } ?? "") : "")
-      + (permanent ? (recycle ? "NAS 开了回收站就留在那里，否则直接删除。" : "不可恢复，NAS 回收站里的也会清掉。") : "可从废纸篓恢复。")
-    a.addButton(withTitle: "取消")
-    a.addButton(withTitle: permanent ? (recycle ? "删除" : "永久删除") : "移入废纸篓")
+      L("\(p.name) · \(p.members.count) 个文件 · \(bytesText(Int64(p.size)))\n\(root.path)\n\(p.spec.paths.joined(separator:"\n"))\n\n", "\(p.name) · \(p.members.count) files · \(bytesText(Int64(p.size)))\n\(root.path)\n\(p.spec.paths.joined(separator:"\n"))\n\n")
+      + (side == 0 ? (model.loadedBy(p).first.map { L("\($0.name) 可能正在使用它。\n", "\($0.name) may be using it.\n") } ?? "") : "")
+      + (permanent ? (recycle ? L("NAS 开了回收站就留在那里，否则直接删除。", "Kept in the NAS recycle bin if it is enabled; otherwise deleted.") : L("不可恢复，NAS 回收站里的也会清掉。", "Cannot be undone; the copy in the NAS recycle bin is removed too.")) : L("可从废纸篓恢复。", "Can be restored from the Trash."))
+    a.addButton(withTitle: L("取消", "Cancel"))
+    a.addButton(withTitle: permanent ? (recycle ? L("删除", "Delete") : L("永久删除", "Delete Permanently")) : L("移入废纸篓", "Move to Trash"))
     if a.runModal().rawValue == 1001 { model.delete(p, side: side, permanent: permanent) }
   }
   func details(_ p: ModelPackage, side: Int) {
     let cleanup = model.sourceCleanupJob(for: p)
-    let recorded = cleanup == nil ? "" : "原文件删除中\n"
+    let recorded = cleanup == nil ? "" : L("原文件删除中\n", "Deleting originals\n")
     let content = MemberDetailsView(
       package: p,
       locationText:
@@ -798,7 +799,7 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
       move: { [weak self] in self?.move(p, from: side) },
       delete: { [weak self] in self?.confirmDelete(p, side: side) })
     if let cleanup {
-      let notice = "这是原来的全部文件，已删除 \(cleanup.cleaned.count)/\(cleanup.package.members.count)。"
+      let notice = L("这是原来的全部文件，已删除 \(cleanup.cleaned.count)/\(cleanup.package.members.count)。", "These are all the original files; \(cleanup.cleaned.count)/\(cleanup.package.members.count) deleted.")
       content.integrity.stringValue = notice
       content.integrity.toolTip = notice
       content.integrity.textColor = .systemOrange
@@ -817,14 +818,14 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
   func taskDetails(_ j: TransferJob) {
     let remaining = j.package.members.filter { !j.cleaned.contains($0.relative) }.map(\.relative)
     alert(
-      "\(j.package.name) · \(j.displayStateLabel(active: model.activeID == j.id))\n\n目标：\(j.finalPath)\n临时文件：\(join(j.destination.path,j.payload))\n待删除的原文件：\(join(j.source.path,j.quarantine))\n复制 \(String(format:"%.1f",j.copySeconds)) 秒 · 校验 \(String(format:"%.1f",j.verifySeconds)) 秒\n\(j.memberProgressDescription ?? "")\n原文件还剩 \(remaining.count) 个：\n\(remaining.joined(separator:"\n"))\n\n\(j.error ?? "")"
+      L("\(j.package.name) · \(j.displayStateLabel(active: model.activeID == j.id))\n\n目标：\(j.finalPath)\n临时文件：\(join(j.destination.path,j.payload))\n待删除的原文件：\(join(j.source.path,j.quarantine))\n复制 \(String(format:"%.1f",j.copySeconds)) 秒 · 校验 \(String(format:"%.1f",j.verifySeconds)) 秒\n\(j.memberProgressDescription ?? "")\n原文件还剩 \(remaining.count) 个：\n\(remaining.joined(separator:"\n"))\n\n\(j.error ?? "")", "\(j.package.name) · \(j.displayStateLabel(active: model.activeID == j.id))\n\nDestination: \(j.finalPath)\nTemporary files: \(join(j.destination.path,j.payload))\nOriginals pending deletion: \(join(j.source.path,j.quarantine))\nCopy \(String(format:"%.1f",j.copySeconds)) s · verify \(String(format:"%.1f",j.verifySeconds)) s\n\(j.memberProgressDescription ?? "")\nOriginals left: \(remaining.count)\n\(remaining.joined(separator:"\n"))\n\n\(j.error ?? "")")
     )
   }
   func alert(_ text: String) {
     let a = NSAlert()
     a.messageText = "ModelShelf"
     a.informativeText = text
-    a.addButton(withTitle: "好")
+    a.addButton(withTitle: L("好", "OK"))
     a.runModal()
   }
 }

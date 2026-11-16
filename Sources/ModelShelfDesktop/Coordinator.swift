@@ -6,7 +6,7 @@ public final class Coordinator {
   public var config: Configuration
   public var localPackages = [ModelPackage](), remotePackages = [ModelPackage](),
     jobs = [TransferJob]()
-  public var status = ["未选择文件夹", "未选择文件夹"], online = [false, false],
+  public var status = [L("未选择文件夹", "No folder selected"), L("未选择文件夹", "No folder selected")], online = [false, false],
     volumes: [VolumeInfo?] = [nil, nil]
   public var onChange: (() -> Void)?
   public var activeID: String?, control: TaskControl?
@@ -36,23 +36,23 @@ public final class Coordinator {
       let uncertain = Self.publicationUncertain(jobs[i])
       jobs[i].state = jobs[i].published ? .cleanupPending : (uncertain ? .publicationUnknown : (cancelling ? .temporaryCleanupPending : .paused))
       let notice = uncertain
-        ? "上次退出时还没确认结果，两边的文件都还在。请点“核对结果”。"
+        ? L("上次退出时还没确认结果，两边的文件都还在。请点“核对结果”。", "The result was not confirmed before the app quit; both copies are still there. Click “Check Result”.")
         : cancelling
-        ? "上次退出时正在取消，请继续清理临时文件。"
-        : "上次退出时没搬完，点“继续”接着搬。"
+        ? L("上次退出时正在取消，请继续清理临时文件。", "The app quit while cancelling. Continue to clean the temporary files.")
+        : L("上次退出时没搬完，点“继续”接着搬。", "The move was not finished when the app quit. Click “Continue” to resume.")
       let previous = jobs[i].error
       if previous?.hasPrefix(notice) != true {
-        jobs[i].error = notice + (previous.map { "\n上次原因：" + $0 } ?? "")
+        jobs[i].error = notice + (previous.map { L("\n上次原因：", "\nLast reason: ") + $0 } ?? "")
       }
       try store.saveJob(jobs[i])
     }
     if let root = config.local {
       localPackages = (try? store.read([ModelPackage].self, name: "cache-\(root.id).json")) ?? []
-      status[0] = "扫描中"
+      status[0] = L("扫描中", "Scanning")
     }
     if let root = config.remote {
       remotePackages = (try? store.read([ModelPackage].self, name: "cache-\(root.id).json")) ?? []
-      status[1] = "扫描中"
+      status[1] = L("扫描中", "Scanning")
     }
   }
   public func root(_ side: Int) -> LibraryRoot? { side == 0 ? config.local : config.remote }
@@ -88,7 +88,7 @@ public final class Coordinator {
         jobs.removeAll { $0.id == job.id }
       } catch { failures.append("\(job.package.name)：\(error)") }
     }
-    if !failures.isEmpty { errorHandler?("有任务记录没能清理：\n" + failures.joined(separator: "\n")) }
+    if !failures.isEmpty { errorHandler?(L("有任务记录没能清理：\n", "Some task records could not be cleared:\n") + failures.joined(separator: "\n")) }
     onChange?()
   }
   public func busy(_ package: ModelPackage) -> Bool {
@@ -150,14 +150,14 @@ public final class Coordinator {
     }
   }
   private func inUseMessage(_ package: ModelPackage, _ names: [String], action: String) -> String {
-    "\(names.joined(separator: "、")) 正在使用“\(package.name)”，不能\(action)。请先退出该程序或卸载模型。"
+    L("\(names.joined(separator: "、")) 正在使用“\(package.name)”，不能\(action)。请先退出该程序或卸载模型。", "\(names.joined(separator: ", ")) is using “\(package.name)”, so it cannot be \(action). Quit that program or unload the model first.")
   }
   public func refresh() {
     scanGeneration += 1
     let gen = scanGeneration
     let cfg = config
     for side in 0...1 where root(side) != nil {
-      status[side] = "扫描中"
+      status[side] = L("扫描中", "Scanning")
       online[side] = false
     }
     onChange?()
@@ -191,7 +191,7 @@ public final class Coordinator {
             if side == 0 { self.localPackages = packages } else { self.remotePackages = packages }
             self.online[side] = true
             self.volumes[side] = vol
-            self.status[side] = "已连接 · \(packages.count) 个模型"
+            self.status[side] = L("已连接 · \(packages.count) 个模型", "Connected · \(packages.count) models")
             self.onChange?()
             self.refreshUsage()
           }
@@ -200,7 +200,7 @@ public final class Coordinator {
           DispatchQueue.main.async {
             guard gen == self.scanGeneration else { return }
             self.online[side] = false
-            self.status[side] = "未连接：\(reason)"
+            self.status[side] = L("未连接：\(reason)", "Offline: \(reason)")
             self.onChange?()
             if side == 1 { self.autoReconnect() }
           }
@@ -217,7 +217,7 @@ public final class Coordinator {
       url.user == nil, url.password == nil
     else { return }
     // Finder/system authentication owns credentials. One request per launch, no startup blocking or retry loop.
-    status[1] = "未连接 · 正在重连，如有提示请登录"
+    status[1] = L("未连接 · 正在重连，如有提示请登录", "Offline · reconnecting; sign in if prompted")
     onChange?()
     NSWorkspace.shared.open(url)
     DispatchQueue.main.asyncAfter(deadline: .now() + 3) { self.refresh() }
@@ -225,7 +225,7 @@ public final class Coordinator {
   }
   public func configure(_ side: Int, path: String) {
     guard activeID == nil, !operationBusy else {
-      errorHandler?("请先暂停任务，再更换文件夹。")
+      errorHandler?(L("请先暂停任务，再更换文件夹。", "Pause the task before changing the folder."))
       return
     }
     operationBusy = true
@@ -283,7 +283,7 @@ public final class Coordinator {
   /// tasks already created keep the location they were created for.
   public func selectRemote(id: String) {
     guard activeID == nil, !operationBusy else {
-      errorHandler?("请先暂停任务，再切换位置。")
+      errorHandler?(L("请先暂停任务，再切换位置。", "Pause the task before switching location."))
       return
     }
     guard config.smbEndpoint == nil, id != config.remote?.id,
@@ -327,16 +327,16 @@ public final class Coordinator {
   /// on the NAS is touched.
   public func removeRemote(id: String) {
     guard activeID == nil, !operationBusy else {
-      errorHandler?("请先暂停任务，再移除位置。")
+      errorHandler?(L("请先暂停任务，再移除位置。", "Pause the task before removing a location."))
       return
     }
     guard id != config.remote?.id else {
-      errorHandler?("请先切换到其他位置，再移除这个。")
+      errorHandler?(L("请先切换到其他位置，再移除这个。", "Switch to another location before removing this one."))
       return
     }
     guard !jobs.contains(where: { !$0.state.terminal && ($0.source.id == id || $0.destination.id == id) })
     else {
-      errorHandler?("这个位置还有未结束的任务。")
+      errorHandler?(L("这个位置还有未结束的任务。", "This location still has unfinished tasks."))
       return
     }
     var cfg = config
@@ -349,11 +349,11 @@ public final class Coordinator {
   }
   public func enqueue(_ package: ModelPackage, from: Int, targetName: String? = nil) {
     guard let src = root(from), let dst = root(1 - from), online[from], online[1 - from] else {
-      errorHandler?("请先连接两侧。")
+      errorHandler?(L("请先连接两侧。", "Connect both sides first."))
       return
     }
     guard !busy(package) else {
-      errorHandler?("这个模型已有任务在进行。")
+      errorHandler?(L("这个模型已有任务在进行。", "This model already has a task."))
       return
     }
     guard package.issues.isEmpty else {
@@ -362,7 +362,7 @@ public final class Coordinator {
     }
     let users = usersNow(of: package)
     guard users.isEmpty else {
-      errorHandler?(inUseMessage(package, users, action: "移动"))
+      errorHandler?(inUseMessage(package, users, action: L("移动", "moved")))
       refreshUsage()
       return
     }
@@ -645,7 +645,7 @@ public final class Coordinator {
       return
     }
     guard let root = root(side), !paths.isEmpty, !operationBusy, activeID == nil else {
-      errorHandler?("请先暂停任务，再添加模型。")
+      errorHandler?(L("请先暂停任务，再添加模型。", "Pause the task before adding a model."))
       return
     }
     operationBusy = true
@@ -657,23 +657,23 @@ public final class Coordinator {
         let fs = try root.openVerified()
         let relative = try paths.map { p -> String in
           let resolved = URL(fileURLWithPath: p).standardizedFileURL.path
-          guard resolved.hasPrefix(root.path + "/") else { throw ShelfError.message("所选文件必须在当前文件夹内") }
+          guard resolved.hasPrefix(root.path + "/") else { throw ShelfError.message(L("所选文件必须在当前文件夹内", "The selection must be inside the current folder")) }
           return String(resolved.dropFirst(root.path.count + 1))
         }
         let isDir = try relative.count == 1 && fs.stamp(relative[0]).directory
         guard isDir || Set(relative.map(parentPath)).count == 1 else {
-          throw ShelfError.message("几个文件必须在同一文件夹里")
+          throw ShelfError.message(L("几个文件必须在同一文件夹里", "The files must be in the same folder"))
         }
         if !isDir {
           for p in relative where !(try fs.stamp(p).regular) {
-            throw ShelfError.message("只能选普通文件")
+            throw ShelfError.message(L("只能选普通文件", "Only regular files can be selected"))
           }
         }
         var cfg = existing
         let spec = PackageSpec(name: name, paths: relative, directory: isDir, confirmed: true)
         let candidate = try Scanner.inspect(root, spec: spec, fs: fs)
         guard !pending.contains(where: { $0.blocks(candidate) }) else {
-          throw ShelfError.message("所选文件正被未完成的任务使用")
+          throw ShelfError.message(L("所选文件正被未完成的任务使用", "The selection is used by an unfinished task"))
         }
         cfg.registrations[root.id, default: []].append(spec)
         _ = try Scanner.scan(root, registrations: cfg.registrations[root.id] ?? [])
@@ -700,12 +700,12 @@ public final class Coordinator {
       return
     }
     guard let root = root(side), online[side], !busy(package), activeID == nil else {
-      errorHandler?("有任务在进行或未连接，请先暂停任务。")
+      errorHandler?(L("有任务在进行或未连接，请先暂停任务。", "A task is running or the folder is offline. Pause the task first."))
       return
     }
     let users = usersNow(of: package)
     guard users.isEmpty else {
-      errorHandler?(inUseMessage(package, users, action: "删除"))
+      errorHandler?(inUseMessage(package, users, action: L("删除", "deleted")))
       refreshUsage()
       return
     }
@@ -720,7 +720,7 @@ public final class Coordinator {
         self.operationBusy = false
         self.refresh()
         if let error = result.error {
-          self.errorHandler?("删除未完成：\(error)\n剩余内容：\n" + result.remaining.joined(separator: "\n"))
+          self.errorHandler?(L("删除未完成：\(error)\n剩余内容：\n", "Deletion did not finish: \(error)\nRemaining:\n") + result.remaining.joined(separator: "\n"))
         }
         self.schedule()
       }

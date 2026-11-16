@@ -2,6 +2,16 @@ import CSafeFS
 import CryptoKit
 import Foundation
 
+/// Interface language. Chinese unless the app switches it at launch; saved
+/// records and scanner findings stay in Chinese and are translated for display.
+public enum Lang {
+  public static var english = false
+}
+/// The text for the current interface language.
+public func L(_ zh: @autoclosure () -> String, _ en: @autoclosure () -> String) -> String {
+  Lang.english ? en() : zh()
+}
+
 public enum ShelfError: Error, LocalizedError {
   case message(String)
   case posix(String, Int32)
@@ -10,8 +20,8 @@ public enum ShelfError: Error, LocalizedError {
     switch self {
     case .message(let s): return s
     case .posix(let s, let n): return "\(s)：\(String(cString: strerror(n))) (\(n))"
-    case .paused: return "已暂停"
-    case .cancelled: return "已取消"
+    case .paused: return L("已暂停", "Paused")
+    case .cancelled: return L("已取消", "Cancelled")
     }
   }
 }
@@ -112,7 +122,7 @@ public struct LibraryRoot: Codable, Equatable, Identifiable {
   public static func validatePair(_ a: LibraryRoot, _ b: LibraryRoot) throws {
     guard a.path != b.path, !a.path.hasPrefix(b.path + "/"), !b.path.hasPrefix(a.path + "/"),
       !(a.stamp.device == b.stamp.device && a.stamp.inode == b.stamp.inode)
-    else { throw ShelfError.message("本地与 NAS 库不能相同、互相嵌套或指向同一目录。") }
+    else { throw ShelfError.message(L("本地与 NAS 库不能相同、互相嵌套或指向同一目录。", "The Mac and NAS folders cannot be the same or inside one another.")) }
     let af = try a.openVerified()
     let bf = try b.openVerified()
     let currentA = try af.stamp("")
@@ -160,20 +170,20 @@ public enum JobState: String, Codable {
     sourceChanged, cancelled, cleanupPending, temporaryCleanupPending, publicationUnknown
   public var label: String {
     switch self {
-    case .queued: return "排队"
-    case .preflight: return "检查中"
-    case .copying: return "复制中"
-    case .verifying: return "校验中"
-    case .publishing: return "入库中"
-    case .cleaning: return "删除原文件"
-    case .completed: return "完成"
-    case .paused: return "已暂停"
-    case .failed: return "失败"
-    case .sourceChanged: return "原文件有变化"
-    case .cancelled: return "已取消"
-    case .cleanupPending: return "已入库 · 原文件待删除"
-    case .temporaryCleanupPending: return "临时文件待清理"
-    case .publicationUnknown: return "结果待核对"
+    case .queued: return L("排队", "Queued")
+    case .preflight: return L("检查中", "Checking")
+    case .copying: return L("复制中", "Copying")
+    case .verifying: return L("校验中", "Verifying")
+    case .publishing: return L("入库中", "Placing")
+    case .cleaning: return L("删除原文件", "Deleting originals")
+    case .completed: return L("完成", "Done")
+    case .paused: return L("已暂停", "Paused")
+    case .failed: return L("失败", "Failed")
+    case .sourceChanged: return L("原文件有变化", "Originals changed")
+    case .cancelled: return L("已取消", "Cancelled")
+    case .cleanupPending: return L("已入库 · 原文件待删除", "Placed · originals pending deletion")
+    case .temporaryCleanupPending: return L("临时文件待清理", "Temporary files to clean")
+    case .publicationUnknown: return L("结果待核对", "Result needs checking")
     }
   }
   public var terminal: Bool { self == .completed || self == .cancelled }
@@ -211,7 +221,7 @@ public struct TransferJob: Codable, Identifiable {
   /// this label never changes journal state or authorizes source deletion.
   public func displayStateLabel(active: Bool) -> String {
     if published && state == .queued {
-      return active ? "核对目标" : "等待删除原文件"
+      return active ? L("核对目标", "Checking destination") : L("等待删除原文件", "Waiting to delete originals")
     }
     return state.label
   }
@@ -220,8 +230,8 @@ public struct TransferJob: Codable, Identifiable {
   }
   public var memberProgressDescription: String? {
     guard let member = currentMember else { return nil }
-    let amount = currentMemberBytes.map { bytesText(Int64(clamping: $0)) } ?? "未记录"
-    return "当前文件：\(member) · 已复制 \(amount)"
+    let amount = currentMemberBytes.map { bytesText(Int64(clamping: $0)) } ?? L("未记录", "unknown")
+    return L("当前文件：\(member) · 已复制 \(amount)", "Current file: \(member) · \(amount) copied")
   }
   public func direction(localID: String?, remoteID: String?) -> String {
     if let sourceSide { return sourceSide == 0 ? "Mac → NAS" : "NAS → Mac" }

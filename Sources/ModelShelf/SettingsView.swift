@@ -78,7 +78,7 @@ final class SettingsView: FlippedView {
     bounds.fill(using: .sourceOver)
     ShelfStyle.accent.setFill()
     NSBezierPath(ovalIn: NSRect(x: 84, y: 20, width: 9, height: 9)).fill()
-    ("设置" as NSString).draw(
+    (L("设置", "Settings") as NSString).draw(
       at: NSPoint(x: 102, y: 15),
       withAttributes: [.font: NSFont.systemFont(ofSize: 13, weight: .medium), .foregroundColor: NSColor.labelColor, .kern: 3])
     ShelfStyle.hairline.setFill()
@@ -118,7 +118,7 @@ final class SettingsView: FlippedView {
       let dot = SurfaceView(frame: NSRect(x: inset, y: y + rowHeight / 2 - 3.5, width: 7, height: 7))
       dot.radius = 3.5
       dot.fill = ShelfStyle.accent
-      dot.toolTip = "当前位置"
+      dot.toolTip = L("当前位置", "Current location")
       addSubview(dot)
       x += 14
     }
@@ -176,85 +176,86 @@ final class SettingsView: FlippedView {
     let model = main.model
     shown = signature()
     var y: CGFloat = 44
-    section("位置", &y)
+    section(L("位置", "Locations"), &y)
     row(
-      "Mac", detail: model.config.local?.path ?? "未选择",
+      "Mac", detail: model.config.local?.path ?? L("未选择", "Not selected"),
       controls: [
-        ActionButton(model.config.local == nil ? "选择" : "更改", look: .bare) { [weak main] in
+        ActionButton(model.config.local == nil ? L("选择", "Choose") : L("更改", "Change"), look: .bare) { [weak main] in
           main?.choose(0)
           main?.settingsChanged()
         }
       ], &y)
     let locations = model.remoteLocations
     let currentID = model.root(1)?.id
-    if locations.isEmpty { row("NAS", detail: "未添加", controls: [], &y) }
+    if locations.isEmpty { row("NAS", detail: L("未添加", "None added"), controls: [], &y) }
     for location in locations {
       var buttons = [NSView]()
       if location.id != currentID {
         buttons.append(
-          ActionButton("移除", look: .bare) { [weak main] in
+          ActionButton(L("移除", "Remove"), look: .bare) { [weak main] in
             let a = NSAlert()
-            a.messageText = "不再显示这个 NAS 位置？"
-            a.informativeText = "\(location.path)\n\n只移除 ModelShelf 里保存的位置，NAS 上的文件不会被改动或删除。"
-            a.addButton(withTitle: "移除位置")
-            a.addButton(withTitle: "取消")
+            a.messageText = L("移除这个位置？", "Remove this location?")
+            a.informativeText = L("\(location.path)\n\nNAS 上的文件不受影响。", "\(location.path)\n\nFiles on the NAS are not affected.")
+            a.addButton(withTitle: L("移除位置", "Remove Location"))
+            a.addButton(withTitle: L("取消", "Cancel"))
             if a.runModal() == .alertFirstButtonReturn {
               main?.model.removeRemote(id: location.id)
               main?.settingsChanged()
             }
           })
         buttons.append(
-          ActionButton("设为当前", look: .bare) { [weak main] in
+          ActionButton(L("设为当前", "Make Current"), look: .bare) { [weak main] in
             main?.model.selectRemote(id: location.id)
             main?.settingsChanged()
           })
       }
       row(location.displayName, detail: location.path, marked: location.id == currentID, controls: buttons, &y)
     }
-    let add = ActionButton("添加 NAS 位置", symbol: "plus", look: .bare) { [weak main] in
+    let add = ActionButton(L("添加 NAS 位置", "Add NAS Location"), symbol: "plus", look: .bare) { [weak main] in
       main?.choose(1)
       main?.settingsChanged()
     }
-    add.toolTip = "可以保存多个 NAS 位置；拖到 NAS 的模型进入带橙点的当前位置。"
+    add.toolTip = L("可以保存多个 NAS 位置；拖到 NAS 的模型进入带橙点的当前位置。", "Several NAS locations can be saved; models dropped on the NAS go to the current one (orange dot).")
     add.frame = NSRect(x: inset - 8, y: y + 4, width: add.fittingWidth, height: 24)
     addSubview(add)
-    let connect = ActionButton("连接共享", symbol: "network", look: .bare) { [weak main] in main?.connectNAS() }
-    connect.toolTip = "密码由系统保管，应用不保存。"
+    let connect = ActionButton(L("连接共享", "Connect Share"), symbol: "network", look: .bare) { [weak main] in main?.connectNAS() }
+    connect.toolTip = L("密码由系统保管，应用不保存。", "macOS keeps the password; the app does not store it.")
     connect.frame = NSRect(x: add.frame.maxX + 6, y: y + 4, width: connect.fittingWidth, height: 24)
     addSubview(connect)
     y += 44
 
-    section("校验", &y)
+    section(L("校验", "Verification"), &y)
     row(
-      "清理源之前再完整哈希一遍",
-      tip: "无论是否开启：每个文件写入后都会从目标读回做 SHA-256 校验，全部通过后才删除原文件。开启后在删除前把两侧再各校验一遍，更慢。",
-      controls: [toggle(model.config.strictRecheck ?? false, #selector(toggleStrict(_:)), named: "清理源之前再完整哈希一遍")], &y)
+      L("删除原文件前再完整校验一遍", "Verify everything again before deleting originals"),
+      tip: L("无论是否开启：每个文件写入后都会从目标读回做 SHA-256 校验，全部通过后才删除原文件。开启后在删除前把两侧再各校验一遍，更慢。", "Either way, every file is read back from the destination and checked with SHA-256, and originals are deleted only when all pass. When on, both sides are hashed once more before deletion, which is slower."),
+      controls: [toggle(model.config.strictRecheck ?? false, #selector(toggleStrict(_:)), named: L("删除原文件前再完整校验一遍", "Verify everything again before deleting originals"))], &y)
     y += 12
 
-    section("外观", &y)
-    row("皮肤", controls: [popup(Skin.allCases.map(\.title), selected: Skin.allCases.firstIndex(of: Skin.current) ?? 0, #selector(pickSkin(_:)), named: "皮肤")], &y)
-    row("底色", controls: [popup(Backdrop.allCases.map(\.title), selected: Backdrop.allCases.firstIndex(of: Backdrop.current) ?? 0, #selector(pickBackdrop(_:)), named: "底色")], &y)
-    let preview = ActionButton("预览", look: .bare) { [weak main] in
+    section(L("外观", "Appearance"), &y)
+    row(L("语言", "Language"), tip: L("切换后应用会重新打开。", "The app reopens after switching."), controls: [popup(["中文", "English"], selected: Prefs.language == "en" ? 1 : 0, #selector(pickLanguage(_:)), named: L("语言", "Language"))], &y)
+    row(L("皮肤", "Skin"), controls: [popup(Skin.allCases.map(\.title), selected: Skin.allCases.firstIndex(of: Skin.current) ?? 0, #selector(pickSkin(_:)), named: L("皮肤", "Skin"))], &y)
+    row(L("底色", "Background"), controls: [popup(Backdrop.allCases.map(\.title), selected: Backdrop.allCases.firstIndex(of: Backdrop.current) ?? 0, #selector(pickBackdrop(_:)), named: L("底色", "Background"))], &y)
+    let preview = ActionButton(L("预览", "Preview"), look: .bare) { [weak main] in
       main?.window?.makeKeyAndOrderFront(nil)
       main?.playLaunch(preview: true)
     }
-    preview.toolTip = "在主窗口播放一次当前皮肤的开场动画"
-    row("开场动画", controls: [toggle(Prefs.launchAnimation, #selector(toggleLaunch(_:)), named: "开场动画"), preview], &y)
+    preview.toolTip = L("在主窗口播放一次当前皮肤的开场动画", "Play the opening animation of the current skin once")
+    row(L("开场动画", "Opening animation"), controls: [toggle(Prefs.launchAnimation, #selector(toggleLaunch(_:)), named: L("开场动画", "Opening animation")), preview], &y)
     row(
-      "空闲时显示状态页", tip: "有任务在搬运时不会自动切换。",
+      L("空闲时显示状态页", "Show status page when idle"), tip: L("有任务在搬运时不会自动切换。", "Never switches while a task is running."),
       controls: [
         popup(
-          ["不显示"] + idleChoices.map { "\(Int($0)) 分钟后" },
+          [L("不显示", "Never")] + idleChoices.map { L("\(Int($0)) 分钟后", "After \(Int($0)) min") },
           selected: Prefs.idleDashboard ? 1 + (idleChoices.firstIndex(of: Prefs.idleMinutes) ?? 1) : 0,
-          #selector(pickIdle(_:)), named: "空闲时显示状态页")
+          #selector(pickIdle(_:)), named: L("空闲时显示状态页", "Show status page when idle"))
       ], &y)
     y += 12
 
-    section("菜单栏", &y)
-    row("显示", controls: [toggle(Prefs.menuBar, #selector(toggleMenuBar(_:)), named: "在菜单栏显示")], &y)
+    section(L("菜单栏", "Menu bar"), &y)
+    row(L("显示", "Show"), controls: [toggle(Prefs.menuBar, #selector(toggleMenuBar(_:)), named: L("在菜单栏显示", "Show in menu bar"))], &y)
     row(
-      "关闭窗口后继续运行", tip: "关闭后，关掉窗口就退出应用。",
-      controls: [toggle(Prefs.keepRunning, #selector(toggleKeep(_:)), enabled: Prefs.menuBar, named: "关闭窗口后继续运行")], &y)
+      L("关闭窗口后继续运行", "Keep running after the window closes"), tip: L("关闭后，关掉窗口就退出应用。", "When off, closing the window quits the app."),
+      controls: [toggle(Prefs.keepRunning, #selector(toggleKeep(_:)), enabled: Prefs.menuBar, named: L("关闭窗口后继续运行", "Keep running after the window closes"))], &y)
     y += 8
     let column = (width - inset * 2) / 3
     for (i, choice) in Prefs.menuChoices.enumerated() {
@@ -264,20 +265,21 @@ final class SettingsView: FlippedView {
         Prefs.menuItems = chosen
         (NSApp.delegate as? AppDelegate)?.menuBar?.update()
       }
+      word.toolTip = Prefs.menuHelp[choice.key]
       word.enabled = Prefs.menuBar
       word.frame = NSRect(x: inset + CGFloat(i % 3) * column, y: y + CGFloat(i / 3) * 28, width: column - 8, height: 24)
       addSubview(word)
     }
     y += CGFloat((Prefs.menuChoices.count + 2) / 3) * 28 + 14
 
-    section("删除", &y)
+    section(L("删除", "Deletion"), &y)
     row(
-      "NAS 上删除的文件",
-      tip: "包括删除的模型，以及搬回 Mac 后在 NAS 上清掉的原文件。直接删除会把 NAS 回收站里的副本也清掉，空间立即释放；NAS 没开回收站时两种选择没有区别。",
-      controls: [popup(["直接删除", "留在 NAS 回收站"], selected: (model.config.nasRecycle ?? false) ? 1 : 0, #selector(pickRecycle(_:)), named: "NAS 上删除的文件")], &y)
+      L("NAS 上删除的文件", "Files deleted on the NAS"),
+      tip: L("包括删除的模型，以及搬回 Mac 后在 NAS 上清掉的原文件。直接删除会把 NAS 回收站里的副本也清掉，空间立即释放；NAS 没开回收站时两种选择没有区别。", "Covers deleted models and originals removed from the NAS after moving to the Mac. Deleting outright also clears the copy in the NAS recycle bin and frees the space at once; without a NAS recycle bin the two choices are the same."),
+      controls: [popup([L("直接删除", "Delete outright"), L("留在 NAS 回收站", "Keep in NAS recycle bin")], selected: (model.config.nasRecycle ?? false) ? 1 : 0, #selector(pickRecycle(_:)), named: L("NAS 上删除的文件", "Files deleted on the NAS"))], &y)
     row(
-      "待恢复记录", tip: "在 Mac 上删除的模型进入系统废纸篓，可以从这里放回原位。",
-      controls: [ActionButton("查看", look: .bare) { [weak main] in main?.recoveryPicker() }], &y)
+      L("待恢复记录", "Restorable deletions"), tip: L("在 Mac 上删除的模型进入系统废纸篓，可以从这里放回原位。", "Models deleted on the Mac go to the Trash and can be put back from here."),
+      controls: [ActionButton(L("查看", "View"), look: .bare) { [weak main] in main?.recoveryPicker() }], &y)
 
     preferredHeight = y + 24
     if let window, abs(window.contentLayoutRect.height - preferredHeight) > 0.5 || abs(frame.height - preferredHeight) > 0.5 {
@@ -305,6 +307,12 @@ final class SettingsView: FlippedView {
   @objc private func pickSkin(_ sender: NSPopUpButton) {
     Skin.current = Skin.allCases[max(0, sender.indexOfSelectedItem)]
     main?.applySkin()
+  }
+  @objc private func pickLanguage(_ sender: NSPopUpButton) {
+    let chosen = sender.indexOfSelectedItem == 1 ? "en" : "zh"
+    guard chosen != Prefs.language else { return }
+    Prefs.language = chosen
+    (NSApp.delegate as? AppDelegate)?.relaunch()
   }
   @objc private func pickBackdrop(_ sender: NSPopUpButton) {
     Backdrop.current = Backdrop.allCases[max(0, sender.indexOfSelectedItem)]

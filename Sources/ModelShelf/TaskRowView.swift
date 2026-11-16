@@ -15,7 +15,7 @@ enum TaskMessageTone: String {
 /// The five stages of a move, so one progress number never hides whether the
 /// task is copying, verifying or cleaning the source.
 final class PhaseStrip: NSView {
-  static let names = ["检查", "复制", "校验", "入库", "清理"]
+  static let names = [L("检查", "Check"), L("复制", "Copy"), L("校验", "Verify"), L("入库", "Place"), L("清理", "Clean")]
   /// Index of the stage in progress; `names.count` when everything is done.
   var current = -1 { didSet { needsDisplay = true } }
   var color: NSColor = ShelfStyle.accent { didSet { needsDisplay = true } }
@@ -66,13 +66,13 @@ final class TaskRowView: SurfaceView {
     infoButton = ActionButton("", symbol: "info.circle", look: .bare, {})
     pauseButton = ActionButton("", look: .accent, {})
     cancelButton = ActionButton("", {})
-    renameButton = ActionButton("改名", symbol: "pencil", {})
+    renameButton = ActionButton(L("改名", "Rename"), symbol: "pencil", {})
     super.init(frame: .zero)
     radius = 14
     fill = ShelfStyle.surface
     stroke = ShelfStyle.hairline
-    infoButton.toolTip = "任务详情"
-    infoButton.setAccessibilityLabel("详情")
+    infoButton.toolTip = L("任务详情", "Task details")
+    infoButton.setAccessibilityLabel(L("详情", "Details"))
     infoButton.actionBlock = { [weak self] in self?.details() }
     pauseButton.actionBlock = { [weak self] in self?.pauseOrResume() }
     cancelButton.actionBlock = { [weak self] in self?.cancel() }
@@ -113,39 +113,39 @@ final class TaskRowView: SurfaceView {
     if job.state == .copying && job.rate > 0 {
       let seconds =
         Double(job.package.size - min(job.completedBytes, job.package.size)) / job.rate
-      speed = "\(bytesText(Int64(job.rate)))/s · 剩余 \(durationText(seconds))"
+      speed = L("\(bytesText(Int64(job.rate)))/s · 剩余 \(durationText(seconds))", "\(bytesText(Int64(job.rate)))/s · \(durationText(seconds)) left")
     } else if publicationUncertain {
-      speed = publishing ? "入库中" : active || finishing ? "核对中" : "结果待核对"
+      speed = publishing ? L("入库中", "Placing") : active || finishing ? L("核对中", "Checking") : L("结果待核对", "Result needs checking")
     } else if cleanupPending {
-      speed = active ? "正在删除原文件" : "已入库 · 原文件待删除"
+      speed = active ? L("正在删除原文件", "Deleting originals") : L("已入库 · 原文件待删除", "Placed · originals pending deletion")
     } else if temporaryCleanup {
-      speed = "临时文件待清理"
+      speed = L("临时文件待清理", "Temporary files to clean")
     } else if job.state == .completed {
       let total = job.copySeconds + job.verifySeconds
       speed =
         total > 0
-        ? "复制 \(String(format: "%.1f", job.copySeconds)) 秒 · 校验 \(String(format: "%.1f", job.verifySeconds)) 秒"
+        ? L("复制 \(String(format: "%.1f", job.copySeconds)) 秒 · 校验 \(String(format: "%.1f", job.verifySeconds)) 秒", "copy \(String(format: "%.1f", job.copySeconds)) s · verify \(String(format: "%.1f", job.verifySeconds)) s")
  + (job.copySeconds > 0.05 && job.package.size >= 1 << 20
-            ? " · 平均 \(bytesText(Int64(Double(job.package.size) / job.copySeconds)))/s" : "")
+            ? L(" · 平均 \(bytesText(Int64(Double(job.package.size) / job.copySeconds)))/s", " · avg \(bytesText(Int64(Double(job.package.size) / job.copySeconds)))/s") : "")
         : job.state.label
     } else if job.state.terminal {
       speed = job.state.label
     } else if job.state == .verifying {
-      speed = "校验中"
+      speed = L("校验中", "Verifying")
     } else {
-      speed = "等待"
+      speed = L("等待", "Waiting")
     }
     progressField.stringValue =
       "\(direction) · \(copied) · \(speed)"
-      + (cleanupPending ? " · 已删除 \(job.cleaned.count)/\(job.package.members.count)" : "")
+      + (cleanupPending ? L(" · 已删除 \(job.cleaned.count)/\(job.package.members.count)", " · deleted \(job.cleaned.count)/\(job.package.members.count)") : "")
     progressField.toolTip = progressField.stringValue
     let message: String
     if publicationUncertain {
-      message = "两边的文件都还在，请先核对结果。"
+      message = L("两边的文件都还在，请先核对结果。", "Both copies are still there. Check the result first.")
     } else if cleanupPending {
-      message = "模型已入库，原文件还没删完。继续后会先核对再删除。"
+      message = L("模型已入库，原文件还没删完。继续后会先核对再删除。", "The model is in place but some originals remain. Continuing checks first, then deletes.")
     } else {
-      message = job.error ?? job.memberProgressDescription ?? "目标：\(job.finalPath)"
+      message = job.error ?? job.memberProgressDescription ?? L("目标：\(job.finalPath)", "To: \(job.finalPath)")
     }
     // A persisted message can be an ordinary pause/restart notice. Its presence
     // alone does not mean failure; retain the full reason in the text and tooltip.
@@ -191,24 +191,24 @@ final class TaskRowView: SurfaceView {
 
     let primaryTitle: String
     if publicationUncertain {
-      primaryTitle = publishing ? "入库中…" : active || finishing ? "核对中…" : "核对结果"
+      primaryTitle = publishing ? L("入库中…", "Placing…") : active || finishing ? L("核对中…", "Checking…") : L("核对结果", "Check Result")
     } else if finishing {
-      primaryTitle = "处理中…"
+      primaryTitle = L("处理中…", "Working…")
     } else if cleanupPending {
-      primaryTitle = active ? "暂停" : "继续清理"
+      primaryTitle = active ? L("暂停", "Pause") : L("继续清理", "Continue Cleanup")
     } else if temporaryCleanup {
-      primaryTitle = "清理临时文件"
+      primaryTitle = L("清理临时文件", "Clean Temporary Files")
     } else {
-      primaryTitle = active ? "暂停" : job.state == .failed ? "重试" : "继续"
+      primaryTitle = active ? L("暂停", "Pause") : job.state == .failed ? L("重试", "Retry") : L("继续", "Continue")
     }
     pauseButton.title = primaryTitle
-    cancelButton.title = job.published ? "停止清理" : "取消"
+    cancelButton.title = job.published ? L("停止清理", "Stop Cleanup") : L("取消", "Cancel")
     pauseButton.isHidden = job.state.terminal
     pauseButton.isEnabled = !finishing && !(publicationUncertain && active)
     pauseButton.toolTip =
       publicationUncertain
-      ? "只核对，不会重复写入或删除"
-      : cleanupPending ? "先核对目标，再删除原文件" : primaryTitle
+      ? L("只核对，不会重复写入或删除", "Checks only; nothing is written again or deleted")
+      : cleanupPending ? L("先核对目标，再删除原文件", "Checks the destination, then deletes the originals") : primaryTitle
     pauseButton.setAccessibilityLabel(primaryTitle)
     cancelButton.isHidden =
       job.state.terminal || publicationUncertain || cleanupPending || temporaryCleanup
@@ -217,7 +217,7 @@ final class TaskRowView: SurfaceView {
       job.state.terminal || publicationUncertain || cleanupPending || active || finishing
       || temporaryCleanup
     for view in [phases, progress, messageField] as [NSView] { view.isHidden = compact }
-    setAccessibilityLabel("任务 \(job.package.name)，\(direction)，\(stateLabel)")
+    setAccessibilityLabel(L("任务 \(job.package.name)，\(direction)，\(stateLabel)", "Task \(job.package.name), \(direction), \(stateLabel)"))
     needsLayout = true
   }
   /// Which of the five stages a task is in (or stopped in).

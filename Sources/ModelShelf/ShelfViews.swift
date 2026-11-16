@@ -6,12 +6,12 @@ enum Backdrop: String, CaseIterable {
   case auto, fog, mist, graphite, forest, ocean
   var title: String {
     switch self {
-    case .auto: return "跟随系统"
-    case .fog: return "雾灰"
-    case .mist: return "雾蓝"
-    case .graphite: return "石墨"
-    case .forest: return "墨绿"
-    case .ocean: return "深海"
+    case .auto: return L("跟随系统", "System")
+    case .fog: return L("雾灰", "Fog")
+    case .mist: return L("雾蓝", "Mist")
+    case .graphite: return L("石墨", "Graphite")
+    case .forest: return L("墨绿", "Forest")
+    case .ocean: return L("深海", "Ocean")
     }
   }
   /// nil follows the system; otherwise the window is pinned to light or dark.
@@ -206,8 +206,8 @@ enum Skin: String, CaseIterable {
   case books, cartridge
   var title: String {
     switch self {
-    case .books: return "书架"
-    case .cartridge: return "卡带"
+    case .books: return L("书架", "Books")
+    case .cartridge: return L("卡带", "Cartridges")
     }
   }
   static var current: Skin {
@@ -305,7 +305,7 @@ final class CardView: NSView, NSDraggingSource {
     brief = first
     let kind = package.kind
     shortKind =
-      kind.contains("MLX") ? "MLX" : kind.contains("分片") ? "GGUF 分片" : kind.contains("GGUF") ? "GGUF" : "文件"
+      kind.contains("MLX") ? "MLX" : kind.contains("分片") ? L("GGUF 分片", "GGUF split") : kind.contains("GGUF") ? "GGUF" : L("文件", "Files")
     stateField = label(first, size: 9.5, color: .white)
     stateField.font = .systemFont(ofSize: 9.5, weight: .semibold)
     stateField.drawsBackground = true
@@ -318,18 +318,18 @@ final class CardView: NSView, NSDraggingSource {
     cover.kind = package.kind
     cover.gray = !package.issues.isEmpty || tone == .offline
     detailsButton = ActionButton("", symbol: "list.bullet", look: .overlay, details)
-    detailsButton.toolTip = "文件列表"
-    detailsButton.setAccessibilityLabel("文件列表")
+    detailsButton.toolTip = L("文件列表", "Files")
+    detailsButton.setAccessibilityLabel(L("文件列表", "Files"))
     menuButton = ActionButton("", symbol: "ellipsis", look: .overlay, {})
-    menuButton.toolTip = "更多"
-    menuButton.setAccessibilityLabel("更多")
+    menuButton.toolTip = L("更多", "More")
+    menuButton.setAccessibilityLabel(L("更多", "More"))
     let compact = skin == .books
     moveButton = ActionButton(
       compact ? "" : (side == 0 ? "NAS" : "Mac"), symbol: side == 0 ? "arrow.right" : "arrow.left",
       look: .accent, move)
     if side == 0 && !compact { moveButton.imagePosition = .imageTrailing }
-    moveButton.toolTip = side == 0 ? "移到 NAS" : "移到 Mac"
-    moveButton.setAccessibilityLabel(side == 0 ? "移到 NAS" : "移到 Mac")
+    moveButton.toolTip = side == 0 ? L("移到 NAS", "Move to NAS") : L("移到 Mac", "Move to Mac")
+    moveButton.setAccessibilityLabel(side == 0 ? L("移到 NAS", "Move to NAS") : L("移到 Mac", "Move to Mac"))
     super.init(frame: NSRect(origin: .zero, size: moduleSize))
     wantsLayer = true
     for field in [titleField, stateField, sizeField] {
@@ -351,11 +351,11 @@ final class CardView: NSView, NSDraggingSource {
     let formatter = DateFormatter()
     formatter.dateFormat = "yyyy-MM-dd HH:mm"
     toolTip =
-      "\(package.name)\n\(package.kind) · \(bytesText(Int64(package.size))) · \(package.members.count) 个文件 · \(formatter.string(from: package.modified))\n\(state)"
+      L("\(package.name)\n\(package.kind) · \(bytesText(Int64(package.size))) · \(package.members.count) 个文件 · \(formatter.string(from: package.modified))\n\(state)", "\(package.name)\n\(coreText(package.kind)) · \(bytesText(Int64(package.size))) · \(package.members.count) files · \(formatter.string(from: package.modified))\n\(state)")
     setAccessibilityElement(true)
     setAccessibilityRole(.group)
     setAccessibilityLabel(
-      "\(side==0 ? "Mac":"NAS") 模型 \(package.name)，\(package.members.count) 个文件，\(state)")
+      L("\(side==0 ? "Mac":"NAS") 模型 \(package.name)，\(package.members.count) 个文件，\(state)", "\(side==0 ? "Mac":"NAS") model \(package.name), \(package.members.count) files, \(state)"))
     restyle()
   }
   required init?(coder: NSCoder) { fatalError() }
@@ -615,9 +615,10 @@ final class CardView: NSView, NSDraggingSource {
     if let progress, !receiving {
       caption = "\(Int((min(1, max(0, progress)) * 100).rounded(.down)))%"
     } else if tone == .ready {
-      caption = w < 64 ? shortKind.replacingOccurrences(of: "GGUF 分片", with: "分片") : shortKind
+      caption = w < 64 && package.kind.contains("分片") ? L("分片", "Split") : shortKind
     } else {
-      caption = brief.contains("使用中") && w < 90 ? "使用中" : brief.hasPrefix("可能已载入") && w < 120 ? "可能已载入" : brief
+      let inUse = L("使用中", "in use"), loaded = L("可能已载入", "May be loaded")
+      caption = brief.contains(inUse) && w < 90 ? L("使用中", "In use") : brief.hasPrefix(loaded) && w < 120 ? loaded : brief
     }
     text(
       caption, in: NSRect(x: 2, y: 18.5, width: w - 4, height: 12),
@@ -747,14 +748,14 @@ final class CardView: NSView, NSDraggingSource {
   func showMenu() {
     let menu = NSMenu()
     menu.autoenablesItems = false
-    menu.addItem(ActionItem("文件列表", symbol: "list.bullet", showDetails))
+    menu.addItem(ActionItem(L("文件列表", "Files"), symbol: "list.bullet", showDetails))
     let moving = ActionItem(
-      side == 0 ? "移到 NAS" : "移到 Mac", symbol: side == 0 ? "arrow.right" : "arrow.left", move)
+      side == 0 ? L("移到 NAS", "Move to NAS") : L("移到 Mac", "Move to Mac"), symbol: side == 0 ? "arrow.right" : "arrow.left", move)
     moving.isEnabled = dragEnabled
     menu.addItem(moving)
-    if let reveal { menu.addItem(ActionItem("在访达中显示", symbol: "folder", reveal)) }
+    if let reveal { menu.addItem(ActionItem(L("在访达中显示", "Show in Finder"), symbol: "folder", reveal)) }
     menu.addItem(.separator())
-    let deleting = ActionItem("删除…", symbol: "trash", delete)
+    let deleting = ActionItem(L("删除…", "Delete…"), symbol: "trash", delete)
     deleting.isEnabled = dragEnabled
     menu.addItem(deleting)
     menu.popUp(positioning: nil, at: NSPoint(x: menuButton.frame.minX, y: menuButton.frame.maxY + 4), in: self)
@@ -866,7 +867,7 @@ final class ShelfScroll: NSScrollView {
 /// One library (Mac or NAS) as a shelf: a header line and one row of modules.
 final class LibraryPanel: SurfaceView {
   let side: Int, titleField: NSTextField, statusPill = Pill(),
-    statusField = label("未配置", size: ShelfStyle.captionSize, color: .secondaryLabelColor),
+    statusField = label(L("未配置", "Not set"), size: ShelfStyle.captionSize, color: .secondaryLabelColor),
     pathField = label("", size: ShelfStyle.captionSize, color: .secondaryLabelColor),
     capacityField = label("", size: ShelfStyle.captionSize, color: .secondaryLabelColor),
     countField = label("", size: ShelfStyle.captionSize, color: .secondaryLabelColor),
@@ -886,25 +887,25 @@ final class LibraryPanel: SurfaceView {
     self.side = side
     titleField = label(side == 0 ? "MAC" : "NAS", size: 14, bold: true)
     titleField.font = ShelfStyle.mono(14, .bold)
-    chooseButton = ActionButton("文件夹", symbol: "folder", choose)
-    chooseButton.toolTip = side == 0 ? "更换放模型的文件夹" : "添加 NAS 文件夹"
-    chooseButton.setAccessibilityLabel("选择文件夹")
-    registerButton = ActionButton("添加", symbol: "plus", register)
-    registerButton.toolTip = "把一个文件夹或几个文件当作一个模型"
-    registerButton.setAccessibilityLabel("添加模型")
+    chooseButton = ActionButton(L("文件夹", "Folder"), symbol: "folder", choose)
+    chooseButton.toolTip = side == 0 ? L("更换放模型的文件夹", "Change the model folder") : L("添加 NAS 文件夹", "Add a NAS folder")
+    chooseButton.setAccessibilityLabel(L("选择文件夹", "Choose folder"))
+    registerButton = ActionButton(L("添加", "Add"), symbol: "plus", register)
+    registerButton.toolTip = L("把一个文件夹或几个文件当作一个模型", "Treat a folder or several files as one model")
+    registerButton.setAccessibilityLabel(L("添加模型", "Add model"))
     emptyButton = ActionButton(
-      side == 0 ? "选择文件夹…" : "选择 NAS 文件夹…", symbol: "folder.badge.plus", look: .accent,
+      side == 0 ? L("选择文件夹…", "Choose Folder…") : L("选择 NAS 文件夹…", "Choose NAS Folder…"), symbol: "folder.badge.plus", look: .accent,
       choose)
     super.init(frame: .zero)
     radius = 12
     if side == 1 {
-      let button = ActionButton("位置", symbol: "chevron.up.chevron.down") { [weak self] in
+      let button = ActionButton(L("位置", "Location"), symbol: "chevron.up.chevron.down") { [weak self] in
         guard let self, let button = self.locationButton, let menu = self.locationMenu?() else { return }
         menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.height + 4), in: button)
       }
       button.imagePosition = .imageTrailing
-      button.toolTip = "切换 NAS 位置"
-      button.setAccessibilityLabel("切换 NAS 位置")
+      button.toolTip = L("切换 NAS 位置", "Switch NAS location")
+      button.setAccessibilityLabel(L("切换 NAS 位置", "Switch NAS location"))
       locationButton = button
       addSubview(button)
     }
@@ -1032,13 +1033,13 @@ final class LibraryPanel: SurfaceView {
   override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation { feedback(sender) }
   func feedback(_ sender: NSDraggingInfo) -> NSDragOperation {
     guard let token = sender.draggingPasteboard.string(forType: dragType) else {
-      return rejectDropFeedback("只能拖动书架上的模型")
+      return rejectDropFeedback(L("只能拖动书架上的模型", "Only models from a shelf can be dropped here"))
     }
     let parts = token.split(separator: "|", maxSplits: 1, omittingEmptySubsequences: false)
     guard parts.count == 2, let sourceSide = Int(parts[0]), [0, 1].contains(sourceSide),
       !parts[1].isEmpty
     else {
-      return rejectDropFeedback("请重新拖动")
+      return rejectDropFeedback(L("请重新拖动", "Please drag again"))
     }
     guard sourceSide != side else {
       // Dragging over its own shelf is not an error worth a red banner.
@@ -1048,7 +1049,7 @@ final class LibraryPanel: SurfaceView {
     guard let text = preview?(token, side) else {
       return rejectDropFeedback(
         rejectionReason?(token, side)
-          ?? "现在不能移动")
+          ?? L("现在不能移动", "Cannot move right now"))
     }
     showDropFeedback(text, accepting: true)
     return .move

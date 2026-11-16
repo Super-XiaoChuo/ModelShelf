@@ -184,7 +184,7 @@ final class LaunchOverlay: NSView {
       self.centered("MODELSHELF", self.serif(58, .semibold), cream, kern: 11, midX: midX, y: rect.midY - 34)
       cream.withAlphaComponent(0.5).setFill()
       NSRect(x: midX - 120, y: rect.midY - 52, width: 240, height: 1).fill()
-      self.centered("模 型 书 架", .systemFont(ofSize: 17, weight: .regular), cream.withAlphaComponent(0.85), kern: 6, midX: midX, y: rect.midY - 92)
+      self.centered(L("模 型 书 架", "M O D E L   S H E L F"), .systemFont(ofSize: 17, weight: .regular), cream.withAlphaComponent(0.85), kern: 6, midX: midX, y: rect.midY - 92)
       ShelfStyle.accent.setFill()
       NSBezierPath(ovalIn: NSRect(x: midX - 4, y: field.minY + 44, width: 8, height: 8)).fill()
       self.centered("MAC ⇄ NAS · SHA-256", .monospacedSystemFont(ofSize: 10.5, weight: .regular), cream.withAlphaComponent(0.55), kern: 3, midX: midX, y: field.minY + 22)
@@ -236,7 +236,7 @@ final class LaunchOverlay: NSView {
       ("MODELSHELF" as NSString).draw(
         at: NSPoint(x: label.minX + 16, y: label.minY + 62),
         withAttributes: [.font: NSFont.monospacedSystemFont(ofSize: 31, weight: .bold), .foregroundColor: navy, .kern: 5])
-      ("Mac ⇄ NAS · 逐文件 SHA-256 校验" as NSString).draw(
+      (L("Mac ⇄ NAS · 逐文件 SHA-256 校验", "Mac ⇄ NAS · SHA-256 verified") as NSString).draw(
         at: NSPoint(x: label.minX + 17, y: label.minY + 38),
         withAttributes: [.font: NSFont.systemFont(ofSize: 12), .foregroundColor: navy.withAlphaComponent(0.7)])
       // Barcode.
@@ -337,16 +337,16 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
     let s = StatsHub.shared.latest, space = StatsHub.shared.space
     var parts = [String]()
     if let job = model.jobs.first(where: { $0.id == model.activeID }) {
-      parts.append("搬运 \(percentText(Double(job.completedBytes) / Double(max(1, job.package.size))))")
+      parts.append("MOVE \(percentText(Double(job.completedBytes) / Double(max(1, job.package.size))))")
     }
     for key in Prefs.menuChoices.map(\.key) where Prefs.menuItems.contains(key) {
       switch key {
       case "cpu": parts.append("CPU \(percentText(s.cpu))")
-      case "mem": parts.append("内存 \(percentText(s.memoryTotal > 0 ? Double(s.memoryUsed) / Double(s.memoryTotal) : 0))")
+      case "mem": parts.append("MEM \(percentText(s.memoryTotal > 0 ? Double(s.memoryUsed) / Double(s.memoryTotal) : 0))")
       case "net": parts.append("↑\(rateText(s.netOut)) ↓\(rateText(s.netIn))")
       case "mac": if let free = space[0]?.free { parts.append("Mac \(bytesText(Int64(free)))") }
       case "nas": if let free = space[1]?.free, model.online[1] { parts.append("NAS \(bytesText(Int64(free)))") }
-      case "use": parts.append("使用中 \(model.localPackages.filter { !model.users(of: $0).isEmpty }.count)")
+      case "use": parts.append("USE \(model.localPackages.filter { !model.users(of: $0).isEmpty }.count)")
       default: break
       }
     }
@@ -364,20 +364,20 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
       menu.addItem(row)
     }
     info("CPU", percentText(s.cpu))
-    info("内存", "\(bytesText(Int64(s.memoryUsed))) / \(bytesText(Int64(s.memoryTotal)))")
-    info("网络", "↑ \(rateText(s.netOut))B/s   ↓ \(rateText(s.netIn))B/s")
-    if let mac = space[0] { info("Mac 可用", bytesText(Int64(mac.free))) }
-    if model.online[1], let nas = space[1] { info("NAS 可用", bytesText(Int64(nas.free))) }
+    info(L("内存", "Memory"), "\(bytesText(Int64(s.memoryUsed))) / \(bytesText(Int64(s.memoryTotal)))")
+    info(L("网络", "Network"), "↑ \(rateText(s.netOut))B/s   ↓ \(rateText(s.netIn))B/s")
+    if let mac = space[0] { info(L("Mac 可用", "Mac free"), bytesText(Int64(mac.free))) }
+    if model.online[1], let nas = space[1] { info(L("NAS 可用", "NAS free"), bytesText(Int64(nas.free))) }
     let held = model.localPackages.filter { !model.users(of: $0).isEmpty }
-    info("使用中的模型", held.isEmpty ? "没有" : held.map(\.name).joined(separator: "、"))
+    info(L("使用中的模型", "Models in use"), held.isEmpty ? L("没有", "None") : held.map(\.name).joined(separator: "、"))
     if let job = model.jobs.first(where: { $0.id == model.activeID }) {
-      info("正在搬运", "\(job.package.name) · \(percentText(Double(job.completedBytes) / Double(max(1, job.package.size))))")
+      info(L("正在搬运", "Moving"), "\(job.package.name) · \(percentText(Double(job.completedBytes) / Double(max(1, job.package.size))))")
     }
     menu.addItem(.separator())
-    menu.addItem(ActionItem("书架", symbol: "books.vertical") { [weak self] in self?.openShelves?() })
-    menu.addItem(ActionItem("状态页", symbol: "gauge.with.dots.needle.33percent") { [weak self] in self?.openDashboard?() })
-    menu.addItem(ActionItem("设置…", symbol: "gearshape") { [weak self] in self?.openSettings?() })
+    menu.addItem(ActionItem(L("书架", "Shelves"), symbol: "books.vertical") { [weak self] in self?.openShelves?() })
+    menu.addItem(ActionItem(L("状态页", "Status"), symbol: "gauge.with.dots.needle.33percent") { [weak self] in self?.openDashboard?() })
+    menu.addItem(ActionItem(L("设置…", "Settings…"), symbol: "gearshape") { [weak self] in self?.openSettings?() })
     menu.addItem(.separator())
-    menu.addItem(NSMenuItem(title: "退出 ModelShelf", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+    menu.addItem(NSMenuItem(title: L("退出 ModelShelf", "Quit ModelShelf"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
   }
 }

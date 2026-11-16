@@ -4,6 +4,22 @@ import ModelShelfDesktop
 
 /// Preferences added with the launch animation, the dashboard and the menu bar item.
 enum Prefs {
+  /// "zh" or "en"; until chosen, follows the system language.
+  static var language: String {
+    get {
+      UserDefaults.standard.string(forKey: "language")
+        ?? ((Locale.preferredLanguages.first ?? "zh").hasPrefix("zh") ? "zh" : "en")
+    }
+    set { UserDefaults.standard.set(newValue, forKey: "language") }
+  }
+  /// What each menu bar abbreviation stands for.
+  static var menuHelp: [String: String] {
+    [
+      "cpu": L("CPU 占用", "CPU load"), "mem": L("内存占用", "Memory used"),
+      "net": L("网络速度", "Network speed"), "mac": L("Mac 可用空间", "Free space on the Mac"),
+      "nas": L("NAS 可用空间", "Free space on the NAS"), "use": L("使用中的模型数", "Models in use"),
+    ]
+  }
   private static func flag(_ key: String, default value: Bool) -> Bool {
     UserDefaults.standard.object(forKey: key) == nil ? value : UserDefaults.standard.bool(forKey: key)
   }
@@ -30,8 +46,8 @@ enum Prefs {
     set { UserDefaults.standard.set(newValue, forKey: "keepRunning") }
   }
   static let menuChoices: [(key: String, title: String)] = [
-    ("cpu", "CPU 占用"), ("mem", "内存占用"), ("net", "网络速度"), ("mac", "Mac 可用空间"),
-    ("nas", "NAS 可用空间"), ("use", "使用中的模型数"),
+    ("cpu", "CPU"), ("mem", "MEM"), ("net", "NET"), ("mac", "MAC"),
+    ("nas", "NAS"), ("use", "USE"),
   ]
   static var menuItems: [String] {
     get { UserDefaults.standard.stringArray(forKey: "menuItems") ?? ["cpu", "mem"] }
@@ -111,7 +127,7 @@ final class DashboardView: NSView {
   init(model: Coordinator) {
     self.model = model
     super.init(frame: .zero)
-    setAccessibilityLabel("系统状态")
+    setAccessibilityLabel(L("系统状态", "System status"))
   }
   required init?(coder: NSCoder) { fatalError() }
   override func mouseDown(with event: NSEvent) {
@@ -197,10 +213,10 @@ final class DashboardView: NSView {
     let peak = max(1e5, (hub.inHistory + hub.outHistory).max() ?? 0)
     var rows: [(String, String, String, [Double], Double, [Double]?)] = [
       ("CPU", "\(Int((s.cpu * 100).rounded()))", "%", hub.cpuHistory, 1, nil),
-      ("内存", "\(Int((memory * 100).rounded()))", "%", hub.memoryHistory, 1, nil),
+      (L("内存", "MEM"), "\(Int((memory * 100).rounded()))", "%", hub.memoryHistory, 1, nil),
     ]
     if let gpu = s.gpu { rows.append(("GPU", "\(Int((gpu * 100).rounded()))", "%", hub.gpuHistory, 1, nil)) }
-    rows.append(("网络", rateText(s.netOut), "B/s", hub.outHistory, peak, hub.inHistory))
+    rows.append((L("网络", "NET"), rateText(s.netOut), "B/s", hub.outHistory, peak, hub.inHistory))
     let top: CGFloat = 76, lower = max(190, h * 0.27)
     let rowHeight = (h - top - lower - 20) / CGFloat(rows.count)
     let numberSize = min(58, rowHeight * 0.44)
@@ -230,7 +246,7 @@ final class DashboardView: NSView {
     ShelfStyle.hairline.setFill()
     NSRect(x: left, y: baseY, width: right - left, height: 1).fill()
     let storageX = left + (right - left) * 0.68
-    caption("运行中的模型", NSPoint(x: left, y: baseY + 22))
+    caption(L("运行中的模型", "Running models"), NSPoint(x: left, y: baseY + 22))
     // Held open by a program, then those a running program has probably loaded.
     var held = [(ModelPackage?, String, String)]()
     for package in model.localPackages {
@@ -241,17 +257,17 @@ final class DashboardView: NSView {
       }.joined(separator: "，")))
     }
     for package in model.localPackages where model.processes(of: package).isEmpty {
-      if let runtime = model.loadedBy(package).first { held.append((package, package.name, "可能在 \(runtime.name) \(gb(runtime.footprint))")) }
+      if let runtime = model.loadedBy(package).first { held.append((package, package.name, L("可能在 \(runtime.name) \(gb(runtime.footprint))", "maybe in \(runtime.name) \(gb(runtime.footprint))"))) }
     }
     // Programs with an inference runtime whose models are not in this library:
     // which model they hold is unknown, so the program itself is listed.
     let named = held.map(\.2).joined(separator: " ")
     for runtime in model.runtimes where !named.contains(runtime.name) && !held.contains(where: { $0.0 == nil && $0.1 == runtime.name }) {
       let gpu = s.gpuUsers.first { $0.pid == runtime.pid || $0.name == runtime.name }
-      held.append((nil, runtime.name, "内存 \(gb(runtime.footprint))" + (gpu.map { " · GPU \(percentText($0.share))" } ?? "")))
+      held.append((nil, runtime.name, L("内存 \(gb(runtime.footprint))", "MEM \(gb(runtime.footprint))") + (gpu.map { " · GPU \(percentText($0.share))" } ?? "")))
     }
     if held.isEmpty {
-      text("无", NSRect(x: left, y: baseY + 46, width: 200, height: 30), .systemFont(ofSize: 22, weight: .light), .tertiaryLabelColor)
+      text(L("无", "None"), NSRect(x: left, y: baseY + 46, width: 200, height: 30), .systemFont(ofSize: 22, weight: .light), .tertiaryLabelColor)
     } else {
       let fits = max(1, Int((lower - 56) / 34))
       let nameWidth = (storageX - left) * 0.6
@@ -269,7 +285,7 @@ final class DashboardView: NSView {
         text("+\(held.count - fits)", NSRect(x: left + 16, y: baseY + 46 + CGFloat(fits) * 34, width: 100, height: 15), .systemFont(ofSize: 12), .tertiaryLabelColor)
       }
     }
-    caption("可用空间", NSPoint(x: storageX, y: baseY + 22))
+    caption(L("可用空间", "Free space"), NSPoint(x: storageX, y: baseY + 22))
     for side in 0...1 {
       let y = baseY + 46 + CGFloat(side) * 44
       let name = side == 0 ? "Mac" : "NAS"

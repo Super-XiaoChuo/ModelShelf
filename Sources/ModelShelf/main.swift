@@ -5,7 +5,26 @@ import ModelShelfDesktop
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
   var main: MainWindow?, coordinator: Coordinator?, lockFD: Int32 = -1, menuBar: MenuBarItem?
+  /// Reopens the app, for a change that is read once at launch (the language).
+  func relaunch() {
+    if coordinator?.activeID != nil {
+      main?.alert(L("有任务在进行，下次打开应用时生效。", "A task is running; the change applies the next time the app opens."))
+      return
+    }
+    let task = Process()
+    task.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+    task.arguments = ["-n", Bundle.main.bundlePath, "--args"] + CommandLine.arguments.dropFirst()
+    // The single-instance lock must be free before the new copy starts.
+    if lockFD >= 0 {
+      flock(lockFD, LOCK_UN)
+      close(lockFD)
+      lockFD = -1
+    }
+    try? task.run()
+    NSApp.terminate(nil)
+  }
   func applicationDidFinishLaunching(_ notification: Notification) {
+    Lang.english = Prefs.language == "en"
     do {
       let args = CommandLine.arguments
       func option(_ name: String) -> String? {
@@ -25,7 +44,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       let store = try JournalStore(path: state)
       lockFD = open(join(state, "instance.lock"), O_CREAT | O_RDWR, 0o600)
       guard lockFD >= 0, flock(lockFD, LOCK_EX | LOCK_NB) == 0 else {
-        throw ShelfError.message("该配置目录已有 ModelShelf 实例运行。")
+        throw ShelfError.message(L("该配置目录已有 ModelShelf 实例运行。", "ModelShelf is already running with this configuration."))
       }
       if let local = option("--local"), let remote = option("--remote") {
         var cfg = try store.loadConfig()
@@ -77,44 +96,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       appItem.submenu = appMenu
       menu.addItem(appItem)
       appMenu.addItem(
-        ActionItem("关于 ModelShelf") { [weak main] in
+        ActionItem(L("关于 ModelShelf", "About ModelShelf")) { [weak main] in
           main?.alert(
-            "ModelShelf 0.6.8 · Apple Silicon · macOS 14+\n在 Mac 和 NAS 之间搬运模型，逐文件 SHA-256 校验。\nNAS 使用 macOS 已挂载的 SMB 共享。"
+            L("ModelShelf 0.7.0 · Apple Silicon · macOS 14+\n在 Mac 和 NAS 之间搬运模型，逐文件 SHA-256 校验。\nNAS 使用 macOS 已挂载的 SMB 共享。", "ModelShelf 0.7.0 · Apple Silicon · macOS 14+\nMoves models between a Mac and a NAS, verifying every file with SHA-256.\nThe NAS is an SMB share mounted by macOS.")
           )
         })
       appMenu.addItem(
         NSMenuItem(
-          title: "退出 ModelShelf", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"
+          title: L("退出 ModelShelf", "Quit ModelShelf"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"
         ))
       NSApp.mainMenu = menu
       // Standard responder-chain actions keep auxiliary windows and editable
       // fields usable from the keyboard, including when macOS hides title buttons.
       let fileItem = NSMenuItem()
-      let fileMenu = NSMenu(title: "文件")
+      let fileMenu = NSMenu(title: L("文件", "File"))
       fileItem.submenu = fileMenu
       fileMenu.addItem(
-        NSMenuItem(title: "关闭窗口", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w"))
+        NSMenuItem(title: L("关闭窗口", "Close Window"), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w"))
       menu.addItem(fileItem)
       let editItem = NSMenuItem()
-      let editMenu = NSMenu(title: "编辑")
+      let editMenu = NSMenu(title: L("编辑", "Edit"))
       editItem.submenu = editMenu
       for (title, action, key) in [
-        ("剪切", "cut:", "x"), ("拷贝", "copy:", "c"),
-        ("粘贴", "paste:", "v"), ("全选", "selectAll:", "a"),
+        (L("剪切", "Cut"), "cut:", "x"), (L("拷贝", "Copy"), "copy:", "c"),
+        (L("粘贴", "Paste"), "paste:", "v"), (L("全选", "Select All"), "selectAll:", "a"),
       ] {
         editMenu.addItem(NSMenuItem(title: title, action: Selector(action), keyEquivalent: key))
       }
       menu.addItem(editItem)
       let windowItem = NSMenuItem()
-      let windowMenu = NSMenu(title: "窗口")
+      let windowMenu = NSMenu(title: L("窗口", "Window"))
       windowItem.submenu = windowMenu
       windowMenu.addItem(
         NSMenuItem(
-          title: "最小化", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m"))
+          title: L("最小化", "Minimize"), action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m"))
       windowMenu.addItem(
-        NSMenuItem(title: "缩放", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: ""))
+        NSMenuItem(title: L("缩放", "Zoom"), action: #selector(NSWindow.performZoom(_:)), keyEquivalent: ""))
       windowMenu.addItem(
-        ActionItem("紧凑窗口") { [weak main] in
+        ActionItem(L("紧凑窗口", "Compact Window")) { [weak main] in
           guard let window = NSApp.keyWindow ?? main?.window, window.styleMask.contains(.resizable)
           else { return }
           var frame = window.frame
@@ -123,7 +142,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
           window.setFrame(frame, display: true)
         })
       windowMenu.addItem(
-        ActionItem("默认窗口大小") { [weak main] in
+        ActionItem(L("默认窗口大小", "Default Window Size")) { [weak main] in
           guard let window = NSApp.keyWindow ?? main?.window, window.styleMask.contains(.resizable)
           else { return }
           window.setContentSize(
@@ -134,7 +153,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       NSApp.windowsMenu = windowMenu
     } catch {
       let a = NSAlert()
-      a.messageText = "无法启动 ModelShelf"
+      a.messageText = L("无法启动 ModelShelf", "ModelShelf cannot start")
       a.informativeText = error.localizedDescription
       a.runModal()
       NSApp.terminate(nil)
@@ -143,10 +162,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
     guard let c = coordinator, c.activeID != nil else { return .terminateNow }
     let a = NSAlert()
-    a.messageText = "安全暂停任务并退出？"
-    a.informativeText = "任务和已完成文件会保留。再次打开后核对实际状态再恢复，当前未完成文件可能重传。"
-    a.addButton(withTitle: "暂停并退出")
-    a.addButton(withTitle: "继续运行")
+    a.messageText = L("安全暂停任务并退出？", "Pause the task and quit?")
+    a.informativeText = L("任务和已完成文件会保留。再次打开后核对实际状态再恢复，当前未完成文件可能重传。", "The task and finished files are kept. It resumes after a check the next time you open the app; the file in progress may be copied again.")
+    a.addButton(withTitle: L("暂停并退出", "Pause and Quit"))
+    a.addButton(withTitle: L("继续运行", "Keep Running"))
     guard a.runModal() == .alertFirstButtonReturn else { return .terminateCancel }
     c.control?.pause()
     c.work.async { DispatchQueue.main.async { NSApp.reply(toApplicationShouldTerminate: true) } }

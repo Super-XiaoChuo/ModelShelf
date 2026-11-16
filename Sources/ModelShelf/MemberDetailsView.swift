@@ -29,7 +29,7 @@ final class MemberDetailsView: FlippedView, NSTableViewDataSource, NSTableViewDe
     heading = multilineLabel(package.name, size: ShelfStyle.sectionSize, lines: 2, bold: true)
     heading.toolTip = package.name
     summary = multilineLabel(
-      "\(package.kind) · \(bytesText(Int64(package.size))) · \(package.members.count) 个文件",
+      L("\(package.kind) · \(bytesText(Int64(package.size))) · \(package.members.count) 个文件", "\(coreText(package.kind)) · \(bytesText(Int64(package.size))) · \(package.members.count) files"),
       size: ShelfStyle.bodySize, lines: 2, color: .secondaryLabelColor)
     location = multilineLabel(
       locationText, size: ShelfStyle.captionSize, lines: 2,
@@ -37,13 +37,13 @@ final class MemberDetailsView: FlippedView, NSTableViewDataSource, NSTableViewDe
     location.isSelectable = true
     location.toolTip = locationText
     let issue =
-      package.issues.isEmpty ? "✓ 文件完整" : "✕ " + package.issues.joined(separator: "；")
+      package.issues.isEmpty ? L("✓ 文件完整", "✓ Files complete") : "✕ " + package.issues.map(coreText).joined(separator: L("；", "; "))
     integrity = multilineLabel(
       issue, size: ShelfStyle.captionSize, lines: 2,
       color: package.issues.isEmpty ? .systemGreen : .systemRed)
     integrity.toolTip = issue
-    moveButton = ActionButton(side == 0 ? "移到 NAS" : "移到 Mac", symbol: side == 0 ? "arrow.right" : "arrow.left", look: .accent, move)
-    deleteButton = ActionButton("删除…", symbol: "trash", look: .danger, delete)
+    moveButton = ActionButton(side == 0 ? L("移到 NAS", "Move to NAS") : L("移到 Mac", "Move to Mac"), symbol: side == 0 ? "arrow.right" : "arrow.left", look: .accent, move)
+    deleteButton = ActionButton(L("删除…", "Delete…"), symbol: "trash", look: .danger, delete)
     super.init(frame: .zero)
     for view in [heading, summary, location, integrity, scroll, moveButton, deleteButton] {
       addSubview(view)
@@ -52,8 +52,8 @@ final class MemberDetailsView: FlippedView, NSTableViewDataSource, NSTableViewDe
     deleteButton.isEnabled = enabled
     dateFormatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
     for (id, title, width) in [
-      ("path", "路径", 440.0), ("size", "大小", 112.0),
-      ("modified", "修改时间", 176.0),
+      ("path", L("路径", "Path"), 440.0), ("size", L("大小", "Size"), 112.0),
+      ("modified", L("修改时间", "Modified"), 176.0),
     ] {
       let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(id))
       column.headerCell = MemberHeaderCell(textCell: title)

@@ -57,9 +57,9 @@ enum ShelfStyle {
 }
 func durationText(_ seconds: Double) -> String {
   let s = max(0, Int(seconds.rounded(.up)))
-  if s < 60 { return "\(s) 秒" }
-  if s < 3600 { return "\(s / 60) 分 \(String(format: "%02d", s % 60)) 秒" }
-  return "\(s / 3600) 小时 \(String(format: "%02d", s % 3600 / 60)) 分"
+  if s < 60 { return L("\(s) 秒", "\(s)s") }
+  if s < 3600 { return L("\(s / 60) 分 \(String(format: "%02d", s % 60)) 秒", "\(s / 60)m \(String(format: "%02d", s % 60))s") }
+  return L("\(s / 3600) 小时 \(String(format: "%02d", s % 3600 / 60)) 分", "\(s / 3600)h \(String(format: "%02d", s % 3600 / 60))m")
 }
 let dragType = NSPasteboard.PasteboardType("local.modelshelf.package")
 class FlippedView: NSView {
@@ -335,3 +335,34 @@ enum CardTone {
     }
   }
 }
+
+/// Package kinds and scanner findings are produced in Chinese; in English
+/// they are translated here, piece by piece, for display only.
+func coreText(_ text: String) -> String {
+  guard Lang.english else { return text }
+  var out = text
+  for (zh, en) in coreGlossary { out = out.replacingOccurrences(of: zh, with: en) }
+  return out
+}
+private let coreGlossary: [(String, String)] = [
+  ("MLX / safetensors 目录", "MLX / safetensors folder"), ("GGUF 分片包", "GGUF split"),
+  ("普通文件包", "Files"),
+  ("同目录存在 projector/mmproj 附件，归属不明确；请人工确认成员或整理成独立目录", "A projector/mmproj file sits in the same folder; add the files by hand or give the model its own folder"),
+  ("非标准 GGUF 分片头显示缺片或编号不一致；不能通过人工确认忽略", "GGUF split headers show missing or inconsistent parts"),
+  ("非标准分片/附件需人工确认全部成员：", "Non-standard parts; add all files by hand: "),
+  ("受管理的 HF/Ollama 共享缓存：请先导出独立模型包", "Managed HF/Ollama cache: export the model first"),
+  ("不支持符号链接：", "Symbolic links are not supported: "), ("；请导出/物化独立包", "; export a standalone copy"),
+  ("不支持特殊文件：", "Special files are not supported: "),
+  ("GGUF 分片头总数不一致：", "GGUF split total mismatch: "), ("GGUF 分片头编号不一致：", "GGUF split number mismatch: "),
+  ("GGUF 分片 split.tensors.count 不一致", "GGUF split.tensors.count mismatch"),
+  ("分片总数不一致：", "Split totals differ: "), ("分片总数异常", "Invalid split total"),
+  ("分片编号重复或越界", "Split numbers repeat or are out of range"), ("缺少分片 ", "Missing part "),
+  ("索引越界引用：", "Index points outside the model: "), ("索引缺少成员：", "File named in index is missing: "),
+  ("权重索引缺少有效 weight_map", "Weight index has no valid weight_map"), ("索引无效 ", "Invalid index "),
+  ("GGUF 头无效 ", "Invalid GGUF header "), ("GGUF 元数据超出安全解析上限", "GGUF metadata too large"),
+  ("GGUF 头截断", "GGUF header truncated"), ("GGUF 字符串过长", "GGUF string too long"),
+  ("GGUF 数组过深", "GGUF array too deep"), ("GGUF 数组过长", "GGUF array too long"),
+  ("GGUF 未知元数据类型", "Unknown GGUF metadata type"), ("缺少 GGUF magic", "Not a GGUF file"),
+  ("仅支持 GGUF v2/v3", "Only GGUF v2/v3 is supported"), ("GGUF 元数据数量异常", "Invalid GGUF metadata count"),
+  ("模型包路径无效", "Invalid model path"), ("：", ": "), ("；", "; "),
+]
