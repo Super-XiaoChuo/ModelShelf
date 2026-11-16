@@ -1,4 +1,4 @@
-# 当前：0.6.3 已完成必需验收 · 2026-11-16
+# 当前：0.6.4 已完成必需验收 · 2026-11-16
 
 范围和规范见 `PROJECT_SPEC.md`，逐项状态见 `ACCEPTANCE.md`，本轮改动见 `../CHANGELOG.md`。
 
@@ -19,6 +19,7 @@ A01–A23 全部 PASS（B01–B03 按约定不做）。0.4.0 把界面换成用�
 9. NAS 开着回收站：应用里“永久删除”和测试时 `rm` 掉的东西实际进了共享的 `#recycle`，仍占空间，要在 NAS 上清空。
 10. 0.5.0 加了皮肤（`Skin`，`Sources/ModelShelf/ShelfViews.swift`）：书架和卡带。只在本地合成夹具上看过浅色底色；深色底色、数百个包、最小窗口没有检查。
 11. 0.6.0 加了开场动画（`Launch.swift`）、仪表页和读数（`Stats.swift`、`ModelShelfCore/SystemStats.swift`）、菜单栏项目。默认关闭窗口后应用继续在菜单栏运行。`evidence/ui-0.6.0/README.md` 列了没有确认到的项目（冷启动动画、菜单栏菜单、通知等）。
+12. 0.6.4：NAS 回收站（`#recycle`，按原路径镜像）里应用自己的残留由 `NASRecycleBin`（`RecycleBin.swift`）清理，开关是 `Configuration.nasRecycle`。真实 NAS 回归用 `scripts/nas-acceptance.py --probe $(swift build -c release --show-bin-path)/ModelShelfProbe`，默认路径下的 probe 可能是旧的。刚用别的工具拷到 NAS 的文件，应用第一次删除可能报“源变化”，重新扫描后正常（原因未查）。NAS 端哈希未做。
 
 以下为旧版本的历史检查点，不作为当前继续动作。
 

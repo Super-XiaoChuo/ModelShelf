@@ -268,6 +268,9 @@ public struct Configuration: Codable {
   /// source cleanup. Default (nil/false): confirm by size and modification
   /// time that nothing changed since the SHA-256 verification of this run.
   public var strictRecheck: Bool? = nil
+  /// true: leave what the app deletes on the NAS in the share's recycle bin.
+  /// Default (nil/false): also remove the recycled copies, so the space is freed.
+  public var nasRecycle: Bool? = nil
   public var savedRemotes: [LibraryRoot] {
     var all = remoteLocations ?? []
     if let remote, !all.contains(where: { $0.id == remote.id }) { all.append(remote) }

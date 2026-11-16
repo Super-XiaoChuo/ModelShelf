@@ -753,14 +753,15 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
   func confirmDelete(_ p: ModelPackage, side: Int) {
     guard let root = model.root(side) else { return }
     let permanent = side == 1
+    let recycle = model.config.nasRecycle ?? false
     let a = NSAlert()
     a.alertStyle = .warning
-    a.messageText = permanent ? "永久删除 NAS 上的整个模型包？" : "将本地整个模型包移入废纸篓？"
+    a.messageText = permanent ? (recycle ? "删除 NAS 上的整个模型包？" : "永久删除 NAS 上的整个模型包？") : "将本地整个模型包移入废纸篓？"
     a.informativeText =
       "位置：\(side==0 ? "Mac":"NAS") · \(root.path)\n模型：\(p.name)\n\(p.members.count) 个文件 · \(bytesText(Int64(p.size)))\n成员路径：\n\(p.spec.paths.joined(separator:"\n"))\n\n"
-      + (permanent ? "未确认 NAS 回收机制。本次操作不可由应用恢复。" : "可从系统废纸篓恢复；废纸篓失败时保留剩余源，不自动永久删除。")
+      + (permanent ? (recycle ? "NAS 开了回收站时文件会留在那里，否则直接删除。应用不能恢复。" : "不可恢复；NAS 回收站里的副本也会清掉。") : "可从系统废纸篓恢复；废纸篓失败时保留剩余源，不自动永久删除。")
     a.addButton(withTitle: "取消")
-    a.addButton(withTitle: permanent ? "确认永久删除" : "移入废纸篓")
+    a.addButton(withTitle: permanent ? (recycle ? "确认删除" : "确认永久删除") : "移入废纸篓")
     if a.runModal().rawValue == 1001 { model.delete(p, side: side, permanent: permanent) }
   }
   func details(_ p: ModelPackage, side: Int) {

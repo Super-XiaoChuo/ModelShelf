@@ -269,6 +269,10 @@ do {
     let allowed = job.destination.canRebind(to: selected)
     try output(["allowed": allowed, "actualSMB": selected.isSMB])
     exit(allowed ? 0 : 1)
+  case "purge-recycled":
+    let root = try LibraryRoot.capture(args[2])
+    guard let mirror = NASRecycleBin.mirror(of: root) else { throw ShelfError.message("不是 SMB 位置") }
+    try output(["mirror": [mirror], "removed": NASRecycleBin.purge(mirror: mirror)])
   case "trash", "delete-permanent":
     guard args.count >= 5 else { throw ShelfError.message("Missing trash arguments") }
     let root = try LibraryRoot.capture(args[2])

@@ -162,7 +162,7 @@ final class SettingsView: FlippedView {
   private func signature() -> String {
     guard let model = main?.model else { return "" }
     return ([model.config.local?.path ?? "", model.root(1)?.id ?? "",
-      "\(model.config.strictRecheck ?? false)"] + model.remoteLocations.map { $0.id + $0.path })
+      "\(model.config.strictRecheck ?? false)", "\(model.config.nasRecycle ?? false)"] + model.remoteLocations.map { $0.id + $0.path })
       .joined(separator: "|")
   }
   /// Configuration changes land asynchronously; the main window calls this on
@@ -270,9 +270,13 @@ final class SettingsView: FlippedView {
     }
     y += CGFloat((Prefs.menuChoices.count + 2) / 3) * 28 + 14
 
-    section("恢复", &y)
+    section("删除", &y)
     row(
-      "待恢复记录", tip: "Mac 侧删除进入系统废纸篓；NAS 侧删除每次确认后永久删除。",
+      "NAS 上删除的文件",
+      tip: "包括删除的模型，以及搬回 Mac 后在 NAS 上清掉的原文件。直接删除会把 NAS 回收站里的副本也清掉，空间立即释放；NAS 没开回收站时两种选择没有区别。",
+      controls: [popup(["直接删除", "留在 NAS 回收站"], selected: (model.config.nasRecycle ?? false) ? 1 : 0, #selector(pickRecycle(_:)), named: "NAS 上删除的文件")], &y)
+    row(
+      "待恢复记录", tip: "在 Mac 上删除的模型进入系统废纸篓，可以从这里放回原位。",
       controls: [ActionButton("查看", look: .bare) { [weak main] in main?.recoveryPicker() }], &y)
 
     preferredHeight = y + 24
@@ -306,6 +310,13 @@ final class SettingsView: FlippedView {
     Backdrop.current = Backdrop.allCases[max(0, sender.indexOfSelectedItem)]
     main?.applyBackdrop()
     needsDisplay = true
+  }
+  @objc private func pickRecycle(_ sender: NSPopUpButton) {
+    guard let main else { return }
+    main.model.config.nasRecycle = sender.indexOfSelectedItem == 1
+    do { try main.model.store.saveConfig(main.model.config) } catch {
+      main.alert(error.localizedDescription)
+    }
   }
   @objc private func toggleStrict(_ sender: NSSwitch) {
     guard let main else { return }

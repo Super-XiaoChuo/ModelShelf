@@ -154,3 +154,44 @@ final class JobRecordDeletionTests: XCTestCase {
     XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: dir + "/jobs"), ["b.json"])
   }
 }
+
+final class NASRecycleBinTests: XCTestCase {
+  func testPurgeRemovesOnlyTheAppsOwnLeftovers() throws {
+    let base = String(cString: realpath(NSTemporaryDirectory(), nil)) + "/recycle-" + UUID().uuidString
+    let fm = FileManager.default
+    let mine = UUID().uuidString, other = UUID().uuidString
+    for path in [
+      ".modelshelf-cleanup/\(mine)/sub", ".modelshelf-cleanup/delete-\(mine)", ".modelshelf-incoming/remove-\(mine)",
+      ".modelshelf-cleanup/\(other)", "用户的文件", "模型/.modelshelf-cleanup/x",
+    ] {
+      try fm.createDirectory(atPath: base + "/" + path, withIntermediateDirectories: true)
+      try Data("x".utf8).write(to: URL(fileURLWithPath: base + "/" + path + "/member-0"))
+    }
+    defer { try? fm.removeItem(atPath: base) }
+    let removed = NASRecycleBin.purge(mirror: base)
+    XCTAssertEqual(removed.count, 4)
+    XCTAssertFalse(fm.fileExists(atPath: base + "/.modelshelf-cleanup"))
+    XCTAssertFalse(fm.fileExists(atPath: base + "/.modelshelf-incoming"))
+    XCTAssertTrue(fm.fileExists(atPath: base + "/模型/.modelshelf-cleanup/x/member-0"))
+    XCTAssertFalse(fm.fileExists(atPath: base + "/.modelshelf-cleanup/\(mine)"))
+    XCTAssertFalse(fm.fileExists(atPath: base + "/.modelshelf-cleanup/delete-\(mine)"))
+    XCTAssertFalse(fm.fileExists(atPath: base + "/.modelshelf-incoming/remove-\(mine)"))
+    XCTAssertTrue(fm.fileExists(atPath: base + "/用户的文件/member-0"))
+  }
+  func testMirrorOnlyForSMBLibraries() throws {
+    let dir = FileManager.default.currentDirectoryPath + "/.test-data/unit/mirror-" + UUID().uuidString
+    try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(atPath: dir) }
+    let root = try LibraryRoot.capture(dir, id: "x")
+    XCTAssertNil(NASRecycleBin.mirror(of: root))
+    var smb = root
+    smb.volume.type = "smbfs"
+    smb.volume.mount = "/Volumes/Models"
+    smb.path = "/Volumes/Models/models/a"
+    XCTAssertEqual(NASRecycleBin.mirror(of: smb), "/Volumes/Models/#recycle/models/a")
+    smb.path = "/Volumes/Models"
+    XCTAssertEqual(NASRecycleBin.mirror(of: smb), "/Volumes/Models/#recycle")
+    smb.path = "/Volumes/Models2/a"
+    XCTAssertNil(NASRecycleBin.mirror(of: smb))
+  }
+}

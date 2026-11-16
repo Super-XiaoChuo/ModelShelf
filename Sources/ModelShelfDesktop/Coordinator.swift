@@ -385,11 +385,15 @@ public final class Coordinator {
     // Notify the UI of activation now without changing the durable queued state.
     onChange?()
     let strict = config.strictRecheck ?? false
+    let keep = config.nasRecycle ?? false
     work.async {
       let engine = TransferEngine(store: self.store, smbFactory: self.smbFactory)
       engine.recheck = strict ? .full : .stamps
       engine.progress = { value in DispatchQueue.main.async { self.replace(value) } }
       let result = engine.run(job, control: c)
+      if result.state == .completed || result.state == .cancelled {
+        self.purgeRecycled([result.source, result.destination], keep: keep)
+      }
       DispatchQueue.main.async {
         self.replace(result)
         self.activeID = nil
@@ -397,6 +401,14 @@ public final class Coordinator {
         self.refresh()
         self.schedule()
       }
+    }
+  }
+  /// Unless the user keeps deleted files in the NAS recycle bin, removes the
+  /// recycled copies of what the app removed there. Best effort.
+  func purgeRecycled(_ roots: [LibraryRoot], keep: Bool) {
+    guard !keep else { return }
+    for root in roots {
+      if let mirror = NASRecycleBin.mirror(of: root) { NASRecycleBin.purge(mirror: mirror) }
     }
   }
   public func replace(_ job: TransferJob) {
@@ -563,6 +575,7 @@ public final class Coordinator {
     finishingJobs.insert(job.id)
     replace(cancelling)
     let cancellation = cancelling
+    let keep = config.nasRecycle ?? false
     work.async {
       var j = cancellation
       do {
@@ -579,6 +592,7 @@ public final class Coordinator {
           try engine.cancelTemporary(&j)
           j.state = .cancelled
           j.error = nil
+          self.purgeRecycled([j.source, j.destination], keep: keep)
         }
       } catch {
         j.state = j.published ? .cleanupPending : (Self.publicationUncertain(j) ? .publicationUnknown : .temporaryCleanupPending)
@@ -670,9 +684,11 @@ public final class Coordinator {
     }
     operationBusy = true
     onChange?()
+    let keep = config.nasRecycle ?? false
     work.async {
       let result = DeletionService(store: self.store).delete(
         DeletionRecord(root: root, package: package, permanent: permanent))
+      if permanent { self.purgeRecycled([root], keep: keep) }
       DispatchQueue.main.async {
         self.operationBusy = false
         self.refresh()
