@@ -37,10 +37,22 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
   var refreshButton: ActionButton!, settingsButton: ActionButton!, connectButton: ActionButton!,
     sortButton: ActionButton!
   private var settingsController: NSWindowController?
-  /// "name", "size" or "date"; remembered between launches.
+  /// "name", "size", "date" or "type"; remembered between launches.
   private var sortKey: String {
     get { UserDefaults.standard.string(forKey: "packageSort") ?? "name" }
     set { UserDefaults.standard.set(newValue, forKey: "packageSort") }
+  }
+  private var sortReversed: Bool {
+    get { UserDefaults.standard.bool(forKey: "packageSortReversed") }
+    set { UserDefaults.standard.set(newValue, forKey: "packageSortReversed") }
+  }
+  /// Show only one category. Not remembered, so a new launch shows everything.
+  private var onlyCategory: String? {
+    didSet {
+      sortButton.title = onlyCategory ?? L("排序", "Sort")
+      sortButton.look = onlyCategory == nil ? .soft : .tinted
+      layout()
+    }
   }
   init(model: Coordinator) {
     self.model = model
@@ -332,23 +344,74 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
   }
   private func showSortMenu() {
     let menu = NSMenu()
-    for (key, title) in [("name", L("按名称", "By name")), ("size", L("按大小", "By size")), ("date", L("按时间", "By date"))] {
+    func reload() {
+      panelKeys = ["", ""]
+      refreshUI()
+    }
+    let keys = [
+      ("name", L("按名称", "By name")), ("size", L("按大小", "By size")),
+      ("date", L("按日期", "By date")), ("type", L("按类型", "By type")),
+    ]
+    for (key, title) in keys {
       let item = ActionItem(title) { [weak self] in
         self?.sortKey = key
-        self?.panelKeys = ["", ""]
-        self?.refreshUI()
+        reload()
       }
       item.state = sortKey == key ? .on : .off
       menu.addItem(item)
     }
+    menu.addItem(.separator())
+    let reversed = ActionItem(L("倒序", "Reversed")) { [weak self] in
+      self?.sortReversed.toggle()
+      reload()
+    }
+    reversed.state = sortReversed ? .on : .off
+    menu.addItem(reversed)
+    // Only show: the categories found on either shelf.
+    let all = model.packagesForDisplay(0) + model.packagesForDisplay(1)
+    let found = Set(all.map(category)).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    if found.count > 1 || onlyCategory != nil {
+      menu.addItem(.separator())
+      let header = NSMenuItem(title: L("只看", "Show only"), action: nil, keyEquivalent: "")
+      header.isEnabled = false
+      menu.addItem(header)
+      let everything = ActionItem(L("全部", "All")) { [weak self] in
+        self?.onlyCategory = nil
+        reload()
+      }
+      everything.state = onlyCategory == nil ? .on : .off
+      menu.addItem(everything)
+      for name in found {
+        let count = all.filter { category($0) == name }.count
+        let item = ActionItem("\(name)  (\(count))") { [weak self] in
+          self?.onlyCategory = name
+          reload()
+        }
+        item.state = onlyCategory == name ? .on : .off
+        menu.addItem(item)
+      }
+    }
     menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sortButton.bounds.height + 4), in: sortButton)
   }
   private func sorted(_ packages: [ModelPackage]) -> [ModelPackage] {
-    switch sortKey {
-    case "size": return packages.sorted { ($0.size, $1.name) > ($1.size, $0.name) }
-    case "date": return packages.sorted { $0.modified > $1.modified }
-    default: return packages
+    func byName(_ a: ModelPackage, _ b: ModelPackage) -> Bool {
+      a.name.localizedStandardCompare(b.name) == .orderedAscending
     }
+    let result: [ModelPackage]
+    switch sortKey {
+    // Largest and newest first, as that is what one usually looks for.
+    case "size": result = packages.sorted { $0.size != $1.size ? $0.size > $1.size : byName($0, $1) }
+    case "date": result = packages.sorted { $0.modified != $1.modified ? $0.modified > $1.modified : byName($0, $1) }
+    case "type":
+      result = packages.sorted {
+        let a = category($0), b = category($1)
+        if a != b { return a.localizedStandardCompare(b) == .orderedAscending }
+        if $0.kind != $1.kind { return $0.kind < $1.kind }
+        return byName($0, $1)
+      }
+    default: result = packages.sorted(by: byName)
+    }
+    return sortReversed ? result.reversed() : result
   }
   private func tone(_ job: TransferJob) -> CardTone {
     if job.state == .failed || job.state == .sourceChanged { return .error }
@@ -435,7 +498,10 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
           : L("\(shown.count) 个 · \(bytesText(Int64(shown.reduce(0) { $0 + $1.size })))", "\(shown.count) \(shown.count == 1 ? "model" : "models") · \(bytesText(Int64(shown.reduce(0) { $0 + $1.size })))"))
       let q = search.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
       let filtered = sorted(
-        shown.filter { q.isEmpty || $0.name.localizedCaseInsensitiveContains(q) })
+        shown.filter {
+          (q.isEmpty || $0.name.localizedCaseInsensitiveContains(q))
+            && (onlyCategory == nil || category($0) == onlyCategory)
+        })
       let incoming = model.jobs.filter {
         !$0.state.terminal && !$0.published && $0.destination.id == root?.id
           && (q.isEmpty || $0.package.name.localizedCaseInsensitiveContains(q))
@@ -444,7 +510,7 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
         filtered.map { $0.id + String($0.size) + $0.issues.joined() }.joined()
         + incoming.map { $0.id + $0.state.rawValue }.joined()
         + model.jobs.map { $0.id + $0.state.rawValue + $0.displayStateLabel(active: model.activeID == $0.id) }.joined() + String(online) + String(model.online[1 - side])
-        + String(model.operationBusy) + q + (root?.id ?? "") + sortKey
+        + String(model.operationBusy) + q + (root?.id ?? "") + sortKey + String(sortReversed) + (onlyCategory ?? "")
         + filtered.map { model.users(of: $0).joined(separator: ",") + "/" + (model.loadedBy($0).first?.name ?? "") }.joined(separator: ";")
       if key != panelKeys[side] {
         panelKeys[side] = key
@@ -513,6 +579,9 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
         } else if !online {
           message = model.status[side]
           symbol = "wifi.slash"
+        } else if q.isEmpty, let only = onlyCategory, !shown.isEmpty {
+          message = L("这里没有“\(only)”", "No “\(only)” here")
+          symbol = "line.3.horizontal.decrease.circle"
         } else if q.isEmpty {
           message = L("这里还没有模型", "No models here yet")
           symbol = "tray"

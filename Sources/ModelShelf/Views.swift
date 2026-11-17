@@ -286,6 +286,19 @@ final class ActionButton: NSButton {
     needsDisplay = true
   }
 }
+/// The short format label on a card.
+func kindTag(_ kind: String) -> String {
+  kind.contains("MLX")
+    ? "MLX"
+    : kind.contains("分片")
+      ? L("GGUF 分片", "GGUF split")
+      : kind.contains("GGUF") ? "GGUF" : kind == "safetensors" ? "safetensors" : L("文件", "Files")
+}
+/// What a model is grouped under: the folder the library sorts it into
+/// (image, video, speech…), or its format when it sits at the top.
+func category(_ package: ModelPackage) -> String {
+  package.folder.split(separator: "/").first.map(String.init) ?? kindTag(package.kind)
+}
 final class ActionItem: NSMenuItem {
   var block: () -> Void
   init(_ title: String, symbol: String? = nil, _ block: @escaping () -> Void) {

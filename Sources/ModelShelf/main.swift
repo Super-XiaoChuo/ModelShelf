@@ -98,7 +98,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       appMenu.addItem(
         ActionItem(L("关于 ModelShelf", "About ModelShelf")) { [weak main] in
           main?.alert(
-            L("ModelShelf 0.7.9 · Apple Silicon · macOS 14+\n在 Mac 和 NAS 之间搬运模型，逐文件 SHA-256 校验。\nNAS 使用 macOS 已挂载的 SMB 共享。", "ModelShelf 0.7.9 · Apple Silicon · macOS 14+\nMoves models between a Mac and a NAS, verifying every file with SHA-256.\nThe NAS is an SMB share mounted by macOS.")
+            L("ModelShelf 0.8.0 · Apple Silicon · macOS 14+\n在 Mac 和 NAS 之间搬运模型，逐文件 SHA-256 校验。\nNAS 使用 macOS 已挂载的 SMB 共享。", "ModelShelf 0.8.0 · Apple Silicon · macOS 14+\nMoves models between a Mac and a NAS, verifying every file with SHA-256.\nThe NAS is an SMB share mounted by macOS.")
           )
         })
       appMenu.addItem(

@@ -423,8 +423,7 @@ final class CardView: NSView, NSDraggingSource {
       .trimmingCharacters(in: .whitespaces) ?? state
     brief = first
     let kind = package.kind
-    shortKind =
-      kind.contains("MLX") ? "MLX" : kind.contains("分片") ? L("GGUF 分片", "GGUF split") : kind.contains("GGUF") ? "GGUF" : L("文件", "Files")
+    shortKind = kindTag(kind)
     stateField = label(first, size: 9.5, color: .white)
     stateField.font = .systemFont(ofSize: 9.5, weight: .semibold)
     stateField.drawsBackground = true
