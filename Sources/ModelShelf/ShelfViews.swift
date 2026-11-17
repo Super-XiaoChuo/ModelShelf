@@ -565,6 +565,73 @@ final class CardView: NSView, NSDraggingSource {
     fall.fillMode = .backwards
     layer.add(fall, forKey: "dropIn")
   }
+  private func ease(_ name: CAMediaTimingFunctionName) -> CAMediaTimingFunction {
+    CAMediaTimingFunction(name: name)
+  }
+  /// Pulled out of its slot: pressed in a little to let the latch go, then it
+  /// jumps free and settles above the shelf. Its frame is already the raised one.
+  func eject() {
+    Clack.play(.eject, after: motion ? 0.05 : 0)
+    guard let layer, motion else { return }
+    let pull = CAKeyframeAnimation(keyPath: "transform.translation.y")
+    pull.values = [18, 21.5, -10, 2.5, 0]
+    pull.keyTimes = [0, 0.2, 0.56, 0.8, 1]
+    pull.timingFunctions = [ease(.easeOut), ease(.easeOut), ease(.easeInEaseOut), ease(.easeOut)]
+    pull.duration = 0.44
+    pull.isAdditive = true
+    layer.add(pull, forKey: "eject")
+    let tilt = CAKeyframeAnimation(keyPath: "transform.rotation.z")
+    tilt.values = [0, -0.018, 0.014, 0]
+    tilt.keyTimes = [0, 0.3, 0.65, 1]
+    tilt.duration = 0.44
+    tilt.isAdditive = true
+    layer.add(tilt, forKey: "ejectTilt")
+  }
+  /// Pushed into its slot: held above for a moment, driven down past its
+  /// resting place, and stopped dead by the slot. Returns the moment of impact.
+  @discardableResult
+  func insert(from height: CGFloat = 46, appearing: Bool = true) -> Double {
+    let duration = appearing ? 0.5 : 0.3
+    let hit = duration * (appearing ? 0.6 : 0.5)
+    Clack.play(.insert, after: motion ? hit : 0)
+    guard let layer, motion else { return 0 }
+    let push = CAKeyframeAnimation(keyPath: "transform.translation.y")
+    if appearing {
+      push.values = [-height, -height + 3, 4, -1.5, 0]
+      push.keyTimes = [0, 0.3, 0.6, 0.8, 1]
+      push.timingFunctions = [ease(.easeOut), ease(.easeIn), ease(.easeOut), ease(.easeInEaseOut)]
+    } else {
+      push.values = [-height, 4, -1.5, 0]
+      push.keyTimes = [0, 0.5, 0.78, 1]
+      push.timingFunctions = [ease(.easeIn), ease(.easeOut), ease(.easeInEaseOut)]
+    }
+    push.duration = duration
+    push.isAdditive = true
+    layer.add(push, forKey: "insert")
+    if appearing {
+      let fade = CABasicAnimation(keyPath: "opacity")
+      fade.fromValue = 0
+      fade.toValue = 1
+      fade.duration = 0.16
+      layer.add(fade, forKey: "insertFade")
+    }
+    // The stop is felt: a brief squash against the slot.
+    let squash = CAKeyframeAnimation(keyPath: "transform.scale.y")
+    squash.values = [1, 1, 0.975, 1]
+    squash.keyTimes = [0, NSNumber(value: hit / duration), NSNumber(value: min(0.95, hit / duration + 0.12)), 1]
+    squash.duration = duration
+    layer.add(squash, forKey: "insertSquash")
+    return hit
+  }
+  /// An empty slot opens for a module that is on its way.
+  func appear() {
+    guard let layer, motion else { return }
+    let fade = CABasicAnimation(keyPath: "opacity")
+    fade.fromValue = 0
+    fade.toValue = 1
+    fade.duration = 0.3
+    layer.add(fade, forKey: "appear")
+  }
   /// Draws the eye to this module: a hop and a band of light.
   func flash() {
     guard let layer else { return }
@@ -930,6 +997,43 @@ final class CardView: NSView, NSDraggingSource {
 /// sit in its slot.
 final class LedgeView: NSView {
   var ledges = [CGFloat]() { didSet { needsDisplay = true } }
+  /// Open slots waiting for a module: horizontal spans, in this view.
+  var grooves = [ClosedRange<CGFloat>]() {
+    didSet { if grooves != oldValue { needsDisplay = true } }
+  }
+  /// A module has gone home in the span: the ledge takes the knock and the
+  /// seam lights up for a moment.
+  func thump(_ span: ClosedRange<CGFloat>, after delay: Double) {
+    guard let y = ledges.first, let layer,
+      !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    else { return }
+    let start = CACurrentMediaTime() + delay
+    let knock = CAKeyframeAnimation(keyPath: "transform.translation.y")
+    knock.values = [0, 2, -0.5, 0]
+    knock.keyTimes = [0, 0.3, 0.7, 1]
+    knock.duration = 0.2
+    knock.beginTime = start
+    knock.isAdditive = true
+    layer.add(knock, forKey: "knock")
+    let glow = CALayer()
+    glow.frame = CGRect(
+      x: span.lowerBound, y: y, width: span.upperBound - span.lowerBound, height: 3)
+    glow.cornerRadius = 1.5
+    glow.backgroundColor = ShelfStyle.accent.cgColor
+    glow.shadowColor = ShelfStyle.accent.cgColor
+    glow.shadowOpacity = 0.9
+    glow.shadowRadius = 6
+    glow.shadowOffset = .zero
+    glow.opacity = 0
+    layer.addSublayer(glow)
+    let pulse = CAKeyframeAnimation(keyPath: "opacity")
+    pulse.values = [0, 1, 0]
+    pulse.keyTimes = [0, 0.15, 1]
+    pulse.duration = 0.55
+    pulse.beginTime = start
+    glow.add(pulse, forKey: "pulse")
+    DispatchQueue.main.asyncAfter(deadline: .now() + delay + 0.7) { glow.removeFromSuperlayer() }
+  }
   override var isFlipped: Bool { true }
   override func hitTest(_ point: NSPoint) -> NSView? { nil }
   override func draw(_ dirtyRect: NSRect) {
@@ -956,6 +1060,20 @@ final class LedgeView: NSView {
           .draw(in: path, angle: -90)
       } else {
         NSGradient(starting: ShelfStyle.ledgeTop, ending: ShelfStyle.ledgeBottom)?.draw(in: path, angle: -90)
+      }
+      // An open slot: a dark recess in the lip with a lit far edge.
+      for span in grooves {
+        let slot = NSRect(
+          x: span.lowerBound, y: y, width: span.upperBound - span.lowerBound,
+          height: min(6, skin.ledge * 0.5))
+        let recess = NSBezierPath(roundedRect: slot, xRadius: 1.5, yRadius: 1.5)
+        NSColor(white: 0, alpha: 0.5).setFill()
+        recess.fill()
+        NSColor(white: 1, alpha: 0.35).setFill()
+        NSRect(x: slot.minX + 1, y: slot.maxY - 1, width: slot.width - 2, height: 1).fill()
+        ShelfStyle.accent.withAlphaComponent(0.7).setStroke()
+        recess.lineWidth = 1
+        recess.stroke()
       }
     }
   }
@@ -1064,7 +1182,11 @@ final class LibraryPanel: SurfaceView {
     scroll.contentView.postsBoundsChangedNotifications = true
     NotificationCenter.default.addObserver(
       forName: NSView.boundsDidChangeNotification, object: scroll.contentView, queue: .main
-    ) { [weak self] _ in self?.cards.forEach { $0.syncHover() } }
+    ) { [weak self] _ in
+      self?.cards.forEach { $0.syncHover() }
+      self?.updateGrooves()
+    }
+    ledgeView.wantsLayer = true
     emptyIcon.imageScaling = .scaleProportionallyUpOrDown
     emptyIcon.contentTintColor = .tertiaryLabelColor
     empty.alignment = .center
@@ -1078,10 +1200,90 @@ final class LibraryPanel: SurfaceView {
     pathField.lineBreakMode = .byTruncatingMiddle
   }
   required init?(coder: NSCoder) { fatalError() }
+  /// The span of the ledge under a module, where its contacts go in.
+  private func span(of card: CardView) -> ClosedRange<CGFloat> {
+    let frame = ledgeView.convert(card.frame, from: document)
+    return (frame.minX + frame.width * 0.09)...(frame.maxX - frame.width * 0.09)
+  }
+  private func updateGrooves() {
+    ledgeView.grooves = cards.filter(\.receiving).map(span)
+  }
+  /// Set before `replaceCards`: names that a finished move has just brought
+  /// here, and packages that one has just taken away. A small model can be
+  /// moved before the shelf was ever drawn with it in transit.
+  var arrivedNames = Set<String>(), departedIDs = Set<String>()
+  /// The module leaves: a picture of it jumps out of the slot and is gone.
+  private func sendOff(_ card: CardView) {
+    guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+      let picture = card.bitmapImageRepForCachingDisplay(in: card.bounds)
+    else {
+      if !card.lifted { Clack.play(.eject) }
+      return
+    }
+    card.cacheDisplay(in: card.bounds, to: picture)
+    let image = NSImage(size: card.bounds.size)
+    image.addRepresentation(picture)
+    let ghost = NSImageView(frame: card.frame)
+    ghost.image = image
+    ghost.wantsLayer = true
+    document.addSubview(ghost)
+    let seated = !card.lifted
+    if seated { Clack.play(.eject, after: 0.05) }
+    let rise = CAKeyframeAnimation(keyPath: "transform.translation.y")
+    rise.values = seated ? [0, 3.5, -30, -64] : [0, -46]
+    rise.keyTimes = seated ? [0, 0.16, 0.5, 1] : [0, 1]
+    let fade = CAKeyframeAnimation(keyPath: "opacity")
+    fade.values = [1, 1, 0]
+    fade.keyTimes = [0, 0.45, 1]
+    for animation in [rise, fade] {
+      animation.duration = seated ? 0.5 : 0.32
+      animation.isRemovedOnCompletion = false
+      animation.fillMode = .forwards
+      ghost.layer?.add(animation, forKey: animation.keyPath)
+    }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) { ghost.removeFromSuperview() }
+  }
   func replaceCards(_ new: [CardView], message: String, symbol: String, offerChoose: Bool) {
+    // What stood here before, to tell a module being pulled out or pushed in
+    // from one that is merely drawn again.
+    let seated = Set(cards.filter { !$0.receiving && !$0.lifted }.map(\.package.id))
+    let raised = Set(cards.filter(\.lifted).map(\.package.id))
+    let known = Set(cards.filter { !$0.receiving }.map(\.package.id))
+    let awaited = Set(cards.filter(\.receiving).map(\.package.name)).union(arrivedNames)
+    let staying = Set(new.filter { !$0.receiving }.map(\.package.id))
+    for card in cards
+    where !card.receiving && departedIDs.contains(card.package.id) && !staying.contains(card.package.id) {
+      sendOff(card)
+    }
+    arrivedNames = []
+    departedIDs = []
     cards.forEach { $0.removeFromSuperview() }
     cards = new
     cards.forEach { document.addSubview($0) }
+    var arrivals = [(CardView, Double)]()
+    for card in new {
+      let id = card.package.id
+      if card.receiving {
+        if !awaited.contains(card.package.name) { card.appear() }
+      } else if card.lifted {
+        if seated.contains(id) { card.eject() }
+      } else if raised.contains(id) {
+        // The move was called off: back into its own slot.
+        arrivals.append((card, card.insert(from: 18, appearing: false)))
+      } else if awaited.contains(card.package.name), !known.contains(id) {
+        arrivals.append((card, card.insert()))
+      }
+    }
+    if !arrivals.isEmpty {
+      // Their places on the ledge are known once the row has been laid out.
+      DispatchQueue.main.async { [weak self] in
+        guard let self else { return }
+        self.layoutSubtreeIfNeeded()
+        for (card, hit) in arrivals where card.superview != nil {
+          self.ledgeView.thump(self.span(of: card), after: hit)
+        }
+      }
+    }
     // A pattern is not repeated among the modules that stand close together.
     var recent = [Int]()
     for card in cards {
@@ -1163,6 +1365,7 @@ final class LibraryPanel: SurfaceView {
       x: 0, y: 0, width: max(dw, x - skin.gap + 18), height: scroll.contentSize.height)
     ledgeView.frame = scroll.frame
     ledgeView.ledges = [ledgeY]
+    updateGrooves()
     emptyIcon.frame = NSRect(x: dw / 2 - 24, y: 30, width: 48, height: 40)
     empty.frame = NSRect(x: 24, y: 78, width: dw - 48, height: 38)
     empty.preferredMaxLayoutWidth = dw - 48

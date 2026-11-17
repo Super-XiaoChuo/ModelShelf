@@ -23,6 +23,11 @@ enum Prefs {
   private static func flag(_ key: String, default value: Bool) -> Bool {
     UserDefaults.standard.object(forKey: key) == nil ? value : UserDefaults.standard.bool(forKey: key)
   }
+  /// The click of a module leaving and entering its slot.
+  static var moveSound: Bool {
+    get { flag("moveSound", default: true) }
+    set { UserDefaults.standard.set(newValue, forKey: "moveSound") }
+  }
   static var launchAnimation: Bool {
     get { flag("launchAnimation", default: true) }
     set { UserDefaults.standard.set(newValue, forKey: "launchAnimation") }

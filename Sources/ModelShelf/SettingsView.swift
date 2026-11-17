@@ -241,6 +241,13 @@ final class SettingsView: FlippedView {
     }
     preview.toolTip = L("在主窗口播放一次当前皮肤的开场动画", "Play the opening animation of the current skin once")
     row(L("开场动画", "Opening animation"), controls: [toggle(Prefs.launchAnimation, #selector(toggleLaunch(_:)), named: L("开场动画", "Opening animation")), preview], &y)
+    let listen = ActionButton(L("试听", "Listen"), look: .bare) {
+      Clack.play(.eject)
+      Clack.play(.insert, after: 0.5)
+    }
+    row(
+      L("插拔音效", "Slot sounds"), tip: L("模型被拔出和插入时的“咔哒”声。", "The click when a model is pulled out or pushed in."),
+      controls: [toggle(Prefs.moveSound, #selector(toggleMoveSound(_:)), named: L("插拔音效", "Slot sounds")), listen], &y)
     row(
       L("空闲时显示状态页", "Show status page when idle"), tip: L("有任务在搬运时不会自动切换。", "Never switches while a task is running."),
       controls: [
@@ -293,6 +300,7 @@ final class SettingsView: FlippedView {
     needsDisplay = true
   }
   @objc private func toggleLaunch(_ sender: NSSwitch) { Prefs.launchAnimation = sender.state == .on }
+  @objc private func toggleMoveSound(_ sender: NSSwitch) { Prefs.moveSound = sender.state == .on }
   @objc private func pickIdle(_ sender: NSPopUpButton) {
     let index = sender.indexOfSelectedItem
     Prefs.idleDashboard = index > 0

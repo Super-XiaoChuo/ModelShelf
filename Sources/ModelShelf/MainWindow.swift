@@ -601,6 +601,11 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
           message = L("没有找到“\(q)”", "No match for “\(q)”")
           symbol = "magnifyingglass"
         }
+        // Moves that ended a moment ago, for the pull-out and push-in effects.
+        let fresh = model.jobs.filter { $0.state == .completed && Date().timeIntervalSince($0.updated) < 4 }
+        panel.arrivedNames = Set(
+          fresh.filter { $0.destination.id == root?.id }.map { ($0.targetName as NSString).lastPathComponent })
+        panel.departedIDs = Set(fresh.filter { $0.source.id == root?.id }.map(\.package.id))
         panel.replaceCards(cards, message: message, symbol: symbol, offerChoose: root == nil)
       }
       // Live copy progress on the cards of the package being moved.
