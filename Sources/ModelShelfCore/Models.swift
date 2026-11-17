@@ -169,6 +169,13 @@ public struct ModelPackage: Codable, Identifiable {
       ?? Date(timeIntervalSince1970: 0)
   }
   public var movable: Bool { issues.isEmpty }
+  /// A folder holding nothing but hidden files (a download cache, .DS_Store)
+  /// is not a model: typically a sorting folder (video/, loras/) whose models
+  /// have all been moved away. It is left on disk and not shown.
+  public var leftover: Bool {
+    spec.directory && issues.isEmpty
+      && members.allSatisfy { $0.relative.split(separator: "/").contains { $0.hasPrefix(".") } }
+  }
 }
 public enum JobState: String, Codable {
   case queued, preflight, copying, verifying, publishing, cleaning, completed, paused, failed,
@@ -210,6 +217,17 @@ public struct TransferJob: Codable, Identifiable {
   public var claimStamp: Stamp? = nil
   /// The directory identity that proves the final target belongs to this task.
   public var finalIdentity: Stamp? { claimStamp ?? payloadStamp }
+  /// A package that is one loose file is published as that file, at the same
+  /// place in the other library, not wrapped in a folder of its name. Decided
+  /// when the task is created; tasks saved by earlier versions keep nil.
+  public var flat: Bool? = nil
+  public var isFlat: Bool { flat == true && package.members.count == 1 }
+  /// What is moved to the final name: the payload folder, or the one file in it.
+  public var staged: String { isFlat ? join(payload, package.members[0].relative) : payload }
+  /// Where a member is once published.
+  public func published(_ member: Member) -> String {
+    isFlat ? targetName : join(targetName, member.relative)
+  }
   public var completedBytes: UInt64 = 0, rate: Double = 0, copySeconds: Double = 0,
     verifySeconds: Double = 0
   // Display-only checkpoints. They never authorize reuse or byte-range resume;
@@ -268,6 +286,7 @@ public struct TransferJob: Codable, Identifiable {
     self.destination = destination
     self.package = package
     self.targetName = targetName ?? package.target
+    flat = !package.spec.directory && package.members.count == 1 && package.directories.isEmpty
   }
 }
 public struct Configuration: Codable {

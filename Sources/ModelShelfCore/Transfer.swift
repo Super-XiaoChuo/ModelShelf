@@ -308,15 +308,19 @@ public final class TransferEngine {
         source: job.source)
       try checkpoint(job, control: control)
       job.publishIntent = true
-      job.payloadStamp = try dst.stamp(job.payload)
+      job.payloadStamp = try dst.stamp(job.staged)
       job.claimStamp = nil
       try emit(&job, .publishing)
       try hook?(.beforePublish, job)
       try checkpoint(job, control: control)
       do {
-        switch strategy {
-        case .exclusiveRename: try dst.rename(job.payload, toRoot: dst, to: job.targetName)
-        case .claimedDirectory: try publishClaimed(&job, dst: dst)
+        if job.isFlat {
+          try publishFile(&job, dst: dst)
+        } else {
+          switch strategy {
+          case .exclusiveRename: try dst.rename(job.payload, toRoot: dst, to: job.targetName)
+          case .claimedDirectory: try publishClaimed(&job, dst: dst)
+          }
         }
       } catch {
         // EXCL may reject a late competing target. Conversely, rename can have
@@ -358,6 +362,21 @@ public final class TransferEngine {
       progress?(job)
     }
     return job
+  }
+  /// Publication of a one-file package: the verified file itself takes the
+  /// final name, never replacing anything there. A network volume may give the
+  /// file another identity and time at its new path, so the identity at the
+  /// final path is what later checks compare against.
+  func publishFile(_ job: inout TransferJob, dst: SafeRoot) throws {
+    do { try dst.renameClaimingFile(job.staged, toRoot: dst, to: job.targetName) } catch {
+      if case ShelfError.posix(_, let code) = error, code == EEXIST {
+        throw ShelfError.message(
+          "同名冲突：\(job.finalPath) 在发布时已存在。请选择跳过、改名后移动或取消；不会覆盖或合并。")
+      }
+      throw error
+    }
+    try keepModified(dst, job.targetName, job.package.members[0])
+    job.claimStamp = try dst.stamp(job.targetName)
   }
   /// Publication for volumes without exclusive rename. The package directory
   /// is created exclusively (an existing name fails, nothing is overwritten or
@@ -502,15 +521,15 @@ public final class TransferEngine {
       !job.targetName.split(separator: "/").contains(where: { $0.hasPrefix(".modelshelf-") })
     else { throw ShelfError.message("目标包名称无效") }
     let dst = try job.destination.openVerified()
-    if !job.published, job.claimStamp != nil {
+    if !job.published, job.claimStamp != nil, !job.isFlat {
       // The exclusive claim is durable, so publication has begun. Finishing the
       // remaining moves into this task's own directory is the only consistent
       // outcome; the complete target is then verified below like any other.
       try completeClaimed(job, dst: dst)
     } else if !job.published {
-      if try dst.exists(job.payload) {
+      if try dst.exists(job.staged) {
         guard let expected = job.payloadStamp,
-          expected.sameIdentity(try dst.stamp(job.payload), ignoreDevice: job.destination.isSMB),
+          expected.sameIdentity(try dst.stamp(job.staged), ignoreDevice: job.destination.isSMB),
           try dst.read(job.incoming + "/owner") == Data(job.token.utf8)
         else { throw ShelfError.message("发布载荷归属或身份不明；保留两端") }
         if try dst.exists(job.targetName),
@@ -532,10 +551,16 @@ public final class TransferEngine {
       guard try dst.exists(job.targetName) else {
         throw ShelfError.message("发布载荷与正式目标均不存在；状态不明，保留源与任务记录")
       }
+      let final = try dst.stamp(job.targetName)
+      // A moved file can change identity on a network volume; there its size
+      // and type are compared, and the SHA-256 check below decides.
       guard let expected = job.payloadStamp,
-        expected.sameIdentity(try dst.stamp(job.targetName), ignoreDevice: job.destination.isSMB),
-        !(try dst.exists(job.payload))
+        job.isFlat && job.destination.isSMB
+          ? expected.sameMovedFile(final, smb: true)
+          : expected.sameIdentity(final, ignoreDevice: job.destination.isSMB),
+        !(try dst.exists(job.staged))
       else { throw ShelfError.message("发布状态不明；保留两端，禁止自动清源") }
+      if job.isFlat { job.claimStamp = final }
     }
     try verifyTarget(job, fs: dst, base: job.targetName, control: control, requireSource: false)
     job.published = true
@@ -573,6 +598,11 @@ public final class TransferEngine {
         identity.sameIdentity(try fs.stamp(base), ignoreDevice: job.destination.isSMB)
       else { throw ShelfError.message("正式目标目录身份变化；禁止源清理") }
     }
+    // A one-file package at its final name is that file, with nothing to list.
+    let single = job.isFlat && base == job.targetName
+    if single {
+      guard try fs.stamp(base).regular else { throw ShelfError.message("目标成员清单不一致") }
+    }
     var actual = Set<String>()
     var dirs = Set<String>()
     func walk(_ p: String, _ rel: String) throws {
@@ -590,13 +620,15 @@ public final class TransferEngine {
         }
       }
     }
-    try walk(base, "")
-    guard actual == Set(job.package.members.map(\.relative)),
-      dirs == Set(job.package.directories.map(\.relative).filter { !$0.isEmpty })
-    else { throw ShelfError.message("目标成员清单不一致") }
+    if !single {
+      try walk(base, "")
+      guard actual == Set(job.package.members.map(\.relative)),
+        dirs == Set(job.package.directories.map(\.relative).filter { !$0.isEmpty })
+      else { throw ShelfError.message("目标成员清单不一致") }
+    }
     for m in job.package.members {
       try checkpoint(job, control: control, requireSource: requireSource)
-      let target = join(base, m.relative)
+      let target = single ? base : join(base, m.relative)
       let stamp = try fs.stamp(target)
       if !content {
         try confirmTarget(job, fs, target, m, control, requireSource: requireSource)
@@ -640,7 +672,7 @@ public final class TransferEngine {
         continue
       }
       // Revalidate the final counterpart immediately before touching this source member.
-      let final = join(job.targetName, m.relative)
+      let final = job.published(m)
       guard let hash = job.hashes[m.relative] else {
         throw ShelfError.message("正式目标已损坏；停止源清理：\(m.relative)")
       }

@@ -61,7 +61,7 @@ public final class Coordinator {
   /// task quarantine. Keep its original manifest as an explicitly labelled UI
   /// record until the task ends; never replace the actual scan or cached data.
   public func packagesForDisplay(_ side: Int) -> [ModelPackage] {
-    var result = packages(side)
+    var result = packages(side).filter { !$0.leftover }
     guard let rootID = root(side)?.id else { return result }
     for job in jobs where job.published && !job.state.terminal && job.source.id == rootID {
       result.removeAll { job.blocks($0) }

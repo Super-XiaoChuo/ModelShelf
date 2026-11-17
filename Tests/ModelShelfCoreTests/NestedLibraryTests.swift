@@ -72,7 +72,12 @@ final class NestedLibraryTests: XCTestCase {
     }
     let files = FileManager.default
     XCTAssertTrue(files.fileExists(atPath: base + "/target/image/Turbo/vae/config.json"))
-    XCTAssertTrue(files.fileExists(atPath: base + "/target/image/loras/Speed-8steps.safetensors"))
+    // A loose file arrives as a file, not wrapped in a folder of its name.
+    var isFolder: ObjCBool = true
+    XCTAssertTrue(
+      files.fileExists(
+        atPath: base + "/target/image/loras/Speed-8steps.safetensors", isDirectory: &isFolder))
+    XCTAssertFalse(isFolder.boolValue)
     XCTAssertFalse(files.fileExists(atPath: base + "/source/image/Turbo"))
     XCTAssertFalse(files.fileExists(atPath: base + "/source/image/loras/Speed-8steps.safetensors"))
     // Neighbours and the sorting folders themselves are left alone.
@@ -115,5 +120,101 @@ final class NestedLibraryTests: XCTestCase {
     XCTAssertFalse(files.fileExists(atPath: base + "/source/image/loras/Speed-8steps.safetensors"))
     XCTAssertTrue(files.fileExists(atPath: base + "/source/image/loras/Another.safetensors"))
     XCTAssertTrue(files.fileExists(atPath: base + "/source/image/imgflow-q8"))
+  }
+  private func tree(_ root: String) throws -> [String: String] {
+    var result = [String: String]()
+    let files = FileManager.default
+    for path in try files.subpathsOfDirectory(atPath: root)
+    where !path.hasPrefix(".modelshelf-") && !path.contains("/.cache") {
+      var folder: ObjCBool = false
+      files.fileExists(atPath: root + "/" + path, isDirectory: &folder)
+      if !folder.boolValue { result[path] = try String(contentsOfFile: root + "/" + path, encoding: .utf8) }
+    }
+    return result
+  }
+  /// Out and back again: every model returns to exactly the path it had.
+  private func roundTrip(sourceName: String) throws {
+    try library()
+    try FileManager.default.moveItem(atPath: base + "/source", toPath: base + "/" + sourceName)
+    try FileManager.default.createDirectory(
+      atPath: base + "/" + sourceName + "/image/loras/.cache", withIntermediateDirectories: true)
+    let before = try tree(base + "/" + sourceName)
+    let mac = try LibraryRoot.capture(base + "/" + sourceName)
+    let nas = try LibraryRoot.capture(base + "/target")
+    let engine = TransferEngine(store: try JournalStore(path: base + "/state"))
+    for package in try Scanner.scan(mac) {
+      let done = engine.run(TransferJob(source: mac, destination: nas, package: package))
+      XCTAssertEqual(done.state, .completed, "\(package.target): \(done.error ?? "")")
+    }
+    XCTAssertEqual(try tree(base + "/target"), before)
+    XCTAssertTrue(try tree(base + "/" + sourceName).isEmpty)
+    // The emptied sorting folders stay, and are not shown as models.
+    XCTAssertTrue(FileManager.default.fileExists(atPath: base + "/" + sourceName + "/video"))
+    XCTAssertTrue(try Scanner.scan(mac).allSatisfy(\.leftover))
+    for package in try Scanner.scan(nas) {
+      let done = engine.run(TransferJob(source: nas, destination: mac, package: package))
+      XCTAssertEqual(done.state, .completed, "\(package.target): \(done.error ?? "")")
+    }
+    XCTAssertEqual(try tree(base + "/" + sourceName), before)
+    XCTAssertTrue(try tree(base + "/target").isEmpty)
+  }
+  func testRoundTripRestoresEveryPath() throws { try roundTrip(sourceName: "source") }
+  /// The same on volumes without exclusive rename, as a mounted NAS share is.
+  func testRoundTripWithoutExclusiveRename() throws {
+    let saved = SafeRoot.noExclusiveRenamePrefixes
+    SafeRoot.noExclusiveRenamePrefixes = saved + [base]
+    defer { SafeRoot.noExclusiveRenamePrefixes = saved }
+    try roundTrip(sourceName: "mac")
+  }
+  func testLooseFileNeverReplacesAnExistingOne() throws {
+    try library()
+    try FileManager.default.createDirectory(
+      atPath: base + "/target/image/loras", withIntermediateDirectories: true)
+    try Data("other".utf8).write(
+      to: URL(fileURLWithPath: base + "/target/image/loras/Another.safetensors"))
+    let source = try LibraryRoot.capture(base + "/source")
+    let target = try LibraryRoot.capture(base + "/target")
+    let store = try JournalStore(path: base + "/state")
+    let package = try XCTUnwrap(try Scanner.scan(source).first { $0.name == "Another.safetensors" })
+    var done = TransferEngine(store: store).run(
+      TransferJob(source: source, destination: target, package: package))
+    XCTAssertEqual(done.state, .failed)
+    XCTAssertTrue(done.error?.contains("同名冲突") == true, done.error ?? "")
+    XCTAssertEqual(
+      try String(contentsOfFile: base + "/target/image/loras/Another.safetensors", encoding: .utf8), "other")
+    XCTAssertTrue(FileManager.default.fileExists(atPath: base + "/source/image/loras/Another.safetensors"))
+    // Moved under another name, it stays in the same folder.
+    done.targetName = "image/loras/Another-copy.safetensors"
+    done.state = .queued
+    done.error = nil
+    done = TransferEngine(store: store).run(done)
+    XCTAssertEqual(done.state, .completed, done.error ?? "")
+    XCTAssertEqual(
+      try String(contentsOfFile: base + "/target/image/loras/Another-copy.safetensors", encoding: .utf8),
+      "synthetic")
+    XCTAssertFalse(FileManager.default.fileExists(atPath: base + "/source/image/loras/Another.safetensors"))
+  }
+  func testInterruptedLooseFilePublicationIsRecognised() throws {
+    try library()
+    let source = try LibraryRoot.capture(base + "/source")
+    let target = try LibraryRoot.capture(base + "/target")
+    let store = try JournalStore(path: base + "/state")
+    let package = try XCTUnwrap(try Scanner.scan(source).first { $0.name == "Another.safetensors" })
+    let engine = TransferEngine(store: store)
+    struct Stop: Error {}
+    engine.hook = { point, _ in if point == .afterPublishBeforePersist { throw Stop() } }
+    let stopped = engine.run(TransferJob(source: source, destination: target, package: package))
+    XCTAssertNotEqual(stopped.state, .completed)
+    XCTAssertTrue(FileManager.default.fileExists(atPath: base + "/source/image/loras/Another.safetensors"))
+    // A new process only has the journal: intent recorded, publication not.
+    var saved = try XCTUnwrap(try store.jobs().last { $0.id == stopped.id })
+    saved.published = false
+    saved.claimStamp = nil
+    let done = TransferEngine(store: store).run(saved)
+    XCTAssertEqual(done.state, .completed, done.error ?? "")
+    XCTAssertEqual(
+      try String(contentsOfFile: base + "/target/image/loras/Another.safetensors", encoding: .utf8),
+      "synthetic")
+    XCTAssertFalse(FileManager.default.fileExists(atPath: base + "/source/image/loras/Another.safetensors"))
   }
 }
