@@ -816,8 +816,8 @@ final class CardView: NSView, NSDraggingSource {
     } else if tone == .ready {
       caption = w < 64 && package.kind.contains("分片") ? L("分片", "Split") : shortKind
     } else {
-      let inUse = L("使用中", "in use"), loaded = L("可能已载入", "May be loaded")
-      caption = brief.contains(inUse) && w < 90 ? L("使用中", "In use") : brief.hasPrefix(loaded) && w < 120 ? loaded : brief
+      let inUse = L("使用中", "in use"), loaded = L("可能 ", "Maybe ")
+      caption = brief.contains(inUse) && w < 90 ? L("使用中", "In use") : brief.hasPrefix(loaded) && w < 90 ? L("可能在用", "Maybe in use") : brief
     }
     text(
       caption, in: NSRect(x: 2, y: 18.5, width: w - 4, height: 12),

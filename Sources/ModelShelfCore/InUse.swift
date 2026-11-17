@@ -96,8 +96,10 @@ public enum InUseScanner {
       proc_name(pid, &nameBuffer, UInt32(nameBuffer.count))
       let name = String(cString: nameBuffer)
       if ignored.contains(name) { continue }
+      // Named as the user knows it: the app or the environment, not "python3.12".
+      let shown = SystemSampler.label(pid: pid, fallback: name.isEmpty ? "进程 \(pid)" : name)
       for key in hits {
-        found[key, default: []].insert(ProcessUse(pid: pid, name: name.isEmpty ? "进程 \(pid)" : name))
+        found[key, default: []].insert(ProcessUse(pid: pid, name: shown))
       }
     }
     return found

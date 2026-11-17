@@ -570,7 +570,7 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
               : job.map { $0.displayStateLabel(active: model.activeID == $0.id) }
                 ?? (!users.isEmpty
                   ? L("\(users.joined(separator: "、")) 使用中", "\(users.joined(separator: ", ")) in use")
-                  : (p.issues.first.map(coreText) ?? (loaded.map { L("可能已载入 \($0)", "May be loaded by \($0)") } ?? L("可移动", "Ready"))))
+                  : (p.issues.first.map(coreText) ?? (loaded.map { L("可能 \($0)", "Maybe \($0)") } ?? L("可移动", "Ready"))))
           let state = phase + (cleanup == nil ? "" : L(" · 原文件待删除", " · originals pending deletion"))
           let tone: CardTone =
             !online

@@ -284,20 +284,14 @@ final class DashboardView: NSView {
         (group.sure.contains($0.id) ? 1 : 0, $0.size) > (group.sure.contains($1.id) ? 1 : 0, $1.size)
       }
       let program = group.name + (group.footprint.map { " " + gb($0) } ?? "")
-      var detail = group.sure.isEmpty ? L("可能在 \(program)", "maybe in \(program)") : program
-      let rest = packages.dropFirst()
-      if !rest.isEmpty {
-        let guessed = !group.sure.isEmpty && rest.allSatisfy { !group.sure.contains($0.id) }
-        detail += " · " + (guessed ? L("可能含 ", "maybe with ") : L("含 ", "with "))
-          + rest.map(\.name).joined(separator: L("、", ", "))
-      }
+      let detail = group.sure.isEmpty ? L("可能 \(program)", "maybe \(program)") : program
       held.append((packages[0], packages[0].name + (packages.count > 1 ? "  +\(packages.count - 1)" : ""), detail))
     }
     // Programs with an inference runtime whose models are not in this library:
     // which model they hold is unknown, so the program itself is listed.
     for runtime in model.runtimes where groups[runtime.pid] == nil && !held.contains(where: { $0.0 == nil && $0.1 == runtime.name }) {
       let gpu = s.gpuUsers.first { $0.pid == runtime.pid || $0.name == runtime.name }
-      held.append((nil, runtime.name, L("内存 \(gb(runtime.footprint))", "MEM \(gb(runtime.footprint))") + (gpu.map { " · GPU \(percentText($0.share))" } ?? "")))
+      held.append((nil, runtime.name, gb(runtime.footprint) + (gpu.map { " · GPU \(percentText($0.share))" } ?? "")))
     }
     if held.isEmpty {
       text(L("无", "None"), NSRect(x: left, y: baseY + 46, width: 200, height: 30), .systemFont(ofSize: 22, weight: .light), .tertiaryLabelColor)
