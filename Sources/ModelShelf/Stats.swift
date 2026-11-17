@@ -276,28 +276,32 @@ final class DashboardView: NSView {
         add(package, pid: runtime.pid, name: runtime.name, footprint: runtime.footprint, sure: false)
       }
     }
-    var held = [(ModelPackage?, String, String)]()
+    // Model, the program that has it, and that program's memory: three columns.
+    var held = [(ModelPackage?, String, String, String)]()
     for pid in order {
       guard let group = groups[pid] else { continue }
       // What it certainly holds comes first, then the larger.
       let packages = group.packages.sorted {
         (group.sure.contains($0.id) ? 1 : 0, $0.size) > (group.sure.contains($1.id) ? 1 : 0, $1.size)
       }
-      let program = group.name + (group.footprint.map { " " + gb($0) } ?? "")
-      let detail = group.sure.isEmpty ? L("可能 \(program)", "maybe \(program)") : program
-      held.append((packages[0], packages[0].name + (packages.count > 1 ? "  +\(packages.count - 1)" : ""), detail))
+      let program = group.sure.isEmpty ? L("\(group.name)（可能）", "\(group.name) (maybe)") : group.name
+      held.append((
+        packages[0], packages[0].name + (packages.count > 1 ? "  +\(packages.count - 1)" : ""), program,
+        group.footprint.map(gb) ?? ""))
     }
     // Programs with an inference runtime whose models are not in this library:
     // which model they hold is unknown, so the program itself is listed.
     for runtime in model.runtimes where groups[runtime.pid] == nil && !held.contains(where: { $0.0 == nil && $0.1 == runtime.name }) {
       let gpu = s.gpuUsers.first { $0.pid == runtime.pid || $0.name == runtime.name }
-      held.append((nil, runtime.name, gb(runtime.footprint) + (gpu.map { " · GPU \(percentText($0.share))" } ?? "")))
+      held.append((nil, runtime.name, gpu.map { "GPU \(percentText($0.share))" } ?? "", gb(runtime.footprint)))
     }
     if held.isEmpty {
       text(L("无", "None"), NSRect(x: left, y: baseY + 46, width: 200, height: 30), .systemFont(ofSize: 22, weight: .light), .tertiaryLabelColor)
     } else {
       let fits = max(1, Int((lower - 56) / 34))
-      let nameWidth = (storageX - left) * 0.6
+      let nameWidth = (storageX - left) * 0.58
+      // The program names start on one line; the sizes end on one line.
+      let programX = left + nameWidth + 12, sizeWidth: CGFloat = 84, sizeX = storageX - 44 - sizeWidth
       for (i, entry) in held.prefix(fits).enumerated() {
         let y = baseY + 46 + CGFloat(i) * 34
         let dot = NSBezierPath(ovalIn: NSRect(x: left, y: y + 10, width: 7, height: 7))
@@ -305,7 +309,8 @@ final class DashboardView: NSView {
         // A filled dot is a model in this library; a ring is a program only.
         if entry.0 != nil { dot.fill() } else { dot.lineWidth = 1.4; dot.stroke() }
         text(entry.1, NSRect(x: left + 16, y: y, width: nameWidth - 16, height: 28), .systemFont(ofSize: 20, weight: .light), .labelColor)
-        text(entry.2, NSRect(x: left + nameWidth + 12, y: y + 7, width: storageX - left - nameWidth - 40, height: 16), .systemFont(ofSize: 12.5), .secondaryLabelColor)
+        text(entry.2, NSRect(x: programX, y: y + 7, width: sizeX - programX - 8, height: 16), .systemFont(ofSize: 12.5), .secondaryLabelColor)
+        text(entry.3, NSRect(x: sizeX, y: y + 7, width: sizeWidth, height: 16), .monospacedDigitSystemFont(ofSize: 12.5, weight: .regular), .secondaryLabelColor, align: .right)
         if let package = entry.0 { revealRows.append((NSRect(x: left - 6, y: y - 3, width: storageX - left - 20, height: 32), package)) }
       }
       if held.count > fits {

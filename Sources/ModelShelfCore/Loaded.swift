@@ -105,11 +105,28 @@ public enum RuntimeScanner {
     func shared(_ runtime: ModelRuntime) -> Int {
       zip(runtime.path.split(separator: "/"), target).prefix { $0 == $1 }.count
     }
-    // The leading word of the package's name, when it is a word at all.
-    let family = (target.last ?? "").lowercased().prefix { $0.isLetter }
-    func akin(_ runtime: ModelRuntime) -> Int {
-      family.count >= 3 && (runtime.name + runtime.path).lowercased().contains(family) ? 1 : 0
-    }
-    return runtimes.sorted { (akin($0), shared($0), $0.footprint) > (akin($1), shared($1), $1.footprint) }
+    let name = String(target.last ?? "")
+    func kin(_ runtime: ModelRuntime) -> Int { akin(runtime, to: name) ? 1 : 0 }
+    return runtimes.sorted { (kin($0), shared($0), $0.footprint) > (kin($1), shared($1), $1.footprint) }
+  }
+  /// The leading word of a model's name ("pix" for "Pix-Edit-2511"),
+  /// or nothing when it does not start with a word.
+  public static func family(_ name: String) -> String {
+    let word = String(name.lowercased().prefix { $0.isLetter })
+    return word.count >= 3 ? word : ""
+  }
+  /// Whether the program is named after the model's family.
+  public static func akin(_ runtime: ModelRuntime, to name: String) -> Bool {
+    let word = family(name)
+    return !word.isEmpty && (runtime.name + runtime.path).lowercased().contains(word)
+  }
+  /// Whether a program that holds `own` open could plausibly also have loaded
+  /// `name`, whose files nobody holds any more. A program busy with models of
+  /// another family is not blamed for files that an earlier program left in
+  /// the cache.
+  public static func plausible(_ runtime: ModelRuntime, own: [String], for name: String) -> Bool {
+    if own.isEmpty || akin(runtime, to: name) { return true }
+    let word = family(name)
+    return !word.isEmpty && own.contains { family($0) == word }
   }
 }

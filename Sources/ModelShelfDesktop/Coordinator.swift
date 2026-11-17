@@ -133,8 +133,22 @@ public final class Coordinator {
       let runtimes = RuntimeScanner.scan().sorted { $0.footprint > $1.footprint }
       if let local, !local.isSMB {
         if !runtimes.isEmpty {
-          for package in packages where FileCache.residentShare(of: package, root: local.path) >= 0.8 {
-            loaded[package.id] = RuntimeScanner.ranked(runtimes, for: local.path + "/" + (package.spec.paths.first ?? ""))
+          // What each program certainly has: the packages whose files it holds.
+          var own = [Int32: [String]]()
+          for package in packages {
+            for process in InUseScanner.processes(of: package, in: detailed) { own[process.pid, default: []].append(package.name) }
+          }
+          let cached = packages.filter { FileCache.residentShare(of: $0, root: local.path) >= 0.8 }
+          // A program named after a family whose model is in the cache has
+          // that model; the other cached models are not put down to it.
+          let devoted = Set(runtimes.filter { runtime in cached.contains { RuntimeScanner.akin(runtime, to: $0.name) } }.map(\.pid))
+          for package in cached {
+            let likely = RuntimeScanner.ranked(runtimes, for: local.path + "/" + (package.spec.paths.first ?? ""))
+              .filter {
+                RuntimeScanner.plausible($0, own: own[$0.pid] ?? [], for: package.name)
+                  && (!devoted.contains($0.pid) || RuntimeScanner.akin($0, to: package.name))
+              }
+            if !likely.isEmpty { loaded[package.id] = likely }
           }
         }
       }

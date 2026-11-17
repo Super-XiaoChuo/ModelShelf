@@ -110,6 +110,11 @@ final class LoadedModelTests: XCTestCase {
     let kin = ModelRuntime(pid: 3, name: "Vidgen Studio", path: "/Apps/Vidgen Studio.app/Contents/python", footprint: 1 << 30)
     XCTAssertEqual(RuntimeScanner.ranked([big, near, kin], for: "/Users/a/proj/runtime/models/vidgen-2.5").first?.name, "Vidgen Studio")
     XCTAssertEqual(RuntimeScanner.ranked([kin, big], for: "/Volumes/x/8bit-model").first?.name, "big")
+    // A program busy with another family is not blamed for leftover cache.
+    XCTAssertFalse(RuntimeScanner.plausible(kin, own: ["vidgen-2.5"], for: "pix-edit-2511"))
+    XCTAssertTrue(RuntimeScanner.plausible(big, own: ["pix-edit-2511"], for: "Pix-Edit-Lightning.safetensors"))
+    XCTAssertTrue(RuntimeScanner.plausible(big, own: [], for: "pix-edit-2511"))
+    XCTAssertTrue(RuntimeScanner.plausible(kin, own: ["other"], for: "vidgen-2.5"))
   }
 }
 
