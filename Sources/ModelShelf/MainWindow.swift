@@ -37,7 +37,7 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
   var refreshButton: ActionButton!, settingsButton: ActionButton!, connectButton: ActionButton!,
     sortButton: ActionButton!
   private var settingsController: NSWindowController?
-  /// "name", "size", "date" or "type"; remembered between launches.
+  /// "name", "size", "date", "type" or "use"; remembered between launches.
   private var sortKey: String {
     get { UserDefaults.standard.string(forKey: "packageSort") ?? "name" }
     set { UserDefaults.standard.set(newValue, forKey: "packageSort") }
@@ -351,6 +351,7 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
     let keys = [
       ("name", L("按名称", "By name")), ("size", L("按大小", "By size")),
       ("date", L("按日期", "By date")), ("type", L("按类型", "By type")),
+      ("use", L("使用中优先", "In use first")),
     ]
     for (key, title) in keys {
       let item = ActionItem(title) { [weak self] in
@@ -408,6 +409,17 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
         if a != b { return a.localizedStandardCompare(b) == .orderedAscending }
         if $0.kind != $1.kind { return $0.kind < $1.kind }
         return byName($0, $1)
+      }
+    case "use":
+      // In use first, then those a program may have loaded, then the rest.
+      // Uses what the app already knows; nothing is checked more often.
+      func rank(_ p: ModelPackage) -> Int {
+        !model.users(of: p).isEmpty ? 0 : !model.loadedBy(p).isEmpty ? 1 : 2
+      }
+      let ranks = Dictionary(uniqueKeysWithValues: packages.map { ($0.id, rank($0)) })
+      result = packages.sorted {
+        let a = ranks[$0.id] ?? 2, b = ranks[$1.id] ?? 2
+        return a != b ? a < b : byName($0, $1)
       }
     default: result = packages.sorted(by: byName)
     }
