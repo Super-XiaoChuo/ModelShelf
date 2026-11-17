@@ -106,6 +106,10 @@ final class LoadedModelTests: XCTestCase {
     let big = ModelRuntime(pid: 2, name: "big", path: "/opt/x/python", footprint: 30 << 30)
     XCTAssertEqual(RuntimeScanner.ranked([big, near], for: "/Users/a/proj/runtime/models/m.safetensors").map(\.name), ["near", "big"])
     XCTAssertEqual(RuntimeScanner.ranked([near, big], for: "/Volumes/x/m.safetensors").map(\.name), ["big", "near"])
+    // A program named after the model family is the likeliest holder.
+    let kin = ModelRuntime(pid: 3, name: "Vidgen Studio", path: "/Apps/Vidgen Studio.app/Contents/python", footprint: 1 << 30)
+    XCTAssertEqual(RuntimeScanner.ranked([big, near, kin], for: "/Users/a/proj/runtime/models/vidgen-2.5").first?.name, "Vidgen Studio")
+    XCTAssertEqual(RuntimeScanner.ranked([kin, big], for: "/Volumes/x/8bit-model").first?.name, "big")
   }
 }
 

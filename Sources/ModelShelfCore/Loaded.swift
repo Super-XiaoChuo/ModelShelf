@@ -97,13 +97,19 @@ public enum RuntimeScanner {
     }
     return found
   }
-  /// The runtimes most likely to hold a file at `path`: those installed
-  /// nearest to it come first, then the larger ones.
+  /// The runtimes most likely to hold a file at `path`: a program named after
+  /// the model family comes first ("Vidgen Studio" for "vidgen-2.5"), then those
+  /// installed nearest to it, then the larger ones.
   public static func ranked(_ runtimes: [ModelRuntime], for path: String) -> [ModelRuntime] {
     let target = path.split(separator: "/")
     func shared(_ runtime: ModelRuntime) -> Int {
       zip(runtime.path.split(separator: "/"), target).prefix { $0 == $1 }.count
     }
-    return runtimes.sorted { (shared($0), $0.footprint) > (shared($1), $1.footprint) }
+    // The leading word of the package's name, when it is a word at all.
+    let family = (target.last ?? "").lowercased().prefix { $0.isLetter }
+    func akin(_ runtime: ModelRuntime) -> Int {
+      family.count >= 3 && (runtime.name + runtime.path).lowercased().contains(family) ? 1 : 0
+    }
+    return runtimes.sorted { (akin($0), shared($0), $0.footprint) > (akin($1), shared($1), $1.footprint) }
   }
 }

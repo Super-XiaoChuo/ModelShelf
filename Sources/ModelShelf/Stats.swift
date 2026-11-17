@@ -252,22 +252,50 @@ final class DashboardView: NSView {
     NSRect(x: left, y: baseY, width: right - left, height: 1).fill()
     let storageX = left + (right - left) * 0.68
     caption(L("运行中的模型", "Running models"), NSPoint(x: left, y: baseY + 22))
-    // Held open by a program, then those a running program has probably loaded.
-    var held = [(ModelPackage?, String, String)]()
+    // One line per program, however many packages it has taken in: a base
+    // model and its add-ons share the program's memory, which is one figure.
+    // Held open by a program first, then what a running program has probably loaded.
+    struct Group { var name: String, footprint: UInt64?, packages: [ModelPackage], sure: Set<String> }
+    var groups = [Int32: Group](), order = [Int32]()
+    func add(_ package: ModelPackage, pid: Int32, name: String, footprint: UInt64?, sure: Bool) {
+      if groups[pid] == nil {
+        groups[pid] = Group(name: name, footprint: footprint, packages: [], sure: [])
+        order.append(pid)
+      }
+      groups[pid]?.packages.append(package)
+      if sure { groups[pid]?.sure.insert(package.id) }
+    }
     for package in model.localPackages {
-      let processes = model.processes(of: package)
-      guard !processes.isEmpty else { continue }
-      held.append((package, package.name, processes.map { process -> String in
-        InUseScanner.footprint(pid: process.pid).map { "\(process.name) \(gb($0))" } ?? process.name
-      }.joined(separator: "，")))
+      let uses = model.processes(of: package).map { ($0, InUseScanner.footprint(pid: $0.pid)) }
+      guard let (process, footprint) = uses.max(by: { ($0.1 ?? 0) < ($1.1 ?? 0) }) else { continue }
+      let runtime = model.runtimes.first { $0.pid == process.pid }
+      add(package, pid: process.pid, name: runtime?.name ?? process.name, footprint: footprint ?? runtime?.footprint, sure: true)
     }
     for package in model.localPackages where model.processes(of: package).isEmpty {
-      if let runtime = model.loadedBy(package).first { held.append((package, package.name, L("可能在 \(runtime.name) \(gb(runtime.footprint))", "maybe in \(runtime.name) \(gb(runtime.footprint))"))) }
+      if let runtime = model.loadedBy(package).first {
+        add(package, pid: runtime.pid, name: runtime.name, footprint: runtime.footprint, sure: false)
+      }
+    }
+    var held = [(ModelPackage?, String, String)]()
+    for pid in order {
+      guard let group = groups[pid] else { continue }
+      // What it certainly holds comes first, then the larger.
+      let packages = group.packages.sorted {
+        (group.sure.contains($0.id) ? 1 : 0, $0.size) > (group.sure.contains($1.id) ? 1 : 0, $1.size)
+      }
+      let program = group.name + (group.footprint.map { " " + gb($0) } ?? "")
+      var detail = group.sure.isEmpty ? L("可能在 \(program)", "maybe in \(program)") : program
+      let rest = packages.dropFirst()
+      if !rest.isEmpty {
+        let guessed = !group.sure.isEmpty && rest.allSatisfy { !group.sure.contains($0.id) }
+        detail += " · " + (guessed ? L("可能含 ", "maybe with ") : L("含 ", "with "))
+          + rest.map(\.name).joined(separator: L("、", ", "))
+      }
+      held.append((packages[0], packages[0].name + (packages.count > 1 ? "  +\(packages.count - 1)" : ""), detail))
     }
     // Programs with an inference runtime whose models are not in this library:
     // which model they hold is unknown, so the program itself is listed.
-    let named = held.map(\.2).joined(separator: " ")
-    for runtime in model.runtimes where !named.contains(runtime.name) && !held.contains(where: { $0.0 == nil && $0.1 == runtime.name }) {
+    for runtime in model.runtimes where groups[runtime.pid] == nil && !held.contains(where: { $0.0 == nil && $0.1 == runtime.name }) {
       let gpu = s.gpuUsers.first { $0.pid == runtime.pid || $0.name == runtime.name }
       held.append((nil, runtime.name, L("内存 \(gb(runtime.footprint))", "MEM \(gb(runtime.footprint))") + (gpu.map { " · GPU \(percentText($0.share))" } ?? "")))
     }
