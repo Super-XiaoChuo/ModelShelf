@@ -152,11 +152,19 @@ public final class Coordinator {
   private func inUseMessage(_ package: ModelPackage, _ names: [String], action: String) -> String {
     L("\(names.joined(separator: "、")) 正在使用“\(package.name)”，不能\(action)。请先退出该程序或卸载模型。", "\(names.joined(separator: ", ")) is using “\(package.name)”, so it cannot be \(action). Quit that program or unload the model first.")
   }
+  /// The library each shelf's current contents were read from.
+  private var scannedRoot: [String?] = [nil, nil]
   public func refresh() {
     scanGeneration += 1
     let gen = scanGeneration
     let cfg = config
-    for side in 0...1 where root(side) != nil {
+    // A shelf that is already shown stays as it is while it is read again;
+    // the result of the scan decides. Greying everything out for a moment
+    // after each move only looked like a disconnection. A move still checks
+    // the package against the disk before it copies anything.
+    // That only holds for the folder that was read: after choosing another
+    // one, what is shown belongs elsewhere until the new scan is in.
+    for side in 0...1 where root(side) != nil && !(online[side] && scannedRoot[side] == root(side)?.id) {
       status[side] = L("扫描中", "Scanning")
       online[side] = false
     }
@@ -190,6 +198,7 @@ public final class Coordinator {
             guard gen == self.scanGeneration else { return }
             if side == 0 { self.localPackages = packages } else { self.remotePackages = packages }
             self.online[side] = true
+            self.scannedRoot[side] = root.id
             self.volumes[side] = vol
             self.status[side] = L("已连接 · \(packages.count) 个模型", "Connected · \(packages.count) models")
             self.onChange?()

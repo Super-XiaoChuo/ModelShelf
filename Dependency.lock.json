@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "project": "ModelShelf",
-  "version": "0.8.2",
+  "version": "0.8.3",
   "swift_tools_version": "5.9",
   "swift_language_mode": "5",
   "deployment_target": "macOS 14.0",

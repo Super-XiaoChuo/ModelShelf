@@ -385,6 +385,8 @@ final class CardView: NSView, NSDraggingSource {
   var stateText: String
   /// A package that is still arriving: drawn as an empty outlined slot.
   var receiving = false { didSet { restyle() } }
+  /// Asks the shelf for stars at this module's slot: (delay, lively).
+  var sparks: ((Double, Bool) -> Void)?
   /// A package being moved away is pulled part of the way off the shelf.
   var lifted: Bool { progress != nil && !receiving }
   let moduleSize: NSSize
@@ -572,6 +574,7 @@ final class CardView: NSView, NSDraggingSource {
   /// jumps free and settles above the shelf. Its frame is already the raised one.
   func eject() {
     Clack.play(.eject, after: motion ? 0.05 : 0)
+    sparks?(0.1, true)
     guard let layer, motion else { return }
     let pull = CAKeyframeAnimation(keyPath: "transform.translation.y")
     pull.values = [18, 21.5, -10, 2.5, 0]
@@ -979,6 +982,8 @@ final class CardView: NSView, NSDraggingSource {
     let image = NSImage(size: bounds.size)
     image.addRepresentation(representation)
     dragging.setDraggingFrame(bounds, contents: image)
+    // Taken in hand: a few stars leave the slot.
+    sparks?(0, false)
     beginDraggingSession(with: [dragging], event: event, source: self)
   }
   func draggingSession(
@@ -1000,6 +1005,117 @@ final class LedgeView: NSView {
   /// Open slots waiting for a module: horizontal spans, in this view.
   var grooves = [ClosedRange<CGFloat>]() {
     didSet { if grooves != oldValue { needsDisplay = true } }
+  }
+  /// Little stars and a few shooting stars fly out of the slot in the span,
+  /// when a module is pulled out of it or pushed home into it.
+  func sparkle(_ span: ClosedRange<CGFloat>, after delay: Double = 0, lively: Bool = true) {
+    guard let y = ledges.first, let layer,
+      !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    else { return }
+    let start = CACurrentMediaTime() + delay
+    let palette: [NSColor] = [
+      ShelfStyle.accent, .white, NSColor(srgbRed: 1, green: 0.84, blue: 0.4, alpha: 1),
+      NSColor(srgbRed: 0.55, green: 0.75, blue: 1, alpha: 1),
+    ]
+    var made = [CALayer]()
+    func star(_ size: CGFloat) -> CGPath {
+      // Four points, pinched at the waist.
+      let path = CGMutablePath()
+      for i in 0..<8 {
+        let radius = i % 2 == 0 ? size : size * 0.34
+        let angle = CGFloat(i) * .pi / 4 - .pi / 2
+        let point = CGPoint(x: cos(angle) * radius, y: sin(angle) * radius)
+        if i == 0 { path.move(to: point) } else { path.addLine(to: point) }
+      }
+      path.closeSubpath()
+      return path
+    }
+    func fly(_ piece: CALayer, to end: CGPoint, droop: CGFloat, duration: Double, spin: CGFloat) {
+      let from = piece.position
+      let path = CGMutablePath()
+      path.move(to: from)
+      path.addQuadCurve(
+        to: CGPoint(x: end.x, y: end.y + droop),
+        control: CGPoint(x: (from.x + end.x) / 2, y: end.y - droop))
+      let move = CAKeyframeAnimation(keyPath: "position")
+      move.path = path
+      move.timingFunction = CAMediaTimingFunction(name: .easeOut)
+      let fade = CAKeyframeAnimation(keyPath: "opacity")
+      fade.values = [0, 1, 1, 0]
+      fade.keyTimes = [0, 0.08, 0.6, 1]
+      let grow = CAKeyframeAnimation(keyPath: "transform.scale")
+      grow.values = [0.2, 1.15, 0.5]
+      grow.keyTimes = [0, 0.25, 1]
+      let turn = CABasicAnimation(keyPath: "transform.rotation.z")
+      turn.byValue = spin
+      turn.isAdditive = true
+      for animation in [move, fade, grow, turn] as [CAAnimation] {
+        animation.duration = duration
+        animation.beginTime = start
+        piece.add(animation, forKey: nil)
+      }
+    }
+    let width = span.upperBound - span.lowerBound
+    for _ in 0..<(lively ? 14 : 7) {
+      let piece = CAShapeLayer()
+      let big = CGFloat.random(in: 0...1) < 0.3
+      piece.path = star(big ? CGFloat.random(in: 6...8.5) : CGFloat.random(in: 2.5...5))
+      let color = palette.randomElement()!
+      piece.fillColor = color.cgColor
+      piece.shadowColor = color.cgColor
+      piece.shadowOpacity = 0.9
+      piece.shadowRadius = 3
+      piece.shadowOffset = .zero
+      piece.opacity = 0
+      let x = CGFloat.random(in: span)
+      piece.position = CGPoint(x: x, y: y)
+      layer.addSublayer(piece)
+      made.append(piece)
+      // Up and outwards, further from the middle the more sideways.
+      let lean = (x - (span.lowerBound + width / 2)) / max(1, width / 2)
+      let angle = -CGFloat.pi / 2 + lean * 0.9 + CGFloat.random(in: -0.35...0.35)
+      let reach = CGFloat.random(in: 38...(lively ? 120 : 70))
+      fly(
+        piece, to: CGPoint(x: x + cos(angle) * reach, y: y + sin(angle) * reach),
+        droop: CGFloat.random(in: 8...26), duration: Double.random(in: 0.55...0.95),
+        spin: CGFloat.random(in: -3...3))
+    }
+    // Shooting stars: a bright head with a tail, straight out to the sides.
+    for side in lively ? [-1.0, 1.0, -1.0, 1.0] : [-1.0, 1.0] {
+      let tail = CAGradientLayer()
+      tail.bounds = CGRect(x: 0, y: 0, width: CGFloat.random(in: 22...34), height: 2.4)
+      tail.cornerRadius = 1.2
+      tail.startPoint = CGPoint(x: 0, y: 0.5)
+      tail.endPoint = CGPoint(x: 1, y: 0.5)
+      tail.colors = [NSColor(white: 1, alpha: 0).cgColor, NSColor.white.cgColor]
+      tail.shadowColor = palette[2].cgColor
+      tail.shadowOpacity = 1
+      tail.shadowRadius = 4
+      tail.shadowOffset = .zero
+      tail.opacity = 0
+      let angle = (side < 0 ? -CGFloat.pi : 0) + CGFloat(side) * CGFloat.random(in: -0.75 ... -0.2)
+      let from = CGPoint(x: side < 0 ? span.lowerBound + 6 : span.upperBound - 6, y: y - 2)
+      let reach = CGFloat.random(in: 70...(lively ? 150 : 95))
+      tail.position = from
+      tail.setAffineTransform(CGAffineTransform(rotationAngle: angle))
+      layer.addSublayer(tail)
+      made.append(tail)
+      let move = CABasicAnimation(keyPath: "position")
+      move.toValue = CGPoint(x: from.x + cos(angle) * reach, y: from.y + sin(angle) * reach)
+      move.timingFunction = CAMediaTimingFunction(name: .easeOut)
+      let fade = CAKeyframeAnimation(keyPath: "opacity")
+      fade.values = [0, 1, 0]
+      fade.keyTimes = [0, 0.2, 1]
+      let wait = Double.random(in: 0...0.08)
+      for animation in [move, fade] as [CAAnimation] {
+        animation.duration = Double.random(in: 0.4...0.55)
+        animation.beginTime = start + wait
+        tail.add(animation, forKey: nil)
+      }
+    }
+    DispatchQueue.main.asyncAfter(deadline: .now() + delay + 1.2) {
+      made.forEach { $0.removeFromSuperlayer() }
+    }
   }
   /// A module has gone home in the span: the ledge takes the knock and the
   /// seam lights up for a moment.
@@ -1228,7 +1344,10 @@ final class LibraryPanel: SurfaceView {
     ghost.wantsLayer = true
     document.addSubview(ghost)
     let seated = !card.lifted
-    if seated { Clack.play(.eject, after: 0.05) }
+    if seated {
+      Clack.play(.eject, after: 0.05)
+      ledgeView.sparkle(span(of: card), after: 0.1)
+    }
     let rise = CAKeyframeAnimation(keyPath: "transform.translation.y")
     rise.values = seated ? [0, 3.5, -30, -64] : [0, -46]
     rise.keyTimes = seated ? [0, 0.16, 0.5, 1] : [0, 1]
@@ -1260,6 +1379,16 @@ final class LibraryPanel: SurfaceView {
     cards.forEach { $0.removeFromSuperview() }
     cards = new
     cards.forEach { document.addSubview($0) }
+    for card in new where !card.receiving {
+      card.sparks = { [weak self, weak card] delay, lively in
+        // A module that was only just put on the shelf has no place yet.
+        DispatchQueue.main.async {
+          guard let self, let card, card.superview != nil else { return }
+          self.layoutSubtreeIfNeeded()
+          self.ledgeView.sparkle(self.span(of: card), after: delay, lively: lively)
+        }
+      }
+    }
     var arrivals = [(CardView, Double)]()
     for card in new {
       let id = card.package.id
@@ -1281,6 +1410,7 @@ final class LibraryPanel: SurfaceView {
         self.layoutSubtreeIfNeeded()
         for (card, hit) in arrivals where card.superview != nil {
           self.ledgeView.thump(self.span(of: card), after: hit)
+          self.ledgeView.sparkle(self.span(of: card), after: hit)
         }
       }
     }
