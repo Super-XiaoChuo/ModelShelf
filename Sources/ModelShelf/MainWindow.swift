@@ -768,12 +768,15 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
     let a = NSAlert()
     a.messageText = L("改名后移动", "Rename and move")
     a.informativeText = L("只改目标文件夹的名字，不会覆盖已有的同名模型。", "Only the destination folder is renamed; an existing model with the same name is never overwritten.")
-    let f = NSTextField(string: job.targetName + L("-副本", "-copy"))
+    let f = NSTextField(string: (job.targetName as NSString).lastPathComponent + L("-副本", "-copy"))
     f.frame = NSRect(x: 0, y: 0, width: 420, height: 26)
     a.accessoryView = f
     a.addButton(withTitle: L("改名并继续", "Rename and Continue"))
     a.addButton(withTitle: L("取消", "Cancel"))
-    if a.runModal() == .alertFirstButtonReturn { model.resume(job, targetName: f.stringValue) }
+    if a.runModal() == .alertFirstButtonReturn {
+      // Only the model's own name changes; it stays in the same folders.
+      model.resume(job, targetName: join(parentPath(job.targetName), f.stringValue))
+    }
   }
   func confirmDelete(_ p: ModelPackage, side: Int) {
     guard let root = model.root(side) else { return }

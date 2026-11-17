@@ -470,8 +470,10 @@ final class CardView: NSView, NSDraggingSource {
     menuButton.actionBlock = { [weak self] in self?.showMenu() }
     let formatter = DateFormatter()
     formatter.dateFormat = "yyyy-MM-dd HH:mm"
+    // Which folder of the library it sits in, when it is not at the top.
+    let place = package.folder.isEmpty ? "" : package.folder + "/"
     toolTip =
-      L("\(package.name)\n\(package.kind) · \(bytesText(Int64(package.size))) · \(package.members.count) 个文件 · \(formatter.string(from: package.modified))\n\(state)", "\(package.name)\n\(coreText(package.kind)) · \(bytesText(Int64(package.size))) · \(package.members.count) files · \(formatter.string(from: package.modified))\n\(state)")
+      L("\(place)\(package.name)\n\(package.kind) · \(bytesText(Int64(package.size))) · \(package.members.count) 个文件 · \(formatter.string(from: package.modified))\n\(state)", "\(place)\(package.name)\n\(coreText(package.kind)) · \(bytesText(Int64(package.size))) · \(package.members.count) files · \(formatter.string(from: package.modified))\n\(state)")
     setAccessibilityElement(true)
     setAccessibilityRole(.group)
     setAccessibilityLabel(

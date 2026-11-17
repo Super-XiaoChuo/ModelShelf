@@ -158,6 +158,11 @@ public struct ModelPackage: Codable, Identifiable {
   public var id: String, rootID: String, spec: PackageSpec, kind: String, members: [Member],
     directories: [PackageDirectory], issues: [String]
   public var name: String { spec.name }
+  /// Where the package belongs inside a library: its name under the same
+  /// folders it was found in, so a model keeps its place on both sides.
+  public var target: String { join(parentPath(spec.paths.first ?? ""), spec.name) }
+  /// The folders it sits in ("image/loras"), empty at the top of the library.
+  public var folder: String { parentPath(spec.paths.first ?? "") }
   public var size: UInt64 { members.reduce(0) { $0 + $1.stamp.size } }
   public var modified: Date {
     members.map(\.stamp.date).max() ?? directories.map(\.stamp.date).max()
@@ -262,7 +267,7 @@ public struct TransferJob: Codable, Identifiable {
     self.source = source
     self.destination = destination
     self.package = package
-    self.targetName = targetName ?? package.name
+    self.targetName = targetName ?? package.target
   }
 }
 public struct Configuration: Codable {

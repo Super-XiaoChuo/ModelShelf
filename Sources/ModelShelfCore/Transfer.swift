@@ -114,8 +114,8 @@ public final class TransferEngine {
     baseVerify = initial.verifySeconds
     do {
       guard !job.state.terminal else { return job }
-      guard relativeSafe(job.targetName), !job.targetName.contains("/"),
-        !job.targetName.hasPrefix(".modelshelf-")
+      guard relativeSafe(job.targetName),
+        !job.targetName.split(separator: "/").contains(where: { $0.hasPrefix(".modelshelf-") })
       else { throw ShelfError.message("目标包名称无效") }
       let dst = try job.destination.openVerified()
       // Resolve the rename/journal crash gap using the saved payload identity, never by name alone.
@@ -158,6 +158,11 @@ public final class TransferEngine {
         throw ShelfError.message(fresh.issues.joined(separator: "\n"))
       }
       try requireUnchanged(job.package, fresh, source: job.source)
+      // A model found inside folders (image/loras/…) goes into the same folders
+      // on the other side. They are ordinary shared folders: created when
+      // missing, never claimed, emptied or removed by a task.
+      let targetFolder = parentPath(job.targetName)
+      if !targetFolder.isEmpty && !job.publishIntent { try dst.mkdir(targetFolder) }
       if try dst.exists(job.targetName) {
         let existing = try dst.stamp(job.targetName)
         let emptyDirectory = try existing.directory && dst.names(job.targetName).isEmpty
@@ -493,8 +498,8 @@ public final class TransferEngine {
       return
     }
     guard job.publishIntent || job.published else { return }
-    guard relativeSafe(job.targetName), !job.targetName.contains("/"),
-      !job.targetName.hasPrefix(".modelshelf-")
+    guard relativeSafe(job.targetName),
+      !job.targetName.split(separator: "/").contains(where: { $0.hasPrefix(".modelshelf-") })
     else { throw ShelfError.message("目标包名称无效") }
     let dst = try job.destination.openVerified()
     if !job.published, job.claimStamp != nil {

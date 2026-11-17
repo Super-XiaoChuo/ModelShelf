@@ -417,7 +417,7 @@ public final class Coordinator {
       // What this app has just written is in the file cache; drop it so the
       // package does not look as if another program had loaded it.
       if result.state == .completed, !result.destination.isSMB,
-        let arrived = try? Scanner.scan(result.destination).first(where: { $0.name == result.targetName })
+        let arrived = try? Scanner.scan(result.destination).first(where: { $0.target == result.targetName })
       {
         for member in arrived.members { FileCache.evict(result.destination.path + "/" + member.source) }
       }

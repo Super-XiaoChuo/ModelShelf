@@ -34,11 +34,34 @@ public enum Scanner {
         && !Scanner.systemNames.contains($0)
     }
     var groups = [String: [String]]()
+    /// A folder that only sorts models (image/, music/, loras/) is entered;
+    /// the models inside it are the packages, not the folder itself.
+    func collect(_ path: String, depth: Int) throws {
+      guard try shape(fs, path, depth: depth) == .container else {
+        specs.append(
+          PackageSpec(name: (path as NSString).lastPathComponent, paths: [path], directory: true))
+        return
+      }
+      for child in try fs.names(path) where !child.hasPrefix(".") && !systemNames.contains(child) {
+        let inner = join(path, child)
+        if owned.contains(where: { $0 == inner || $0.hasPrefix(inner + "/") }) { continue }
+        let s = try fs.stamp(inner)
+        if s.directory {
+          try collect(inner, depth: depth + 1)
+        } else if s.regular, isWeight(child) {
+          if let shard = shardName(child) {
+            groups[join(path, shard.key), default: []].append(inner)
+          } else {
+            specs.append(PackageSpec(name: child, paths: [inner], directory: false))
+          }
+        }
+      }
+    }
     for name in names {
       if owned.contains(where: { $0 == name || $0.hasPrefix(name + "/") }) { continue }
       let s = try fs.stamp(name)
       if s.directory {
-        specs.append(PackageSpec(name: name, paths: [name], directory: true))
+        try collect(name, depth: 0)
         continue
       }
       if let shard = shardName(name) {
@@ -47,12 +70,90 @@ public enum Scanner {
         specs.append(PackageSpec(name: name, paths: [name], directory: false))
       }
     }
-    for (name, paths) in groups {
-      specs.append(PackageSpec(name: name, paths: paths.sorted(), directory: false))
+    for (key, paths) in groups {
+      specs.append(
+        PackageSpec(name: (key as NSString).lastPathComponent, paths: paths.sorted(), directory: false))
     }
     return try specs.map { try inspect(root, spec: $0, fs: fs) }.sorted {
       $0.name.localizedStandardCompare($1.name) == .orderedAscending
     }
+  }
+  // MARK: Telling a model from a folder of models
+  enum Shape { case model, container, plain }
+  /// Files that hold weights by themselves.
+  static let weightExtensions: Set<String> = [
+    "safetensors", "gguf", "ckpt", "pt", "pth", "onnx", "mlmodel", "npz",
+  ]
+  /// Files that only exist at the top of one model.
+  static let markerFiles: Set<String> = [
+    "config.json", "model_index.json", "manifest.json", "tokenizer.json", "tokenizer_config.json",
+    "generation_config.json", "preprocessor_config.json", "scheduler_config.json",
+    "adapter_config.json", "params.json", "modelfile",
+  ]
+  /// Parts of one model that are kept in folders of their own.
+  static let componentFolders: Set<String> = [
+    "text_encoder", "text_encoder_2", "text_encoder_3", "tokenizer", "tokenizer_2", "tokenizer_3",
+    "transformer", "unet", "vae", "scheduler", "feature_extractor", "image_encoder",
+    "safety_checker", "controlnet",
+  ]
+  /// Folders that by convention collect separate single-file models.
+  static let collectionFolders: Set<String> = [
+    "loras", "lora", "checkpoints", "embeddings", "controlnets", "upscale_models",
+    "diffusion_models", "text_encoders", "clip", "clip_vision", "vae", "unet", "models", "gguf",
+  ]
+  static let scanDepth = 3
+  static func isWeight(_ name: String) -> Bool {
+    weightExtensions.contains((name as NSString).pathExtension.lowercased())
+  }
+  private static func isMarker(_ name: String) -> Bool {
+    let lower = name.lowercased()
+    return markerFiles.contains(lower) || lower.hasSuffix(".safetensors.index.json")
+  }
+  /// "model-00003.safetensors" and "model-00001-of-00003.gguf" belong to one set.
+  private static func seriesKey(_ name: String) -> String {
+    if let shard = shardName(name) { return shard.key }
+    return name.replacingOccurrences(
+      of: "[-_.]?[0-9]{3,}(?=\\.[A-Za-z0-9]+$)", with: "", options: .regularExpression)
+  }
+  /// What a folder is: one model, a folder that sorts several models, or
+  /// neither (kept as one plain package, as before).
+  static func shape(_ fs: SafeRoot, _ path: String, depth: Int) throws -> Shape {
+    var files = [String](), folders = [String]()
+    for name in try fs.names(path) where !name.hasPrefix(".") {
+      let s = try fs.stamp(join(path, name))
+      if s.directory { folders.append(name) } else if s.regular { files.append(name) }
+    }
+    if files.contains(where: isMarker) { return .model }
+    // A part folder counts only with its own config: ComfyUI also has folders
+    // called "vae" or "unet", and those are collections of separate files.
+    for folder in folders where componentFolders.contains(folder.lowercased()) {
+      if try fs.names(join(path, folder)).contains(where: isMarker) { return .model }
+    }
+    let weights = files.filter(isWeight)
+    if !weights.isEmpty {
+      if collectionFolders.contains((path as NSString).lastPathComponent.lowercased()) {
+        return .container
+      }
+      if Set(weights.map(seriesKey)).count == 1 { return .model }
+      // Several different weight files next to each other are the parts of
+      // one model (a transformer, its VAE, its text encoder), unless the
+      // folder also sorts other models into folders of its own.
+      for folder in folders where !systemNames.contains(folder) {
+        if try shape(fs, join(path, folder), depth: depth + 1) != .plain { return .container }
+      }
+      return .model
+    }
+    // A download kept under a single revision folder (a commit hash).
+    if folders.count == 1,
+      folders[0].range(of: "^[0-9a-f]{7,64}$", options: .regularExpression) != nil
+    {
+      return try shape(fs, join(path, folders[0]), depth: depth + 1) == .plain ? .plain : .model
+    }
+    guard depth < scanDepth else { return .plain }
+    for folder in folders where !systemNames.contains(folder) {
+      if try shape(fs, join(path, folder), depth: depth + 1) != .plain { return .container }
+    }
+    return .plain
   }
   public static func inspect(_ root: LibraryRoot, spec: PackageSpec, fs provided: SafeRoot? = nil)
     throws -> ModelPackage
@@ -190,7 +291,7 @@ public enum Scanner {
     let exts = Set(members.map { ($0.relative as NSString).pathExtension.lowercased() })
     let kind =
       exts.contains("safetensors")
-      ? "MLX / safetensors 目录"
+      ? (spec.directory ? "MLX / safetensors 目录" : "safetensors")
       : exts.contains("gguf")
         ? (members.filter { $0.relative.hasSuffix(".gguf") }.count > 1 ? "GGUF 分片包" : "GGUF")
         : "普通文件包"
