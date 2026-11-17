@@ -509,11 +509,35 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
           ? L("空", "Empty")
           : L("\(shown.count) 个 · \(bytesText(Int64(shown.reduce(0) { $0 + $1.size })))", "\(shown.count) \(shown.count == 1 ? "model" : "models") · \(bytesText(Int64(shown.reduce(0) { $0 + $1.size })))"))
       let q = search.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+      // Moves that ended a moment ago, for the pull-out and push-in effects.
+      let fresh = model.jobs.filter { $0.state == .completed && Date().timeIntervalSince($0.updated) < 4 }
+      // What a finished move took away is gone, even before the next scan says so.
+      let gone = Set(fresh.filter { $0.source.id == root?.id }.map(\.package.id))
       let filtered = sorted(
         shown.filter {
           (q.isEmpty || $0.name.localizedCaseInsensitiveContains(q))
-            && (onlyCategory == nil || category($0) == onlyCategory)
+            && (onlyCategory == nil || category($0) == onlyCategory) && !gone.contains($0.id)
         })
+      // Copy progress on the two outlines of a package that is being moved.
+      // Known before the shelf is redrawn, so that it can tell a module in
+      // transit from one that stands in its slot.
+      func applyProgress(_ cards: [CardView]) {
+        for card in cards {
+          let job = model.jobs.first {
+            !$0.state.terminal && $0.package.id == card.package.id
+              && ($0.source.id == root?.id || $0.destination.id == root?.id)
+          }
+          if let job, !job.published {
+            card.setProgress(
+              Double(job.completedBytes) / Double(max(1, job.package.size)), color: tone(job).color)
+          } else if let job, model.activeID == job.id {
+            // Placed; the originals are being removed. Still on its way out.
+            card.setProgress(1, color: tone(job).color)
+          } else {
+            card.setProgress(nil)
+          }
+        }
+      }
       let incoming = model.jobs.filter {
         !$0.state.terminal && !$0.published && $0.destination.id == root?.id
           && (q.isEmpty || $0.package.name.localizedCaseInsensitiveContains(q))
@@ -523,6 +547,7 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
         + incoming.map { $0.id + $0.state.rawValue }.joined()
         + model.jobs.map { $0.id + $0.state.rawValue + $0.displayStateLabel(active: model.activeID == $0.id) }.joined() + String(online) + String(model.online[1 - side])
         + String(model.operationBusy) + q + (root?.id ?? "") + sortKey + String(sortReversed) + (onlyCategory ?? "")
+        + gone.sorted().joined() + (model.activeID ?? "")
         + filtered.map { model.users(of: $0).joined(separator: ",") + "/" + (model.loadedBy($0).first?.name ?? "") }.joined(separator: ";")
       if key != panelKeys[side] {
         panelKeys[side] = key
@@ -582,8 +607,13 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
             tone: tone(j),
             enabled: false, details: { [weak self] in self?.taskDetails(j) }, delete: {}, move: {})
           slot.receiving = true
-          cards.insert(slot, at: 0)
+          cards.append(slot)
         }
+        // An outline waits where the module will stand once it has arrived.
+        let places = Dictionary(
+          sorted(cards.map(\.package)).enumerated().map { ($1.id, $0) }, uniquingKeysWith: { a, _ in a })
+        cards.sort { (places[$0.package.id] ?? 0) < (places[$1.package.id] ?? 0) }
+        applyProgress(cards)
         let message: String, symbol: String
         if root == nil {
           message = side == 0 ? L("选择放模型的文件夹", "Choose the folder that holds your models") : L("先连接 NAS，再选择放模型的文件夹", "Connect the NAS, then choose the folder that holds your models")
@@ -601,27 +631,12 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
           message = L("没有找到“\(q)”", "No match for “\(q)”")
           symbol = "magnifyingglass"
         }
-        // Moves that ended a moment ago, for the pull-out and push-in effects.
-        let fresh = model.jobs.filter { $0.state == .completed && Date().timeIntervalSince($0.updated) < 4 }
         panel.arrivedNames = Set(
           fresh.filter { $0.destination.id == root?.id }.map { ($0.targetName as NSString).lastPathComponent })
         panel.departedIDs = Set(fresh.filter { $0.source.id == root?.id }.map(\.package.id))
         panel.replaceCards(cards, message: message, symbol: symbol, offerChoose: root == nil)
       }
-      // Live copy progress on the cards of the package being moved.
-      for card in panel.cards {
-        let job =
-          model.jobs.first {
-            !$0.state.terminal && $0.package.id == card.package.id
-              && ($0.source.id == root?.id || $0.destination.id == root?.id)
-          }
-        if let job, !job.published {
-          card.setProgress(
-            Double(job.completedBytes) / Double(max(1, job.package.size)), color: tone(job).color)
-        } else {
-          card.setProgress(nil)
-        }
-      }
+      applyProgress(panel.cards)
       panel.needsLayout = true
     }
     layout()

@@ -389,6 +389,13 @@ final class CardView: NSView, NSDraggingSource {
   var sparks: ((Double, Bool) -> Void)?
   /// A package being moved away is pulled part of the way off the shelf.
   var lifted: Bool { progress != nil && !receiving }
+  /// Held by the pointer in a drag that has not ended yet.
+  private(set) var pulled = false { didSet { restyle() } }
+  /// The package most recently pulled out by hand: it has already popped.
+  static var pulledID: String?
+  /// Drawn as an outline only: a module that is on its way, seen at the place
+  /// it is leaving and at the place it is going to.
+  private var hollow: Bool { receiving || lifted || pulled }
   let moduleSize: NSSize
   private let tone: CardTone, brief: String, shortKind: String
   private var progress: Double?, progressColor = ShelfStyle.accent
@@ -486,23 +493,23 @@ final class CardView: NSView, NSDraggingSource {
   func setProgress(_ fraction: Double?, color: NSColor = ShelfStyle.accent) {
     progress = fraction
     progressColor = color
-    badge.isHidden = fraction == nil
+    badge.isHidden = fraction == nil || !receiving
     badge.fraction = fraction ?? 0
     badge.color = color
     restyle()
   }
   private func restyle() {
     alphaValue = tone == .offline ? 0.55 : 1
-    cover.alphaValue = receiving || progress != nil ? 0.4 : 1
-    let showActions = hovering && !receiving
+    cover.alphaValue = hollow ? 0.4 : 1
+    let showActions = hovering && !hollow
     detailsButton.isHidden = !showActions
     menuButton.isHidden = !showActions
     moveButton.isHidden = !showActions || !dragEnabled
-    stateField.isHidden = tone == .ready || receiving
-    titleField.textColor = receiving ? .labelColor : CardView.labelInk
-    sizeField.textColor = receiving ? .labelColor : shell.ink
+    stateField.isHidden = tone == .ready || hollow
+    titleField.textColor = hollow ? .labelColor : CardView.labelInk
+    sizeField.textColor = hollow ? .labelColor : shell.ink
     layer?.shadowColor = NSColor.black.cgColor
-    layer?.shadowOpacity = receiving ? 0 : (hovering || pressed ? 0.5 : 0.32)
+    layer?.shadowOpacity = hollow ? 0 : (hovering || pressed ? 0.5 : 0.32)
     layer?.shadowRadius = hovering || pressed ? 9 : 5
     layer?.shadowOffset = CGSize(width: 0, height: hovering || pressed ? 9 : 4)
     needsDisplay = true
@@ -537,7 +544,7 @@ final class CardView: NSView, NSDraggingSource {
   /// A module that is being moved away hovers gently above the shelf.
   private func float() {
     guard let layer else { return }
-    let wanted = lifted && motion
+    let wanted = (lifted || receiving) && motion
     if wanted, layer.animation(forKey: "float") == nil {
       let bob = CABasicAnimation(keyPath: "transform.translation.y")
       bob.fromValue = -2.5
@@ -612,8 +619,9 @@ final class CardView: NSView, NSDraggingSource {
     push.isAdditive = true
     layer.add(push, forKey: "insert")
     if appearing {
+      // The outline that waited here fills in first.
       let fade = CABasicAnimation(keyPath: "opacity")
-      fade.fromValue = 0
+      fade.fromValue = 0.35
       fade.toValue = 1
       fade.duration = 0.16
       layer.add(fade, forKey: "insertFade")
@@ -729,14 +737,14 @@ final class CardView: NSView, NSDraggingSource {
   }
   override func draw(_ dirtyRect: NSRect) {
     let path = outline
-    if receiving {
+    if hollow {
       NSColor.secondaryLabelColor.setStroke()
       path.lineWidth = 1.5
       path.setLineDash([5, 4], count: 2, phase: 0)
       path.stroke()
     }
     if skin == .books { drawSpine(path) } else { drawCartridge(path) }
-    if !receiving, hovering || pressed {
+    if !hollow, hovering || pressed {
       ShelfStyle.accent.withAlphaComponent(pressed ? 1 : 0.85).setStroke()
       path.lineWidth = 1.5
       path.stroke()
@@ -749,8 +757,8 @@ final class CardView: NSView, NSDraggingSource {
     let damaged = !package.issues.isEmpty || tone == .offline
     let cloth = CardView.cloths[Int(hash % UInt32(CardView.cloths.count))]
     let ink =
-      receiving ? NSColor.labelColor : (damaged || cloth.dark ? CardView.cream : CardView.navy)
-    if !receiving {
+      hollow ? NSColor.labelColor : (damaged || cloth.dark ? CardView.cream : CardView.navy)
+    if !hollow {
       NSGraphicsContext.saveGraphicsState()
       path.addClip()
       if damaged {
@@ -803,7 +811,7 @@ final class CardView: NSView, NSDraggingSource {
     ink.withAlphaComponent(0.5).setFill()
     for y in [16.0, 31.0, h - 41] { NSRect(x: bandX, y: y, width: band, height: 1).fill() }
     let caption: String
-    if let progress, !receiving {
+    if let progress, !hollow {
       caption = "\(Int((min(1, max(0, progress)) * 100).rounded(.down)))%"
     } else if tone == .ready {
       caption = w < 64 && package.kind.contains("分片") ? L("分片", "Split") : shortKind
@@ -838,7 +846,7 @@ final class CardView: NSView, NSDraggingSource {
   private func drawCartridge(_ path: NSBezierPath) {
     let w = bounds.width, h = bounds.height
     let colors = shell
-    if !receiving {
+    if !hollow {
       NSGradient(starting: colors.top, ending: colors.bottom)?.draw(in: path, angle: -90)
       NSGraphicsContext.saveGraphicsState()
       path.addClip()
@@ -860,12 +868,12 @@ final class CardView: NSView, NSDraggingSource {
       NSBezierPath(roundedRect: NSRect(x: 11, y: 27, width: w - 22, height: 114), xRadius: 5, yRadius: 5)
         .fill()
     }
-    let ink = receiving ? NSColor.secondaryLabelColor : colors.ink
+    let ink = hollow ? NSColor.secondaryLabelColor : colors.ink
     text(
       shortKind, in: NSRect(x: 12, y: 9, width: w - 40, height: 12), font: ShelfStyle.mono(9, .medium),
       color: ink.withAlphaComponent(0.85), kern: 1.2, alignment: .left)
     let led = NSRect(x: w - 20, y: 11, width: 7, height: 7)
-    if tone == .busy || tone == .attention || receiving {
+    if tone == .busy || tone == .attention || hollow {
       tone.color.withAlphaComponent(0.35).setFill()
       NSBezierPath(ovalIn: led.insetBy(dx: -3, dy: -3)).fill()
     }
@@ -982,8 +990,12 @@ final class CardView: NSView, NSDraggingSource {
     let image = NSImage(size: bounds.size)
     image.addRepresentation(representation)
     dragging.setDraggingFrame(bounds, contents: image)
-    // Taken in hand: a few stars leave the slot.
-    sparks?(0, false)
+    // Pulled out by hand: it clicks free, stars leave the slot, and only its
+    // outline stays behind until the move is over or called off.
+    Clack.play(.eject)
+    sparks?(0, true)
+    CardView.pulledID = package.id
+    pulled = true
     beginDraggingSession(with: [dragging], event: event, source: self)
   }
   func draggingSession(
@@ -995,6 +1007,22 @@ final class CardView: NSView, NSDraggingSource {
     pressed = false
     hovering = false
     restyle()
+    settleAfterDrag(dropped: operation != [])
+  }
+  /// Not dropped on the other shelf, or the move was declined in a dialog:
+  /// the module goes back into its slot. A started move redraws the shelf,
+  /// which takes this view off it.
+  private func settleAfterDrag(dropped: Bool) {
+    DispatchQueue.main.asyncAfter(deadline: .now() + (dropped ? 0.5 : 0)) { [weak self] in
+      guard let self, self.pulled, self.superview != nil else { return }
+      if dropped, NSApp.modalWindow != nil || self.window?.attachedSheet != nil {
+        self.settleAfterDrag(dropped: true)
+        return
+      }
+      self.pulled = false
+      if CardView.pulledID == self.package.id { CardView.pulledID = nil }
+      if !self.lifted { self.insert(from: 14, appearing: false) }
+    }
   }
   func ignoreModifierKeys(for session: NSDraggingSession) -> Bool { true }
 }
@@ -1333,7 +1361,7 @@ final class LibraryPanel: SurfaceView {
     guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
       let picture = card.bitmapImageRepForCachingDisplay(in: card.bounds)
     else {
-      if !card.lifted { Clack.play(.eject) }
+      if !card.lifted && !card.pulled { Clack.play(.eject) }
       return
     }
     card.cacheDisplay(in: card.bounds, to: picture)
@@ -1343,13 +1371,15 @@ final class LibraryPanel: SurfaceView {
     ghost.image = image
     ghost.wantsLayer = true
     document.addSubview(ghost)
-    let seated = !card.lifted
+    // An outline (already pulled out) just fades where it floats.
+    let seated = !card.lifted && !card.pulled
+    if CardView.pulledID == card.package.id { CardView.pulledID = nil }
     if seated {
       Clack.play(.eject, after: 0.05)
       ledgeView.sparkle(span(of: card), after: 0.1)
     }
     let rise = CAKeyframeAnimation(keyPath: "transform.translation.y")
-    rise.values = seated ? [0, 3.5, -30, -64] : [0, -46]
+    rise.values = seated ? [0, 3.5, -30, -64] : [0, -6]
     rise.keyTimes = seated ? [0, 0.16, 0.5, 1] : [0, 1]
     let fade = CAKeyframeAnimation(keyPath: "opacity")
     fade.values = [1, 1, 0]
@@ -1389,25 +1419,33 @@ final class LibraryPanel: SurfaceView {
         }
       }
     }
-    var arrivals = [(CardView, Double)]()
+    var arrivals = [(CardView, Double)](), comers = [CardView]()
     for card in new {
       let id = card.package.id
       if card.receiving {
-        if !awaited.contains(card.package.name) { card.appear() }
+        if !awaited.contains(card.package.name) {
+          card.appear()
+          comers.append(card)
+        }
       } else if card.lifted {
-        if seated.contains(id) { card.eject() }
+        if seated.contains(id), CardView.pulledID != id { card.eject() }
+        if CardView.pulledID == id { CardView.pulledID = nil }
       } else if raised.contains(id) {
         // The move was called off: back into its own slot.
         arrivals.append((card, card.insert(from: 18, appearing: false)))
       } else if awaited.contains(card.package.name), !known.contains(id) {
-        arrivals.append((card, card.insert()))
+        arrivals.append((card, card.insert(from: 18)))
       }
     }
-    if !arrivals.isEmpty {
+    if !arrivals.isEmpty || !comers.isEmpty {
       // Their places on the ledge are known once the row has been laid out.
       DispatchQueue.main.async { [weak self] in
         guard let self else { return }
         self.layoutSubtreeIfNeeded()
+        // Bring the place of a module on its way, or just arrived, into view.
+        if let card = (comers + arrivals.map(\.0)).first(where: { $0.superview != nil }) {
+          card.scrollToVisible(card.bounds.insetBy(dx: -24, dy: 0))
+        }
         for (card, hit) in arrivals where card.superview != nil {
           self.ledgeView.thump(self.span(of: card), after: hit)
           self.ledgeView.sparkle(self.span(of: card), after: hit)
@@ -1487,7 +1525,7 @@ final class LibraryPanel: SurfaceView {
     for card in cards {
       let size = card.moduleSize
       card.frame = NSRect(
-        x: x, y: ledgeY + skin.sink - size.height - (card.lifted ? 18 : 0), width: size.width,
+        x: x, y: ledgeY + skin.sink - size.height - (card.lifted || card.receiving ? 18 : 0), width: size.width,
         height: size.height)
       x += size.width + skin.gap
     }
