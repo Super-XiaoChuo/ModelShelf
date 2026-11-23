@@ -961,7 +961,16 @@ final class CardView: NSView, NSDraggingSource {
   }
   override func rightMouseDown(with event: NSEvent) { if !receiving { showMenu() } }
   private func button(at event: NSEvent) -> ActionButton? {
-    let point = convert(event.locationInWindow, from: nil)
+    var point = convert(event.locationInWindow, from: nil)
+    // The module is drawn raised under the pointer (and a little smaller while
+    // pressed); find the spot on it that is drawn under the pointer, or the
+    // top of each button would miss and the space below it would hit.
+    if let layer {
+      let shown = layer.presentation()?.transform ?? layer.transform
+      if CATransform3DIsAffine(shown) {
+        point = point.applying(CATransform3DGetAffineTransform(shown).inverted())
+      }
+    }
     return [detailsButton, menuButton, moveButton].first { !$0.isHidden && $0.frame.contains(point) }
   }
   override func mouseDown(with event: NSEvent) {

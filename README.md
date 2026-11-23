@@ -8,6 +8,14 @@ Local models take tens or hundreds of gigabytes. Storage inside a Mac is expensi
 
 The window has two shelves: your Mac on top, the NAS below. Each model is a cartridge on a shelf. To move a model, drag it to the other shelf.
 
+![Dragging a model from the Mac shelf to the NAS shelf: it is pulled out, copied and verified, then plugged into the NAS shelf](docs/media/move-to-nas.gif)
+
+To bring it back, point at it and click **← Mac**.
+
+![Clicking the move button on a NAS model: it is copied back to the Mac and plugged into its old place](docs/media/move-to-mac.gif)
+
+The models in these recordings are empty placeholder files.
+
 ## Why not just drag it in Finder?
 
 Finder copies files. ModelShelf moves models.
