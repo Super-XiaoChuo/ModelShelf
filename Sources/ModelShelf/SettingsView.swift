@@ -178,7 +178,7 @@ final class SettingsView: FlippedView {
     var y: CGFloat = 44
     section(L("位置", "Locations"), &y)
     row(
-      "Mac", detail: model.config.local?.path ?? L("未选择", "Not selected"),
+      "Mac", detail: model.config.local.map { tilde($0.path) } ?? L("未选择", "Not selected"),
       controls: [
         ActionButton(model.config.local == nil ? L("选择", "Choose") : L("更改", "Change"), look: .bare) { [weak main] in
           main?.choose(0)
@@ -195,7 +195,7 @@ final class SettingsView: FlippedView {
           ActionButton(L("移除", "Remove"), look: .bare) { [weak main] in
             let a = NSAlert()
             a.messageText = L("移除这个位置？", "Remove this location?")
-            a.informativeText = L("\(location.path)\n\nNAS 上的文件不受影响。", "\(location.path)\n\nFiles on the NAS are not affected.")
+            a.informativeText = tilde(L("\(location.path)\n\nNAS 上的文件不受影响。", "\(location.path)\n\nFiles on the NAS are not affected."))
             a.addButton(withTitle: L("移除位置", "Remove Location"))
             a.addButton(withTitle: L("取消", "Cancel"))
             if a.runModal() == .alertFirstButtonReturn {
@@ -209,7 +209,7 @@ final class SettingsView: FlippedView {
             main?.settingsChanged()
           })
       }
-      row(location.displayName, detail: location.path, marked: location.id == currentID, controls: buttons, &y)
+      row(location.displayName, detail: tilde(location.path), marked: location.id == currentID, controls: buttons, &y)
     }
     let add = ActionButton(L("添加 NAS 位置", "Add NAS Location"), symbol: "plus", look: .bare) { [weak main] in
       main?.choose(1)

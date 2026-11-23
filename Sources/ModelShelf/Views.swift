@@ -379,3 +379,11 @@ private let coreGlossary: [(String, String)] = [
   ("仅支持 GGUF v2/v3", "Only GGUF v2/v3 is supported"), ("GGUF 元数据数量异常", "Invalid GGUF metadata count"),
   ("模型包路径无效", "Invalid model path"), ("：", ": "), ("；", "; "),
 ]
+
+/// Text as shown on screen, with the home folder written as "~", so that a
+/// screenshot or a shared recording does not give away the account name.
+func tilde(_ text: String) -> String {
+  let home = NSHomeDirectory()
+  guard home.count > 1 else { return text }
+  return text == home ? "~" : text.replacingOccurrences(of: home + "/", with: "~/")
+}

@@ -1,61 +1,87 @@
 # ModelShelf
 
-Mac / NAS 模型整包搬运工具。**0.8.7：必需验收 A01–A23 全部 PASS。** 界面是“模块架”：上层 Mac、下层 NAS，每个模型包是一块带封面图案的模块，拖到另一层就是移动；设置里可以换底色。传输用并行预读，逐文件 SHA-256 读回校验后才清理源。真实挂载的 SMB NAS 可以双向搬运和永久删除，NAS 侧可保存多个位置并切换；已在真实 NAS 上完成引擎级和界面验收（合成数据）。
+**Move local AI models between your Mac and a NAS: whole models at a time, with every file verified.**
 
-见[当前逐项验收](docs/ACCEPTANCE.md)、[变更记录](CHANGELOG.md)、[项目规范与范围](docs/PROJECT_SPEC.md)。0.1.x 的分版本文档保留在 docs/ 下作为历史。
+[中文说明](README.zh-CN.md)
 
-## 安装和使用
+Local models take tens or hundreds of gigabytes. Storage inside a Mac is expensive, and a NAS is cheap. ModelShelf keeps the models you use on the Mac, parks the rest on the NAS, and moves them back when you need them.
 
-1. 解压 `dist/ModelShelf-0.8.7-arm64.zip`，将 `ModelShelf.app` 拖入自己的“应用程序”目录并双击。支持 Apple Silicon、macOS 14 及以上；目前实际构建机器为 macOS 27.3，macOS 14 尚未实测。
-2. 首次选择本地模型库。通过 Finder“前往 → 连接服务器”登录 `smb://服务器/共享`，再选择已经挂载的 NAS 库。应用内也有“连接 NAS”入口；密码只交给系统登录框。
-   NAS 侧可以保存多个位置（例如 SSD 卷和 HDD 卷上的目录）：在 NAS 面板右上角的“位置”菜单或设置窗口里添加、切换。拖到 NAS 的模型进入当前显示的位置。
-3. 把一块模块拖到另一层，或把鼠标停在模块上点箭头按钮。目录包保持内部结构；散落单文件和分片会在目标库生成一层包目录。任务详情会显示准确目标路径。**这是移动：完整复制、逐文件 SHA-256 校验、发布目标后，才永久清理源路径。**
-4. 点击“成员详情”核对清单、大小、时间；使用“暂停”“继续 / 重试”“取消 / 跳过”处理任务。未完成成员从头重传；显示的字节进度不作为续传授权。
-5. 每个文件写入后都会从目标真正读回做 SHA-256 校验。清理源之前默认只再确认两侧大小和修改时间没有变化（不一致时自动重新哈希）；想要清源前再各完整哈希一遍，在设置里勾选“清理源之前，把目标和源再各完整哈希一遍（更慢）”。
+The window has two shelves: your Mac on top, the NAS below. Each model is a cartridge on a shelf. To move a model, drag it to the other shelf.
 
-日常使用无需终端。此构建只有 ad-hoc 签名，未获 Developer ID 签名或公证；系统若阻止打开，可在系统为该应用提供的“仍要打开”入口处理。不要求全局关闭 Gatekeeper/SIP，也无需购买账号。
+## Why not just drag it in Finder?
 
-## 模型包和删除
+Finder copies files. ModelShelf moves models.
 
-- 只做分类的文件夹（如 `image/`、`loras/`）会被进入，里面的每个模型各自成包，搬运时保持子文件夹。模型目录整体成为包，包含配置、tokenizer、索引、权重、README、图片和子目录。标准五位编号 GGUF 分片自动聚合；不同量化前缀分开。
-- 非标准分片、projector/mmproj 归属不明时，用书架右上角的“添加”选中同一文件夹里的所有文件，或先整理成独立目录。明确缺片、索引缺失/越界不能人工忽略。
-- 可以添加深层的独立文件夹；它与父目录不能同时成为可移动包。添加子文件夹会使父候选不再显示，其他兄弟内容不自动归入该包。
-- 符号链接、特殊文件、典型 HF/Ollama 共享缓存结构停止操作；请先导出独立副本。本程序不验证推理能力，也不下载模型。
-- 模块菜单的手动删除只作用于当前侧。本地使用系统废纸篓；NAS 每次确认永久删除。废纸篓调用失败不会回退为永久删除。部分删除失败列出剩余成员。
-- 设置中的“查看待恢复记录”按明确记录ID恢复所选包且不覆盖同名路径。权限、不支持、位置变化及日志失败原因会持久保留。应用移动恢复和原路径已有内容核验分开记录。已知 Mac 的 TCC 限制尚未用本版真实Trash复验；界面给出原路径，已实际通过 Finder 恢复三个合成夹具并核对哈希。应用直接恢复仍受限，不能把 Finder 操作算成应用恢复成功。已永久删除的成员不可由应用恢复。
+- **It knows what a model is.** A Hugging Face–style folder (config, tokenizer, weights and subfolders) moves as one unit. Split GGUF files (`-00001-of-00003.gguf`) are grouped together. Folders that only sort your models (`image/`, `loras/`) are opened, and each model inside them is its own item.
+- **The original is deleted only after the copy has been verified.** Each file is read back from the destination and checked with SHA-256. Only then is the source removed.
+- **It doesn't move a model that is in use.** If a running program has the model open, the move is refused. If a model looks like it has been loaded into memory (for example by a PyTorch or MLX program), you are warned first.
+- **Interrupted moves can be finished.** If the network drops or the Mac sleeps, the task stays in the list. You can resume it, retry it or cancel it. Nothing is overwritten or merged into a folder with the same name.
 
-## 错误和恢复
+## Features
 
-同名目标不覆盖、不合并。在 NAS（挂载的 SMB 共享）上，发布分两步：先独占创建目标包目录，再把校验过的成员移入；如果中途中断，任务会显示“发布结果待核对”，点继续即可完成剩余成员，期间不要手动改动该目录。任务可改名后重试；只改变外层包目录名，不更改内部文件名。复制/校验失败时源不删；目标发布后清源失败时保留完整目标，任务显示“目标已完成，源待清理”。查看任务详情中的剩余成员和源侧暂存路径，解决问题后重试。不要手动删除未结束任务的隐藏目录。
+- Two skins, cartridges or books, and a choice of background colours. Light and dark mode are both supported.
+- Several NAS locations (for example an SSD volume and an HDD volume), with one tab for each.
+- Sort by name, size, date, type, or in use first, and filter by model type.
+- Pull-out and plug-in animations with optional sounds.
+- A status page showing CPU, memory, GPU and network use, and which programs have which models loaded.
+- Menu bar readouts.
+- English and Chinese interface.
 
-离线时只浏览带标记的缓存，不能搬运或删除。应用每次启动最多请求一次系统重连并进行有界刷新。共享重新挂载到同一路径时重新核验；挂载点更名时在设置中重新选择同一共享下同一目录。仅共享、相对路径及目录身份一致才重绑定旧任务，继续时仍须验证真实挂载与全部文件。服务器改变文件身份、共享更名或身份不明时保留两端并停止，不能只靠目录名继续。
+## Requirements
 
-离线取消会保留“取消待清理暂存”记录，重开后仍只重试清理，不会重新开始复制。共享重新挂载后选择原库，再点“重试清理暂存”。“窗口”菜单提供紧凑窗口和默认大小；成员详情用独立窗口显示，Command-W 关闭。
+- A Mac with Apple Silicon and macOS 14 or later. It has been built and tested on recent macOS only. macOS 14 itself has not been tested yet.
+- For the NAS: any SMB share that macOS has mounted (Finder → Go → Connect to Server). Your password stays with macOS.
 
-配置、目录缓存和日志默认在 `~/Library/Application Support/ModelShelf/`。模型库只出现任务自有隐藏目录 `.modelshelf-incoming` / `.modelshelf-cleanup`，不把记录写进正式模型包。
+## Install
 
-模块显示逻辑大小和成员最近修改时间；可用容量来自真实卷。权限、ACL、xattr、稀疏/压缩/硬链接关系不保证保留；内容及可设置的修改时间保留。回收站、快照、共享硬链接可继续占用空间，不承诺逻辑大小等于物理释放量。
-
-## 构建、测试及文件位置
-
-需要 Xcode 命令行工具、Swift、Python 3.11+（仅用于合成夹具和验收脚本）。没有第三方包下载。锁定记录见 `Dependency.lock.json`；运行依赖及授权说明见 `LICENSES.md`。
+Prebuilt downloads are not published yet. To build it yourself:
 
 ```sh
-cd /path/to/Model_Switch
-./scripts/build-macos.sh
-./scripts/test.sh
-python3 scripts/package-source.py
+git clone https://github.com/Super-XiaoChuo/Model_Switch.git
+cd Model_Switch
+./scripts/build-macos.sh        # builds dist/ModelShelf.app
 ```
 
-- 应用：`dist/ModelShelf.app`
-- 安装包：`dist/ModelShelf-0.8.7-arm64.zip`
-- 源码包：`dist/ModelShelf-0.8.7-source.zip`
-- 校验清单：`dist/SHA256SUMS.txt`
-- [开发与重现步骤](docs/DEVELOPMENT.md)
-- [当前逐项验收](docs/ACCEPTANCE.md)、[继续执行位置](docs/NEXT_SESSION.md)；历史：[0.1.10 验收](docs/ACCEPTANCE_0.1.10.md)、[0.1.0 基线证据](docs/ACCEPTANCE_REPORT.md)、[旧工作清单](docs/WORK_STATUS.md)
+Copy `dist/ModelShelf.app` into Applications. The build has an ad-hoc signature and is not notarized. If macOS blocks the first launch, open **System Settings → Privacy & Security** and click **Open Anyway**.
 
-## 许可
+## Use
 
-ModelShelf 自身的代码以 [PolyForm Noncommercial 1.0.0 许可](LICENSE) 发布。随附的 libsmb2 为 LGPL 2.1 或更高版本，见 [LICENSES.md](LICENSES.md)。
+1. Choose the folder on your Mac that holds your models.
+2. Connect to the NAS in Finder, or with the **Connect NAS** button, and choose a folder on the share.
+3. Drag a model to the other shelf, or point at it and click the arrow button.
+4. The task row shows each stage: check, copy, verify, place and clean up. Pause, resume or cancel from there.
 
-没有聊天、推理、模型市场、自动冷热调度、后台守护服务、遥测、订阅或付费墙。实际 SMB、万兆和雷电验证情况只以验收报告为准。
+A model that you move out and back again returns to the same path.
+
+## What it doesn't do
+
+ModelShelf has no downloads, no inference, no telemetry, no background service and no account. It does not yet move models automatically based on use.
+
+It can't be sold on the Mac App Store. The App Store sandbox doesn't allow an app to check which files other programs have open, and the in-use check depends on that.
+
+## Limitations
+
+- It has been tested against one NAS so far. Reports from Synology, QNAP, TrueNAS and others are welcome.
+- File contents and modification times are kept. Permissions, ACLs and extended attributes may not be.
+- The in-use check only sees programs running on this Mac under your account. It can't see another computer using a model on the NAS.
+
+## Build and test
+
+Building needs the Xcode Command Line Tools. Running the tests needs Xcode, which provides XCTest. Python 3.11 or later is only used by the test fixtures. The build downloads no packages.
+
+```sh
+./scripts/build-macos.sh
+./scripts/test.sh
+python3 scripts/package-source.py   # source archive for the bundled LGPL library
+```
+
+Settings, the folder cache and task logs are kept in `~/Library/Application Support/ModelShelf/`. Inside your model folders, ModelShelf adds only two hidden working folders, `.modelshelf-incoming` and `.modelshelf-cleanup`. It never writes its records into a model.
+
+## License
+
+ModelShelf is released under the [PolyForm Noncommercial License 1.0.0](LICENSE).
+
+- **Free** for personal use, hobby projects, study and research, and for noncommercial organizations.
+- **Commercial use requires the author's permission.** That includes selling ModelShelf, shipping it in a paid product or service, and using it for a company's business. Open an issue to ask.
+
+The [LICENSE](LICENSE) file has the exact terms. The bundled [libsmb2](Vendor/libsmb2) is licensed separately under LGPL 2.1 or later; see [LICENSES.md](LICENSES.md).

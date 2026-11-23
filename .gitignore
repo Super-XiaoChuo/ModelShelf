@@ -6,7 +6,6 @@ dist/
 __pycache__/
 *.pyc
 
-# 证据截图不入库（画面上有本机路径）
-evidence/**/*.png
-evidence/**/*.jpg
-evidence/**/*.jpeg
+# 测试记录和早期实验只留在本机，不进公开仓库
+evidence/
+experiments/

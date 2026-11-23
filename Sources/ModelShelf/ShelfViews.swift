@@ -1400,10 +1400,13 @@ final class LibraryPanel: SurfaceView {
     let known = Set(cards.filter { !$0.receiving }.map(\.package.id))
     let awaited = Set(cards.filter(\.receiving).map(\.package.name)).union(arrivedNames)
     let staying = Set(new.filter { !$0.receiving }.map(\.package.id))
-    for card in cards
-    where !card.receiving && departedIDs.contains(card.package.id) && !staying.contains(card.package.id) {
-      sendOff(card)
+    let leaving = cards.filter {
+      !$0.receiving && departedIDs.contains($0.package.id) && !staying.contains($0.package.id)
     }
+    // The shelf may have been redrawn twice in one go; the cards on it then
+    // have no place yet, and a departing one would fade at the left edge.
+    if !leaving.isEmpty { layoutSubtreeIfNeeded() }
+    leaving.forEach(sendOff)
     arrivedNames = []
     departedIDs = []
     cards.forEach { $0.removeFromSuperview() }

@@ -104,4 +104,6 @@ open -n "$PWD/dist/ModelShelf.app" --args --state "$PWD/.test-data/ui-new/state"
 NAS_HOST=<NAS 主机名> NAS_USER=<SMB 账号> python3 scripts/scrub-private.py
 ```
 
-它把登录名换成 `user`，把 NAS 主机名和 SMB 账号换成 `my-nas`、`user`；`Vendor/` 不动。截图里的路径不会被处理。
+它把登录名换成 `user`，把 NAS 主机名和 SMB 账号换成 `my-nas`、`user`；本机时区名和 ISO 时间末尾的时区偏移、每个用户独有的临时目录编号、挂载清单里其他应用的名字、处理器型号也一并替换。这些值都在运行时从本机读取，脚本里不写任何私人信息。`Vendor/` 不动。截图里的路径不会被处理，所以证据截图不入库。
+
+提交时用 `TZ=UTC git commit …`，提交时间就不带本地时区。

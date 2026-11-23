@@ -450,7 +450,7 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
       }
       panel.statusPill.toolTip = model.status[side]
       panel.pathField.stringValue = root.map { ($0.path as NSString).abbreviatingWithTildeInPath } ?? L("未选择文件夹", "No folder selected")
-      panel.pathField.toolTip = online ? root?.path : model.status[side]
+      panel.pathField.toolTip = online ? root.map { tilde($0.path) } : tilde(model.status[side])
       if side == 1 {
         // What was last seen in each location, for the tab's tooltip.
         var counts = UserDefaults.standard.dictionary(forKey: "locationCounts") as? [String: Int] ?? [:]
@@ -471,7 +471,7 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
           return "\(host) · \(location.displayName)"
         }
         let tabs = model.remoteLocations.map { location -> LibraryPanel.LocationTab in
-          var lines = [location.path]
+          var lines = [tilde(location.path)]
           if let space = volumeSpace(location.path), space.total > 0 {
             lines.append(L("可用 \(bytesText(Int64(space.free))) / \(bytesText(Int64(space.total)))", "\(bytesText(Int64(space.free))) free / \(bytesText(Int64(space.total)))"))
           } else {
@@ -740,7 +740,7 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
     guard let location = model.remoteLocations.first(where: { $0.id == id }) else { return }
     let a = NSAlert()
     a.messageText = L("移除这个位置？", "Remove this location?")
-    a.informativeText = L("\(location.path)\n\nNAS 上的文件不受影响。", "\(location.path)\n\nFiles on the NAS are not affected.")
+    a.informativeText = tilde(L("\(location.path)\n\nNAS 上的文件不受影响。", "\(location.path)\n\nFiles on the NAS are not affected."))
     a.addButton(withTitle: L("移除位置", "Remove Location"))
     a.addButton(withTitle: L("取消", "Cancel"))
     if a.runModal() == .alertFirstButtonReturn { model.removeRemote(id: id) }
@@ -821,10 +821,10 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
       for record in entries {
         // addItem(withTitle:) coalesces identical titles. Persisted IDs must
         // remain the selection authority even for repeated deletions of a name.
-        let item = NSMenuItem(title: "\(record.package.name) · \(record.root.path) · \(record.id.prefix(4))",
+        let item = NSMenuItem(title: "\(record.package.name) · \(tilde(record.root.path)) · \(record.id.prefix(4))",
           action: nil, keyEquivalent: "")
         item.representedObject = record.id
-        item.toolTip = "\(record.id)\n\(record.root.path)\n\(record.recoverySummary)"
+        item.toolTip = tilde("\(record.id)\n\(record.root.path)\n\(record.recoverySummary)")
         menu.addItem(item)
       }
       picker.selectItem(at: 0)
@@ -886,10 +886,10 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
     let a = NSAlert()
     a.alertStyle = .warning
     a.messageText = permanent ? (recycle ? L("删除 NAS 上的这个模型？", "Delete this model from the NAS?") : L("永久删除 NAS 上的这个模型？", "Permanently delete this model from the NAS?")) : L("把这个模型移入废纸篓？", "Move this model to the Trash?")
-    a.informativeText =
+    a.informativeText = tilde(
       L("\(p.name) · \(p.members.count) 个文件 · \(bytesText(Int64(p.size)))\n\(root.path)\n\(p.spec.paths.joined(separator:"\n"))\n\n", "\(p.name) · \(p.members.count) files · \(bytesText(Int64(p.size)))\n\(root.path)\n\(p.spec.paths.joined(separator:"\n"))\n\n")
       + (side == 0 ? (model.loadedBy(p).first.map { L("\($0.name) 可能正在使用它。\n", "\($0.name) may be using it.\n") } ?? "") : "")
-      + (permanent ? (recycle ? L("NAS 开了回收站就留在那里，否则直接删除。", "Kept in the NAS recycle bin if it is enabled; otherwise deleted.") : L("不可恢复，NAS 回收站里的也会清掉。", "Cannot be undone; the copy in the NAS recycle bin is removed too.")) : L("可从废纸篓恢复。", "Can be restored from the Trash."))
+      + (permanent ? (recycle ? L("NAS 开了回收站就留在那里，否则直接删除。", "Kept in the NAS recycle bin if it is enabled; otherwise deleted.") : L("不可恢复，NAS 回收站里的也会清掉。", "Cannot be undone; the copy in the NAS recycle bin is removed too.")) : L("可从废纸篓恢复。", "Can be restored from the Trash.")))
     a.addButton(withTitle: L("取消", "Cancel"))
     a.addButton(withTitle: permanent ? (recycle ? L("删除", "Delete") : L("永久删除", "Delete Permanently")) : L("移入废纸篓", "Move to Trash"))
     if a.runModal().rawValue == 1001 { model.delete(p, side: side, permanent: permanent) }
@@ -900,7 +900,7 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
     let content = MemberDetailsView(
       package: p,
       locationText:
-        recorded + "\(side == 0 ? "Mac" : "NAS")：\(model.root(side)?.path ?? "") / \(p.spec.paths.joined(separator: ", "))",
+        tilde(recorded + "\(side == 0 ? "Mac" : "NAS")：\(model.root(side)?.path ?? "") / \(p.spec.paths.joined(separator: ", "))"),
       side: side, enabled: model.online[side] && !model.busy(p) && p.movable,
       move: { [weak self] in self?.move(p, from: side) },
       delete: { [weak self] in self?.confirmDelete(p, side: side) })
@@ -930,7 +930,7 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
   func alert(_ text: String) {
     let a = NSAlert()
     a.messageText = "ModelShelf"
-    a.informativeText = text
+    a.informativeText = tilde(text)
     a.addButton(withTitle: L("好", "OK"))
     a.runModal()
   }

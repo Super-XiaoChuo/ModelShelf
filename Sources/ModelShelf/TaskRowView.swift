@@ -156,10 +156,10 @@ final class TaskRowView: SurfaceView {
     } else {
       messageTone = .information
     }
-    messageField.stringValue = message
+    messageField.stringValue = tilde(message)
     messageField.textColor = messageTone.color
     messageField.lineBreakMode = job.error == nil ? .byTruncatingMiddle : .byTruncatingTail
-    messageField.toolTip = [message, job.error].compactMap { $0 }.joined(separator: "\n")
+    messageField.toolTip = tilde([message, job.error].compactMap { $0 }.joined(separator: "\n"))
 
     // Stage, colors and icon.
     let accent: NSColor
