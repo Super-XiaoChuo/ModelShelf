@@ -86,10 +86,15 @@ public enum Scanner {
   ]
   /// Files that only exist at the top of one model.
   static let markerFiles: Set<String> = [
-    "config.json", "model_index.json", "manifest.json", "tokenizer.json", "tokenizer_config.json",
+    "config.json", "model_index.json", "tokenizer.json", "tokenizer_config.json",
     "generation_config.json", "preprocessor_config.json", "scheduler_config.json",
     "adapter_config.json", "params.json", "modelfile",
   ]
+  /// Some downloads describe the model in a manifest.json, but web apps ship
+  /// one too; it marks a model only next to weights or weighted part folders.
+  static let manifestFile = "manifest.json"
+  /// Folders that are one model by their name (Core ML packages).
+  static let bundleExtensions: Set<String> = ["mlpackage", "mlmodelc"]
   /// Parts of one model that are kept in folders of their own.
   static let componentFolders: Set<String> = [
     "text_encoder", "text_encoder_2", "text_encoder_3", "tokenizer", "tokenizer_2", "tokenizer_3",
@@ -102,6 +107,22 @@ public enum Scanner {
     "diffusion_models", "text_encoders", "clip", "clip_vision", "vae", "unet", "models", "gguf",
   ]
   static let scanDepth = 3
+  /// Whether anything in the package looks like part of a model: weights, a
+  /// model config, or a .bin (older PyTorch weights, Core ML data). Packages
+  /// without any still show and move; this only decides the warning below.
+  public static func looksLikeModel(_ package: ModelPackage) -> Bool {
+    package.members.contains {
+      let name = ($0.relative as NSString).lastPathComponent
+      return isWeight(name) || isMarker(name) || (name as NSString).pathExtension.lowercased() == "bin"
+    }
+  }
+  /// How many packages hold nothing that looks like a model, when that is
+  /// most of them (and at least three): the chosen folder is probably the top
+  /// of a share or a folder for other things. nil otherwise.
+  public static func mostlyOtherThings(_ packages: [ModelPackage]) -> Int? {
+    let other = packages.filter { !looksLikeModel($0) }.count
+    return other >= 3 && other * 2 > packages.count ? other : nil
+  }
   static func isWeight(_ name: String) -> Bool {
     weightExtensions.contains((name as NSString).pathExtension.lowercased())
   }
@@ -118,18 +139,24 @@ public enum Scanner {
   /// What a folder is: one model, a folder that sorts several models, or
   /// neither (kept as one plain package, as before).
   static func shape(_ fs: SafeRoot, _ path: String, depth: Int) throws -> Shape {
+    if bundleExtensions.contains((path as NSString).pathExtension.lowercased()) { return .model }
     var files = [String](), folders = [String]()
     for name in try fs.names(path) where !name.hasPrefix(".") {
       let s = try fs.stamp(join(path, name))
       if s.directory { folders.append(name) } else if s.regular { files.append(name) }
     }
     if files.contains(where: isMarker) { return .model }
+    let manifest = files.contains { $0.lowercased() == manifestFile }
     // A part folder counts only with its own config: ComfyUI also has folders
     // called "vae" or "unet", and those are collections of separate files.
     for folder in folders where componentFolders.contains(folder.lowercased()) {
-      if try fs.names(join(path, folder)).contains(where: isMarker) { return .model }
+      let inside = try fs.names(join(path, folder))
+      if inside.contains(where: isMarker) || (manifest && inside.contains(where: isWeight)) {
+        return .model
+      }
     }
     let weights = files.filter(isWeight)
+    if manifest && !weights.isEmpty { return .model }
     if !weights.isEmpty {
       if collectionFolders.contains((path as NSString).lastPathComponent.lowercased()) {
         return .container

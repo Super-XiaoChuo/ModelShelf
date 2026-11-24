@@ -168,6 +168,17 @@ public final class Coordinator {
   }
   /// The library each shelf's current contents were read from.
   private var scannedRoot: [String?] = [nil, nil]
+  /// A folder just chosen on each side, looked over once its scan is in.
+  private var contentCheck: [String?] = [nil, nil]
+  private func checkContents(_ side: Int, _ root: LibraryRoot, _ packages: [ModelPackage]) {
+    guard contentCheck[side] == root.id else { return }
+    contentCheck[side] = nil
+    guard let other = Scanner.mostlyOtherThings(packages) else { return }
+    let name = (root.path as NSString).lastPathComponent
+    noticeHandler?(L(
+      "“\(name)”里的 \(packages.count) 项中，有 \(other) 项看起来不是模型。\n\nModelShelf 会把所选文件夹里的每个文件夹都当成一个模型，摆在架子上。建议新建一个只放模型的文件夹，把模型移进去，再选择它。",
+      "\(other) of the \(packages.count) items in “\(name)” do not look like models.\n\nModelShelf shows every folder inside the chosen folder as a model. Make a folder just for models, move the models into it, and choose that folder instead."))
+  }
   public func refresh() {
     scanGeneration += 1
     let gen = scanGeneration
@@ -217,6 +228,7 @@ public final class Coordinator {
             self.status[side] = L("已连接 · \(packages.count) 个模型", "Connected · \(packages.count) models")
             self.onChange?()
             self.refreshUsage()
+            self.checkContents(side, root, packages)
           }
         } catch {
           let reason = error.localizedDescription
@@ -246,7 +258,9 @@ public final class Coordinator {
     DispatchQueue.main.asyncAfter(deadline: .now() + 3) { self.refresh() }
     DispatchQueue.main.asyncAfter(deadline: .now() + 12) { self.refresh() }
   }
-  public func configure(_ side: Int, path: String) {
+  /// checkContents: warn after the first scan when most of the folder is not
+  /// models (skipped when the user already chose to keep a share's top).
+  public func configure(_ side: Int, path: String, checkContents: Bool = true) {
     guard activeID == nil, !operationBusy else {
       errorHandler?(L("请先暂停任务，再更换文件夹。", "Pause the task before changing the folder."))
       return
@@ -284,6 +298,7 @@ public final class Coordinator {
         DispatchQueue.main.async {
           self.config = cfg
           if let cached { self.remotePackages = cached }
+          self.contentCheck[side] = checkContents ? new.id : nil
           self.operationBusy = false
           self.refresh()
           self.schedule()

@@ -55,7 +55,7 @@ Copy `dist/ModelShelf.app` into Applications. The build has an ad-hoc signature 
 ## Use
 
 1. Choose the folder on your Mac that holds your models.
-2. Connect to the NAS in Finder, or with the **Connect NAS** button, and choose a folder on the share.
+2. Connect to the NAS in Finder, or with the **Connect NAS** button, and choose a folder on the share that holds only models. Every folder inside the chosen folder shows up as a model, so don't choose the whole share.
 3. Drag a model to the other shelf, or point at it and click the arrow button.
 4. The task row shows each stage: check, copy, verify, place and clean up. Pause, resume or cancel from there.
 

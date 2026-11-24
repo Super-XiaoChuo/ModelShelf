@@ -745,13 +745,30 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
     a.addButton(withTitle: L("取消", "Cancel"))
     if a.runModal() == .alertFirstButtonReturn { model.removeRemote(id: id) }
   }
-  func choose(_ side: Int) {
+  func choose(_ side: Int, from start: URL? = nil) {
     let dialog = NSOpenPanel()
     dialog.title = side == 0 ? L("选择 Mac 上放模型的文件夹", "Choose the model folder on this Mac") : L("选择 NAS 上放模型的文件夹", "Choose the model folder on the NAS")
     dialog.canChooseDirectories = true
     dialog.canChooseFiles = false
-    dialog.canCreateDirectories = false
-    if dialog.runModal() == .OK, let url = dialog.url { model.configure(side, path: url.path) }
+    dialog.canCreateDirectories = true
+    if let start { dialog.directoryURL = start }
+    guard dialog.runModal() == .OK, let url = dialog.url else { return }
+    // Every folder in the chosen folder becomes a model on the shelf, so the
+    // top of a share or disk would put everything else there on it too.
+    guard (try? url.resourceValues(forKeys: [.isVolumeKey]).isVolume) == true else {
+      model.configure(side, path: url.path)
+      return
+    }
+    let a = NSAlert()
+    a.messageText = side == 0 ? L("这是整个磁盘的最上层", "This is the top of the whole disk") : L("这是整个共享的最上层", "This is the top of the whole share")
+    a.informativeText = L("ModelShelf 会把所选文件夹里的每个文件夹都当成一个模型，摆在架子上，这里的其他文件也会出现。建议在里面新建一个只放模型的文件夹（比如“AI Models”），再选择它。", "ModelShelf shows every folder inside the chosen folder as a model, so everything else here would show up too. Make a folder just for models inside it (for example “AI Models”) and choose that instead.")
+    a.addButton(withTitle: L("重新选择", "Choose Again"))
+    a.addButton(withTitle: L("仍然使用", "Use Anyway"))
+    if a.runModal() == .alertFirstButtonReturn {
+      choose(side, from: url)
+    } else {
+      model.configure(side, path: url.path, checkContents: false)
+    }
   }
   func register(_ side: Int) {
     guard let root = model.root(side) else {
