@@ -1,4 +1,4 @@
-# 当前：0.8.10 已完成必需验收 · 2026-11-24
+# 当前：0.8.11 已完成必需验收 · 2026-11-25
 
 范围和规范见 `PROJECT_SPEC.md`，逐项状态见 `ACCEPTANCE.md`，本轮改动见 `../CHANGELOG.md`。
 
@@ -21,6 +21,7 @@ A01–A23 全部 PASS（B01–B03 按约定不做）。0.4.0 把界面换成用�
 11. 0.6.0 加了开场动画（`Launch.swift`）、仪表页和读数（`Stats.swift`、`ModelShelfCore/SystemStats.swift`）、菜单栏项目。默认关闭窗口后应用继续在菜单栏运行。`evidence/ui-0.6.0/README.md` 列了没有确认到的项目（冷启动动画、菜单栏菜单、通知等）。
 12. 0.6.4：NAS 回收站（`#recycle`，按原路径镜像）里应用自己的残留由 `NASRecycleBin`（`RecycleBin.swift`）清理，开关是 `Configuration.nasRecycle`。真实 NAS 回归用 `scripts/nas-acceptance.py --probe $(swift build -c release --show-bin-path)/ModelShelfProbe`，默认路径下的 probe 可能是旧的。刚用别的工具拷到 NAS 的文件，应用第一次删除可能报“源变化”，重新扫描后正常（原因未查）。NAS 端哈希未做。
 13. 0.6.5：`Loaded.swift` 的 `FileCache`（mmap + mincore 看文件缓存，msync(MS_INVALIDATE) 清缓存）和 `RuntimeScanner`（加载了推理库的大内存进程）合起来给出“可能已载入内存”的提示，`Coordinator.loaded`。只读核对用 `ModelShelfProbe loaded <目录>`。macOS 上要确切知道谁读过文件需要 Endpoint Security（要苹果授权和 root），所以没走那条路；APFS 默认不是每次读都更新访问时间，也不能用。
+14. 0.8.11：复制时每个文件的耗时（等源、写入、等哈希、落盘、改名）以 notice 级别写进系统日志，用 `log show --info --predicate 'subsystem == "local.modelshelf.app"'` 查。2026-11-25 用 5.9 GB 合成包在 SSD 共享的测试目录实测（Wi-Fi）：上传每 2 秒的实际速度在 115–230 MB/s 之间起伏，每个大文件结束时落盘那一下会掉速；下载稳定在约 225 MB/s；冷缓存、热缓存都没有出现开头慢的情况。用户一次 107 GB 上传平均 139 MB/s，开头约两分钟只有不到 20 MB/s，原因没有查到（当时没有 Time Machine 备份）。
 
 以下为旧版本的历史检查点，不作为当前继续动作。
 

@@ -11,8 +11,8 @@ public final class SMBTransferEngine {
   public var progress: ((TransferJob) -> Void)?
   public var hook: ((SMBTransferEvent, TransferJob) throws -> Void)?
   public var reserveBytes: UInt64 = 16 * 1024 * 1024
-  private var started = Date()
   private var transferred: UInt64 = 0
+  private var recent = RecentRate()
   private var lastProgress = Date.distantPast
   public init(store: JournalStore, remote: any SMBRemoteFileSystem) {
     self.store = store; self.remote = remote
@@ -58,7 +58,7 @@ public final class SMBTransferEngine {
 
   public func run(_ initial: TransferJob, control: TaskControl = TaskControl()) -> TransferJob {
     var job = initial
-    started = Date(); transferred = 0
+    recent = RecentRate(); transferred = 0
     do {
       guard !job.state.terminal else { return job }
       _ = try binding(job)
@@ -507,7 +507,7 @@ public final class SMBTransferEngine {
 
   private func advance(_ job: inout TransferJob, bytes: UInt64) {
     job.completedBytes += bytes; job.currentMemberBytes = (job.currentMemberBytes ?? 0) + bytes
-    transferred += bytes; job.rate = Double(transferred) / max(0.001, Date().timeIntervalSince(started))
+    transferred += bytes; job.rate = recent.add(total: transferred)
     if Date().timeIntervalSince(lastProgress) >= 0.2 { progress?(job); lastProgress = Date() }
   }
   private func publish(_ job: inout TransferJob, _ control: TaskControl) throws {

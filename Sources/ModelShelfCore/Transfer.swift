@@ -2,6 +2,11 @@ import CSafeFS
 import CryptoKit
 import Darwin
 import Foundation
+import os
+
+/// Per-file copy timings (sizes and seconds only), readable afterwards with
+/// `log show --predicate 'subsystem == "local.modelshelf.app"' --info`.
+let transferLog = Logger(subsystem: "local.modelshelf.app", category: "transfer")
 
 public enum TransferEvent: String {
   case preflight, copyChunk, afterFile, afterCopy, beforeVerify, beforePublish,
@@ -191,10 +196,13 @@ public final class TransferEngine {
       job.currentMember = nil
       job.currentMemberBytes = nil
       try emit(&job, .copying)
-      let transferStart = Date()
+      var recent = RecentRate()
       var tick = Date()
       var copiedThisRun: UInt64 = 0
-      for m in job.package.members {
+      let total = job.package.members.count
+      transferLog.notice(
+        "copy start: \(total, privacy: .public) files, \(Self.megabytes(job.package.size), privacy: .public) MB, to \(job.destination.isSMB ? "SMB" : "local", privacy: .public)")
+      for (index, m) in job.package.members.enumerated() {
         try checkpoint(job, control: control)
         job.currentMember = m.relative
         job.currentMemberBytes = 0
@@ -236,6 +244,12 @@ public final class TransferEngine {
         // reader runs ahead on its own thread and each chunk is hashed while
         // it is being written.
         let reader = ReadAhead(fd: input, operation: "复制读取 \(m.source)")
+        // Where the time of each file goes, for the log: waiting for the
+        // source, writing to the target, waiting for the hash, and the flush
+        // and rename at the end. Only sizes and times are logged, no names.
+        var waited = 0.0, writing = 0.0, hashing = 0.0, flushing = 0.0
+        let fileStart = ProcessInfo.processInfo.systemUptime
+        func clock() -> Double { ProcessInfo.processInfo.systemUptime }
         do {
           defer { reader.close() }
           let ioStart = ProcessInfo.processInfo.systemUptime
@@ -245,22 +259,28 @@ public final class TransferEngine {
           }
           while true {
             try checkpoint(job, control: control)
+            var t = clock()
             guard let (chunk, n) = try reader.next() else { break }
+            waited += clock() - t
             hasher.update(UnsafeRawBufferPointer(start: chunk, count: n))
             var offset = 0, writeError: Int32 = 0
+            t = clock()
             while offset < n {
               let wrote = Darwin.write(output, chunk.advanced(by: offset), n - offset)
               if wrote < 0 && errno == EINTR { continue }
               if wrote <= 0 { writeError = wrote == 0 ? EIO : errno; break }
               offset += wrote
             }
+            writing += clock() - t
+            t = clock()
             hasher.wait()
+            hashing += clock() - t
             reader.recycle(chunk)
             if writeError != 0 { throw ShelfError.posix("复制写入 \(m.relative)", writeError) }
             job.completedBytes += UInt64(n)
             job.currentMemberBytes = (job.currentMemberBytes ?? 0) + UInt64(n)
             copiedThisRun += UInt64(n)
-            job.rate = Double(copiedThisRun) / max(0.001, Date().timeIntervalSince(transferStart))
+            job.rate = recent.add(total: copiedThisRun)
             try hook?(.copyChunk, job)
             if Date().timeIntervalSince(tick) > 0.2 {
               progress?(job)
@@ -275,7 +295,9 @@ public final class TransferEngine {
           }
           // Flush first: a network volume may stamp the file again when the
           // buffered data reaches the server, undoing an earlier time update.
+          let t = clock()
           guard ms_sync(output) == 0 else { throw ShelfError.posix("同步目标 \(m.relative)", errno) }
+          flushing = clock() - t
           guard ms_time(output, m.stamp.seconds, m.stamp.nanos) == 0 else {
             throw ShelfError.posix("保留修改时间 \(m.relative)", errno)
           }
@@ -284,10 +306,14 @@ public final class TransferEngine {
           close(output)
           throw error
         }
+        let closing = clock()
         close(input)
         close(output)
         try dst.renameOwned(part, toRoot: dst, to: target)
         try keepModified(dst, target, m)
+        let seconds = clock() - fileStart
+        transferLog.notice(
+          "copy \(index + 1, privacy: .public)/\(total, privacy: .public): \(Self.megabytes(m.stamp.size), privacy: .public) MB in \(Self.round(seconds), privacy: .public) s = \(Self.megabytes(UInt64(Double(m.stamp.size) / max(seconds, 0.001))), privacy: .public) MB/s; source wait \(Self.round(waited), privacy: .public) s, write \(Self.round(writing), privacy: .public) s, hash wait \(Self.round(hashing), privacy: .public) s, flush \(Self.round(flushing), privacy: .public) s, close and rename \(Self.round(clock() - closing), privacy: .public) s")
         job.hashes[m.relative] = hasher.finish()
         sourceHashed.insert(m.relative)
         job.currentMember = nil
@@ -764,4 +790,8 @@ public final class TransferEngine {
     }
     for p in job.package.spec.paths { try walk(p) }
   }
+}
+extension TransferEngine {
+  static func megabytes(_ bytes: UInt64) -> Int { Int(bytes / 1_000_000) }
+  static func round(_ seconds: Double) -> String { String(format: "%.2f", seconds) }
 }

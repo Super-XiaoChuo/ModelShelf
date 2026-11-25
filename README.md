@@ -85,6 +85,8 @@ python3 scripts/package-source.py   # source archive for the bundled LGPL librar
 
 Settings, the folder cache and task logs are kept in `~/Library/Application Support/ModelShelf/`. Inside your model folders, ModelShelf adds only two hidden working folders, `.modelshelf-incoming` and `.modelshelf-cleanup`. It never writes its records into a model.
 
+How it was built is recorded in the [changelog](CHANGELOG.md), the [project spec and scope](docs/PROJECT_SPEC.md) and the [acceptance checklist](docs/ACCEPTANCE.md) (all in Chinese).
+
 ## License
 
 ModelShelf is released under the [PolyForm Noncommercial License 1.0.0](LICENSE).
