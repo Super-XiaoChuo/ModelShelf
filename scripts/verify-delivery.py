@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Verify exact 0.8.11 install/source archives; does not open desktop windows."""
+"""Verify exact 0.9.0 install/source archives; does not open desktop windows."""
+import os
 import argparse
 import hashlib
 import json
@@ -11,7 +12,7 @@ import subprocess
 import time
 import zipfile
 
-VERSION = '0.8.11'
+VERSION = '0.9.0'
 # Early experiments are not published; none may be in the source archive.
 EXPERIMENT_DIRS = []
 project = pathlib.Path(__file__).resolve().parents[1]
@@ -77,7 +78,7 @@ for line in (project/'dist/SHA256SUMS.txt').read_text().splitlines():
             'Unexpected release checksum entry')
     require(sha(project/'dist'/name) == digest, 'Release artifact checksum mismatch: ' + name)
     checksums[name] = digest
-require(set(checksums) == expected_artifacts, 'Checksum list must cover exactly the 0.8.11 artifacts')
+require(set(checksums) == expected_artifacts, 'Checksum list must cover exactly the ' + VERSION + ' artifacts')
 current_vendor = json.loads(run(['python3', 'scripts/package-source.py', '--verify-vendor-only']).stdout)
 run(['ditto', '-x', '-k', str(install_archive), str(install)])
 app = install/'ModelShelf.app'
@@ -90,6 +91,15 @@ require(plist.get('CFBundleShortVersionString') == VERSION, 'Installed app versi
 binary_hash = sha(app/'Contents/MacOS/ModelShelf')
 require(binary_hash == sha(project/'dist/ModelShelf.app/Contents/MacOS/ModelShelf'), 'Installed app binary mismatch')
 require((install/'安装说明.txt').read_bytes() == (project/'docs/INSTALL.txt').read_bytes(), 'Install instructions mismatch')
+# The `modelshelf` command for the command line and AI tools.
+helper = app/'Contents/Helpers/modelshelf'
+require(helper.is_file() and not helper.is_symlink() and os.access(helper, os.X_OK), 'Command-line helper missing')
+require('arm64' in run(['file', str(helper)]).stdout, 'Command-line helper is not arm64')
+run(['codesign', '--verify', '--strict', str(helper)])
+helper_hash = sha(helper)
+require(helper_hash == sha(project/'dist/ModelShelf.app/Contents/Helpers/modelshelf'), 'Installed helper mismatch')
+require(run([str(helper), '--version']).stdout.strip() == 'modelshelf ' + VERSION, 'Command-line helper version mismatch')
+require(not (app/'Contents/MacOS/modelshelf').exists() or (app/'Contents/MacOS/modelshelf').samefile(app/'Contents/MacOS/ModelShelf'), 'Unexpected file next to the app binary')
 license_files = {
     'libsmb2-COPYING.txt': 'Vendor/libsmb2/COPYING',
     'LICENCE-LGPL-2.1.txt': 'Vendor/libsmb2/LICENCE-LGPL-2.1.txt',
@@ -136,6 +146,7 @@ report = {
     'installed_check_path': str(app), 'source_check_path': str(checkout),
     'source_files_in_archive': len(manifest['files']), 'clean_source_build_seconds': time.monotonic()-start,
     'app_binary_sha256': binary_hash, 'rebuilt_app_binary_sha256': sha(checkout/'dist/ModelShelf.app/Contents/MacOS/ModelShelf'),
+    'helper_sha256': helper_hash, 'rebuilt_helper_sha256': sha(checkout/'dist/ModelShelf.app/Contents/Helpers/modelshelf'),
     'probe_sha256': sha(project/'.build/arm64-apple-macosx/release/ModelShelfProbe'),
     'source_code_sha256': source_hashes, 'vendor_source_sha256': manifest['vendor']['vendor_source_sha256'],
     'vendor_verification': current_vendor, 'release_archives': checksums,
