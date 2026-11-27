@@ -34,6 +34,7 @@
 - 状态页：CPU、内存、GPU、网络占用，以及哪些程序载入了哪些模型。
 - 菜单栏读数。
 - 中英文界面。
+- AI 工具可以用：Claude Code 等能查模型在哪，代码要用的模型在 NAS 上时自动取回（见下）。
 
 ## 系统要求
 
@@ -61,9 +62,30 @@ cd Model_Switch
 
 搬出去再搬回来，模型回到原来的路径。
 
+## 配合 AI 工具（Claude Code 等）
+
+应用自带一个 `modelshelf` 命令和 Claude Code 插件。装上以后，Claude 写代码、跑脚本时：
+
+- 命令要读的模型不在 Mac 上、而在 NAS 上，会先被拦下来，Claude 按提示让 ModelShelf 取回（校验后放回原路径）再运行；
+- 下载一个 ModelShelf 已经有的模型前，会先问你；
+- Mac 空间不够时，可以列出没在用的大模型，经你同意后搬到 NAS（每次都要在应用里点允许）。
+
+所有搬运仍由应用完成，和手动拖动一样校验、出现在任务列表里（标「来自 Claude Code」）。通信只走本机当前用户的 socket，不开网络端口。
+
+安装：
+
+1. 打开 ModelShelf 的 **设置 → AI 工具**，点 **复制安装命令**，在 Claude Code 里依次粘贴运行这两行：
+   ```
+   /plugin marketplace add /Applications/ModelShelf.app/Contents/Resources/ClaudeCode
+   /plugin install modelshelf@modelshelf
+   ```
+2. 想在终端里用 `modelshelf` 命令，点 **命令行工具 → 安装**（在 `~/.local/bin` 建链接）。其他支持 MCP 的工具可以把 `modelshelf mcp` 配成 stdio 服务。
+
+权限在 **设置 → AI 工具** 里选：关闭 / 只能查看 / 可以搬回 Mac（默认）/ 两边都可以。AI 工具不能删除模型，也不能改位置和设置。命令和设计细节见 [docs/AI_INTEGRATION.md](docs/AI_INTEGRATION.md)。
+
 ## 不做的事
 
-不下载模型，不做推理，没有遥测、后台服务和账号，也还不能按使用情况自动搬运。
+不下载模型，不做推理，没有遥测、常驻后台服务和账号，也还不能按使用情况自动搬运（AI 工具按需取回要应用在运行，没运行时命令会在后台把它打开）。
 
 没法上架 Mac App Store：App Store 的沙盒不允许查看其他程序打开了哪些文件，而“使用中”检测靠的就是这个。
 

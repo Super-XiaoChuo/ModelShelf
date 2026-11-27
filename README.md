@@ -34,6 +34,7 @@ Finder copies files. ModelShelf moves models.
 - A status page showing CPU, memory, GPU and network use, and which programs have which models loaded.
 - Menu bar readouts.
 - English and Chinese interface.
+- Works with AI tools: Claude Code and others can look up where a model is, and bring it back from the NAS when code needs it (see below).
 
 ## Requirements
 
@@ -61,9 +62,30 @@ Copy `dist/ModelShelf.app` into Applications. The build has an ad-hoc signature 
 
 A model that you move out and back again returns to the same path.
 
+## Use with AI tools (Claude Code and others)
+
+The app comes with a `modelshelf` command and a Claude Code plugin. Once they are installed, while Claude writes code and runs scripts:
+
+- A command that would read a model that is on the NAS, not the Mac, is stopped first. Claude then has ModelShelf bring the model back to the same path, verified, and runs the command again.
+- Before downloading a model that ModelShelf already has, you are asked.
+- When the Mac is short of space, Claude can list the large models that are not in use and, if you agree, move them to the NAS. You allow each such move in the app.
+
+The app still does every move, with the same checks as a drag, and the task shows up in the task list marked "from Claude Code". It talks only over a socket for your user on this Mac; no network port is opened.
+
+To install:
+
+1. In ModelShelf, open **Settings → AI tools**, click **Copy Install Commands**, and paste and run the two lines in Claude Code:
+   ```
+   /plugin marketplace add /Applications/ModelShelf.app/Contents/Resources/ClaudeCode
+   /plugin install modelshelf@modelshelf
+   ```
+2. To use `modelshelf` in a terminal, click **Command-line tool → Install** (it adds a link in `~/.local/bin`). Other tools that support MCP can run `modelshelf mcp` as a stdio server.
+
+Choose what AI tools may do in **Settings → AI tools**: off, look only, bring back to the Mac (the default), or both ways. AI tools cannot delete models or change locations and settings. The commands and the design are described in [docs/AI_INTEGRATION.md](docs/AI_INTEGRATION.md) (in Chinese).
+
 ## What it doesn't do
 
-ModelShelf has no downloads, no inference, no telemetry, no background service and no account. It does not yet move models automatically based on use.
+ModelShelf has no downloads, no inference, no telemetry, no resident background service and no account. It does not yet move models automatically based on use. (Bringing models back for AI tools needs the app running; if it is not, the command opens it in the background.)
 
 It can't be sold on the Mac App Store. The App Store sandbox doesn't allow an app to check which files other programs have open, and the in-use check depends on that.
 

@@ -1,4 +1,18 @@
-# 当前：0.8.11 已完成必需验收 · 2026-11-25
+# 当前：0.9.0 AI 工具接口 · 2026-11-28
+
+范围和规范见 `PROJECT_SPEC.md`，逐项状态见 `ACCEPTANCE.md`，本轮改动见 `../CHANGELOG.md`，接口设计与验证见 `AI_INTEGRATION.md`。
+
+0.9.0 让 Claude Code 等 AI 工具通过本机 socket 使用 ModelShelf：`modelshelf` 命令（`Contents/Helpers/modelshelf`）、MCP 服务（`modelshelf mcp`）、Claude Code 插件（`integrations/claude-code/`，应用内 `Contents/Resources/ClaudeCode` 带一份 marketplace）。代码：`Sources/ModelShelfControl`（协议、socket、路径比较）、`Sources/ModelShelfDesktop/Control*.swift` 和 `ModelLocator.swift`、`Sources/ModelShelfCLIKit`、`Sources/ModelShelf/ApprovalPanels.swift`。
+
+- 测试要用 `scripts/test.sh`；直接 `swift test` 找不到 XCTest。
+- 端到端：测试库放在 `.test-data/` 下（放 `/tmp` 会因为链接被拒，应用弹“无法启动”）；`MODELSHELF_STATE=<测试配置目录> dist/ModelShelf.app/Contents/Helpers/modelshelf …` 会用 `open -n` 在后台启动一个独立实例，不影响正在用的应用。用完 `pkill -f <测试配置目录>`。
+- 真实 Claude Code：`claude -p … --plugin-dir integrations/claude-code`，钩子日志用 `--debug hooks`，写在 `~/.claude/debug/`。
+- 改 ControlServer 时保留 `testClientsThatHangUpDoNotHurt`：只连接不发请求的客户端曾让应用因 SIGPIPE 退出。
+- 没做：确认面板在真实屏幕上的检查、AI 取回在真实 NAS 上的单独回归、插件装进用户自己的 Claude Code（等用户决定）。
+
+以下为旧版本的检查点。
+
+# 0.8.11 已完成必需验收 · 2026-11-25
 
 范围和规范见 `PROJECT_SPEC.md`，逐项状态见 `ACCEPTANCE.md`，本轮改动见 `../CHANGELOG.md`。
 

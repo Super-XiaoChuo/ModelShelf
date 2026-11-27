@@ -6,6 +6,7 @@
 
 - 功能范围是 `docs/01_REQUIREMENTS.txt` 的 P0，外加一项新增：**NAS 侧可保存多个位置并切换**（例如 SSD 卷和 HDD 卷上的目录），拖到 NAS 的模型进入当前显示的位置。
 - 完成标准：`docs/03_ACCEPTANCE.txt` 的 A01–A23 全部 PASS。B01–B03（万兆、雷电、其他协议）不做，标 NOT TESTED。
+- 2026-11-28 新增（项目所有者要求）：**让 AI 工具使用 ModelShelf**：本机 socket 控制接口、`modelshelf` 命令行、MCP 服务、Claude Code 插件（skill + 钩子），权限分级，搬到 NAS 每次由用户在应用里确认。设计与实现见 `docs/AI_INTEGRATION.md`。
 - 不做：需求第七节列出的全部内容（推理、下载、自动分层、多选批量拖拽、字节级续传等）；NAS 位置之间的直接搬运（HDD → SSD 需经 Mac 中转）。
 
 ## NAS 方案

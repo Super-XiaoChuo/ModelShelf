@@ -1,14 +1,15 @@
-ModelShelf 0.8.11 / Apple Silicon / macOS 14+
+ModelShelf 0.9.0 / Apple Silicon / macOS 14+
 必需验收 A01–A23 已通过，逐项情况见源码包 docs/ACCEPTANCE.md。
 
 最短安装与使用步骤：
-1. 解压 ModelShelf-0.8.11-arm64.zip，将 ModelShelf.app 拖入自己的“应用程序”目录，双击打开。
+1. 解压 ModelShelf-0.9.0-arm64.zip，将 ModelShelf.app 拖入自己的“应用程序”目录，双击打开。
 2. 左侧选择 Mac 模型库。右侧选择系统已挂载的 NAS 共享或外置卷里只放模型的目录（不要直接选整个共享，否则共享里的其他文件也会出现在架子上）；先在访达“前往 → 连接服务器”登录 smb://服务器/共享，密码由系统保管。
 3. NAS 侧可以保存多个位置（例如 SSD 卷和 HDD 卷上的目录）。在 NAS 面板右上角的“位置”菜单或设置窗口里添加、切换；拖到 NAS 的模型进入当前显示的位置。
 4. 点击“成员详情”核对完整包，再将整张卡拖到另一侧。逐文件 SHA-256 校验并发布完整目标后才清理源。
 5. 底部任务区显示实际阶段。显示“发布结果待核对”时点继续：在 NAS 上发布分为“独占建目录”和“移入成员”两步，中断后会从任务记录续完，期间不要手动改动该目录。完整目标已核实时，“继续清理源”会再次核对目标并处理剩余源成员。
 6. 本地手动删除使用系统废纸篓；NAS 手动删除每次确认永久删除，应用不能恢复。设置中“查看待恢复记录”可选具体模型包。
 7. “窗口 → 紧凑窗口”切换至最小尺寸；成员详情是独立窗口，Cmd-W 关闭。
+8. 配合 Claude Code：设置 → AI 工具 → “复制安装命令”，在 Claude Code 里依次运行复制的两行即可安装插件；“命令行工具 → 安装”在 ~/.local/bin 建 modelshelf 命令的链接。AI 工具默认只能查询和取回到 Mac，搬到 NAS 每次要在应用里点允许。
 
 已知限制：
 - 在 NAS 上，发布不是单步原子操作；极少数情况下（刚创建目录就被强制退出）目标处会留下一个空目录，应用会报同名冲突，在访达删除该空目录后重试即可。
@@ -17,7 +18,7 @@ ModelShelf 0.8.11 / Apple Silicon / macOS 14+
 
 签名与依赖：
 签名为 ad-hoc，未 Developer ID 签名或公证。若系统阻止打开，只使用系统对该应用提供的“仍要打开”选项，不全局关闭系统保护。
-App 的 Contents/Resources/ThirdParty 内附 libsmb2 COPYING、完整 LGPL 2.1 文本、归属说明和锁定源码哈希。请保留同版本 ModelShelf-0.8.11-source.zip。
+App 的 Contents/Resources/ThirdParty 内附 libsmb2 COPYING、完整 LGPL 2.1 文本、归属说明和锁定源码哈希。请保留同版本 ModelShelf-0.9.0-source.zip。
 
 源码包内最短构建：在 ModelShelf 目录执行 /bin/zsh scripts/build-macos.sh。
 构建先核对 Vendor/libsmb2/SOURCE_LOCK.json，禁止网络依赖解析；修改库后的锁更新和重链接步骤见 LICENSES.md。
