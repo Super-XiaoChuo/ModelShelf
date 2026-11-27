@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "modelshelf": {
+      "command": "${CLAUDE_PLUGIN_ROOT}/bin/modelshelf",
+      "args": ["mcp"]
+    }
+  }
+}

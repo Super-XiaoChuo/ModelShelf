@@ -1,0 +1,35 @@
+#!/bin/sh
+# Runs the `modelshelf` command that comes inside ModelShelf.app.
+# Claude Code puts this folder on the Bash PATH while the plugin is enabled.
+state="${MODELSHELF_STATE:-$HOME/Library/Application Support/ModelShelf}"
+find_cli() {
+  if [ -n "$MODELSHELF_CLI" ] && [ -x "$MODELSHELF_CLI" ]; then
+    echo "$MODELSHELF_CLI"; return
+  fi
+  # The app writes where it is into its index file.
+  if [ -f "$state/ai-index.json" ]; then
+    found=$(/usr/bin/plutil -extract cli raw -o - "$state/ai-index.json" 2>/dev/null)
+    if [ -n "$found" ] && [ -x "$found" ]; then
+      echo "$found"; return
+    fi
+  fi
+  for found in "/Applications/ModelShelf.app/Contents/Helpers/modelshelf" \
+    "$HOME/Applications/ModelShelf.app/Contents/Helpers/modelshelf"; do
+    if [ -x "$found" ]; then
+      echo "$found"; return
+    fi
+  done
+}
+cli=$(find_cli)
+if [ "$1" = "hook" ]; then
+  # A hook must never get in Claude Code's way: without ModelShelf, or if
+  # anything goes wrong, it says nothing and lets the command run.
+  [ -n "$cli" ] || exit 0
+  "$cli" "$@"
+  exit 0
+fi
+if [ -z "$cli" ]; then
+  echo "ModelShelf.app was not found (/Applications or ~/Applications). / 没有找到 ModelShelf.app。" >&2
+  exit 3
+fi
+exec "$cli" "$@"

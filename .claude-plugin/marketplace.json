@@ -1,0 +1,16 @@
+{
+  "name": "modelshelf",
+  "owner": {
+    "name": "ModelShelf"
+  },
+  "metadata": {
+    "description": "Claude Code plugin for ModelShelf, the Mac app that moves AI models between a Mac and a NAS."
+  },
+  "plugins": [
+    {
+      "name": "modelshelf",
+      "source": "./integrations/claude-code",
+      "description": "Find models in ModelShelf and bring them back from the NAS before code uses them; stops commands that would load a model that is not on the Mac."
+    }
+  ]
+}

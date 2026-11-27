@@ -1,0 +1,29 @@
+{
+  "description": "ModelShelf: before a Bash command, stop it once if it uses a model path that is on the NAS rather than the Mac, and ask before downloading a model ModelShelf already has; after a command, point out missing model paths that ModelShelf can bring back.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/modelshelf\" hook pre-bash", "timeout": 10 }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/modelshelf\" hook post-bash", "timeout": 10 }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/modelshelf\" hook post-bash", "timeout": 10 }
+        ]
+      }
+    ]
+  }
+}
