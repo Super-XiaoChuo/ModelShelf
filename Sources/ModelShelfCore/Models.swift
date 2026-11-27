@@ -207,6 +207,9 @@ public struct TransferJob: Codable, Identifiable {
     targetName: String
   public var state: JobState = .queued, error: String? = nil
   public var sourceSide: Int? = nil
+  /// The tool that asked for this move through the control interface (for
+  /// example "Claude Code"); nil when the user started it in the window.
+  public var requestedBy: String? = nil
   public var smb: SMBTransferBinding? = nil
   public var hashes: [String: String] = [:], cleaned: [String] = [], reused: [String] = []
   public var published: Bool = false, publishIntent: Bool = false
@@ -305,6 +308,9 @@ public struct Configuration: Codable {
   /// true: leave what the app deletes on the NAS in the share's recycle bin.
   /// Default (nil/false): also remove the recycled copies, so the space is freed.
   public var nasRecycle: Bool? = nil
+  /// What AI tools and the command line may do through the control socket:
+  /// "off", "read", "fetch" (default when nil) or "all".
+  public var aiAccess: String? = nil
   public var savedRemotes: [LibraryRoot] {
     var all = remoteLocations ?? []
     if let remote, !all.contains(where: { $0.id == remote.id }) { all.append(remote) }

@@ -104,7 +104,8 @@ final class TaskRowView: SurfaceView {
     let temporaryCleanup = job.state == .temporaryCleanupPending
     let stateLabel = job.displayStateLabel(active: active)
     nameField.stringValue = job.package.name
-    nameField.toolTip = "\(job.package.name) · \(direction) · \(stateLabel)"
+    let origin = job.requestedBy.map { L(" · 来自 \($0)", " · from \($0)") } ?? ""
+    nameField.toolTip = "\(job.package.name) · \(direction) · \(stateLabel)\(origin)"
     let copied =
       job.state == .completed
       ? bytesText(Int64(job.package.size))
@@ -138,6 +139,7 @@ final class TaskRowView: SurfaceView {
     progressField.stringValue =
       "\(direction) · \(copied) · \(speed)"
       + (cleanupPending ? L(" · 已删除 \(job.cleaned.count)/\(job.package.members.count)", " · deleted \(job.cleaned.count)/\(job.package.members.count)") : "")
+      + origin
     progressField.toolTip = progressField.stringValue
     let message: String
     if publicationUncertain {

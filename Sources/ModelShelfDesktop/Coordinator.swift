@@ -1,4 +1,5 @@
 import AppKit
+import ModelShelfControl
 import ModelShelfCore
 
 public final class Coordinator {
@@ -17,7 +18,7 @@ public final class Coordinator {
   public var operationBusy = false, scanGeneration = 0, attemptedAutoReconnect = false
   public var finishingJobs = Set<String>()
   public let smbFactory: SMBTransportFactory
-  private static func publicationUncertain(_ job: TransferJob) -> Bool {
+  static func publicationUncertain(_ job: TransferJob) -> Bool {
     !job.published && (job.state == .publicationUnknown || job.claimStamp != nil ||
       (job.smb != nil && (job.publishIntent || job.smb?.phase == .intentPersisted || job.smb?.phase == .unknown)))
   }
@@ -46,6 +47,7 @@ public final class Coordinator {
       }
       try store.saveJob(jobs[i])
     }
+    origins = (try? store.read([MoveOrigin].self, name: "origins.json")) ?? []
     if let root = config.local {
       localPackages = (try? store.read([ModelPackage].self, name: "cache-\(root.id).json")) ?? []
       status[0] = L("扫描中", "Scanning")
@@ -168,6 +170,24 @@ public final class Coordinator {
   }
   /// The library each shelf's current contents were read from.
   private var scannedRoot: [String?] = [nil, nil]
+  /// The folder each side last finished reading, with or without success.
+  private var attemptedRoot: [String?] = [nil, nil]
+  /// Called after a scan result is in, after a task is queued or finished:
+  /// the moments the list of models or tasks changes for the control interface.
+  public var onLibraryChange: (() -> Void)?
+  /// Where moved models came from, for models placed under another path.
+  public private(set) var origins = [MoveOrigin]()
+  private func recordOrigin(_ job: TransferJob) {
+    let target = job.targetName
+    // Only worth keeping when the path changed (shard groups, registered
+    // files, a new name after a conflict).
+    guard job.package.spec.paths != [target] else { return }
+    origins.removeAll { $0.destinationRoot == job.destination.id && $0.target == target }
+    origins.append(MoveOrigin(
+      sourceRoot: job.source.id, sourcePaths: job.package.spec.paths, destinationRoot: job.destination.id, target: target))
+    if origins.count > 500 { origins.removeFirst(origins.count - 500) }
+    try? store.save(origins, name: "origins.json")
+  }
   /// A folder just chosen on each side, looked over once its scan is in.
   private var contentCheck: [String?] = [nil, nil]
   private func checkContents(_ side: Int, _ root: LibraryRoot, _ packages: [ModelPackage]) {
@@ -224,10 +244,12 @@ public final class Coordinator {
             if side == 0 { self.localPackages = packages } else { self.remotePackages = packages }
             self.online[side] = true
             self.scannedRoot[side] = root.id
+            self.attemptedRoot[side] = root.id
             self.volumes[side] = vol
             self.status[side] = L("已连接 · \(packages.count) 个模型", "Connected · \(packages.count) models")
             self.onChange?()
             self.refreshUsage()
+            self.onLibraryChange?()
             self.checkContents(side, root, packages)
           }
         } catch {
@@ -235,16 +257,21 @@ public final class Coordinator {
           DispatchQueue.main.async {
             guard gen == self.scanGeneration else { return }
             self.online[side] = false
+            self.attemptedRoot[side] = root.id
             self.status[side] = L("未连接：\(reason)", "Offline: \(reason)")
             self.onChange?()
+            self.onLibraryChange?()
             if side == 1 { self.autoReconnect() }
           }
         }
       }
     }
   }
+  /// Started in the background by the command line: never open smb:// on
+  /// its own, which can raise a Finder sign-in window out of nowhere.
+  public var quietStart = false
   private func autoReconnect() {
-    guard config.smbEndpoint == nil, !attemptedAutoReconnect,
+    guard !quietStart, config.smbEndpoint == nil, !attemptedAutoReconnect,
       let root = config.remote, root.isSMB, !Self.directSMBRoot(root) else { return }
     attemptedAutoReconnect = true
     let source = root.volume.source
@@ -386,44 +413,65 @@ public final class Coordinator {
     } catch { errorHandler?(error.localizedDescription) }
   }
   public func enqueue(_ package: ModelPackage, from: Int, targetName: String? = nil) {
-    guard let src = root(from), let dst = root(1 - from), online[from], online[1 - from] else {
-      errorHandler?(L("请先连接两侧。", "Connect both sides first."))
-      return
+    do { try requestMove(package, from: from, targetName: targetName) } catch {
+      errorHandler?(error.localizedDescription)
+    }
+  }
+  /// Why a move cannot start; `code` is one of the control interface codes.
+  public struct MoveRefusal: Error, LocalizedError {
+    public var code: String, message: String
+    public var errorDescription: String? { message }
+  }
+  /// The checks a move must pass before it is queued; nil when it may start.
+  public func moveRefusal(_ package: ModelPackage, from: Int) -> MoveRefusal? {
+    guard root(from) != nil, root(1 - from) != nil, online[from], online[1 - from] else {
+      return MoveRefusal(code: ControlCode.offline, message: L("请先连接两侧。", "Connect both sides first."))
     }
     guard !busy(package) else {
-      errorHandler?(L("这个模型已有任务在进行。", "This model already has a task."))
-      return
+      return MoveRefusal(code: ControlCode.busy, message: L("这个模型已有任务在进行。", "This model already has a task."))
     }
     guard package.issues.isEmpty else {
-      errorHandler?(package.issues.joined(separator: "\n"))
-      return
+      return MoveRefusal(code: ControlCode.notMovable, message: package.issues.joined(separator: "\n"))
     }
     let users = usersNow(of: package)
     guard users.isEmpty else {
-      errorHandler?(inUseMessage(package, users, action: L("移动", "moved")))
       refreshUsage()
-      return
+      return MoveRefusal(code: ControlCode.inUse, message: inUseMessage(package, users, action: L("移动", "moved")))
+    }
+    return nil
+  }
+  /// Queues a move after the same checks as a drag in the window, and
+  /// returns the new task. Throws MoveRefusal or the error of saving the task.
+  @discardableResult
+  public func requestMove(_ package: ModelPackage, from: Int, targetName: String? = nil, requestedBy: String? = nil) throws -> TransferJob {
+    if let refusal = moveRefusal(package, from: from) { throw refusal }
+    guard let src = root(from), let dst = root(1 - from) else {
+      throw MoveRefusal(code: ControlCode.offline, message: L("请先连接两侧。", "Connect both sides first."))
     }
     var job = TransferJob(source: src, destination: dst, package: package, targetName: targetName)
     job.sourceSide = from
-    do {
-      guard package.rootID == src.id else { throw ShelfError.message("拖动的模型包不属于当前源库；请刷新后重试") }
-      if let endpoint = config.smbEndpoint {
-        guard let namespace = config.smbNamespace, namespace.isUsable,
-          let remote = config.remote, remote.path == endpoint.displayPath,
-          Self.directSMBRoot(remote), !Self.directSMBRoot(from == 0 ? src : dst)
-        else { throw ShelfError.message("SMB 任务缺少有效的端点、根身份或本地目录绑定") }
-        try endpoint.validate()
-        job.smb = SMBTransferBinding(endpoint: endpoint, remoteSide: 1, namespace: namespace)
-      } else if Self.directSMBRoot(src) || Self.directSMBRoot(dst) {
-        throw ShelfError.message("直接 SMB 库未绑定后端；禁止按本地路径执行搬运")
-      }
-      try store.saveJob(job)
-      jobs.append(job)
-      onChange?()
-      schedule()
-    } catch { errorHandler?(error.localizedDescription) }
+    job.requestedBy = requestedBy
+    guard package.rootID == src.id else { throw ShelfError.message("拖动的模型包不属于当前源库；请刷新后重试") }
+    if let endpoint = config.smbEndpoint {
+      guard let namespace = config.smbNamespace, namespace.isUsable,
+        let remote = config.remote, remote.path == endpoint.displayPath,
+        Self.directSMBRoot(remote), !Self.directSMBRoot(from == 0 ? src : dst)
+      else { throw ShelfError.message("SMB 任务缺少有效的端点、根身份或本地目录绑定") }
+      try endpoint.validate()
+      job.smb = SMBTransferBinding(endpoint: endpoint, remoteSide: 1, namespace: namespace)
+    } else if Self.directSMBRoot(src) || Self.directSMBRoot(dst) {
+      throw ShelfError.message("直接 SMB 库未绑定后端；禁止按本地路径执行搬运")
+    }
+    try store.saveJob(job)
+    jobs.append(job)
+    onChange?()
+    onLibraryChange?()
+    schedule()
+    return job
   }
+  /// Whether this side has been read (or tried) since the app started, or has
+  /// no folder.
+  public func scanned(_ side: Int) -> Bool { root(side) == nil || attemptedRoot[side] == root(side)?.id }
   public func schedule() {
     guard activeID == nil, !operationBusy,
       let job = jobs.first(where: { $0.state == .queued && !finishingJobs.contains($0.id) })
@@ -461,8 +509,10 @@ public final class Coordinator {
       }
       DispatchQueue.main.async {
         self.replace(result)
+        if result.state == .completed { self.recordOrigin(result) }
         self.activeID = nil
         self.control = nil
+        self.onLibraryChange?()
         self.refresh()
         self.schedule()
       }
@@ -672,6 +722,7 @@ public final class Coordinator {
       DispatchQueue.main.async {
         self.finishingJobs.remove(result.id)
         self.replace(result)
+        self.onLibraryChange?()
         self.refresh()
         self.schedule()
       }

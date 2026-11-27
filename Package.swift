@@ -15,6 +15,7 @@ let package = Package(
     .library(name: "ModelShelfCore", targets: ["ModelShelfCore"]),
     .executable(name: "ModelShelf", targets: ["ModelShelf"]),
     .executable(name: "ModelShelfProbe", targets: ["ModelShelfProbe"]),
+    .executable(name: "ModelShelfCLI", targets: ["ModelShelfCLI"]),
   ],
   targets: [
     .target(name: "CLibsmb2", path: "Vendor/libsmb2", sources: smbSources,
@@ -25,9 +26,16 @@ let package = Package(
     .target(name: "CSMBTransport", dependencies: ["CLibsmb2"], publicHeadersPath: "include"),
     .target(name: "CSafeFS", publicHeadersPath: "include"),
     .target(name: "ModelShelfCore", dependencies: ["CSafeFS", "CSMBTransport"]),
-    .target(name: "ModelShelfDesktop", dependencies: ["ModelShelfCore"]),
-    .executableTarget(name: "ModelShelf", dependencies: ["ModelShelfCore", "ModelShelfDesktop"]),
+    // The control interface shared by the app and the `modelshelf` command;
+    // Foundation only, so the command stays small and free of libsmb2.
+    .target(name: "ModelShelfControl"),
+    .target(name: "ModelShelfDesktop", dependencies: ["ModelShelfCore", "ModelShelfControl"]),
+    .executableTarget(name: "ModelShelf", dependencies: ["ModelShelfCore", "ModelShelfDesktop", "ModelShelfControl"]),
+    // The command itself: everything but main.swift lives in a library so the
+    // tests can reach it.
+    .target(name: "ModelShelfCLIKit", dependencies: ["ModelShelfControl"]),
+    .executableTarget(name: "ModelShelfCLI", dependencies: ["ModelShelfCLIKit"]),
     .executableTarget(name: "ModelShelfProbe", dependencies: ["ModelShelfCore", "ModelShelfDesktop", "CSMBTransport"]),
     .testTarget(
-      name: "ModelShelfCoreTests", dependencies: ["ModelShelfCore", "CSafeFS", "ModelShelfDesktop"]),
+      name: "ModelShelfCoreTests", dependencies: ["ModelShelfCore", "CSafeFS", "ModelShelfDesktop", "ModelShelfControl", "ModelShelfCLIKit"]),
   ])

@@ -1,4 +1,5 @@
 import AppKit
+import ModelShelfControl
 import ModelShelfCore
 
 /// A word that is on or off: a dot and a name, toggled by a click.
@@ -162,7 +163,7 @@ final class SettingsView: FlippedView {
   private func signature() -> String {
     guard let model = main?.model else { return "" }
     return ([model.config.local?.path ?? "", model.root(1)?.id ?? "",
-      "\(model.config.strictRecheck ?? false)", "\(model.config.nasRecycle ?? false)"] + model.remoteLocations.map { $0.id + $0.path })
+      "\(model.config.strictRecheck ?? false)", "\(model.config.nasRecycle ?? false)", model.config.aiAccess ?? ""] + model.remoteLocations.map { $0.id + $0.path })
       .joined(separator: "|")
   }
   /// Configuration changes land asynchronously; the main window calls this on
@@ -288,6 +289,31 @@ final class SettingsView: FlippedView {
       L("待恢复记录", "Restorable deletions"), tip: L("在 Mac 上删除的模型进入系统废纸篓，可以从这里放回原位。", "Models deleted on the Mac go to the Trash and can be put back from here."),
       controls: [ActionButton(L("查看", "View"), look: .bare) { [weak main] in main?.recoveryPicker() }], &y)
 
+    section(L("AI 工具", "AI tools"), &y)
+    let levels: [(AIAccess, String)] = [
+      (.off, L("关闭", "Off")), (.read, L("只能查看", "Look only")),
+      (.fetch, L("可以搬回 Mac", "Bring back")), (.all, L("两边都可以", "Both ways")),
+    ]
+    let access = model.config.aiAccess.flatMap(AIAccess.init(rawValue:)) ?? .standard
+    let problem = (NSApp.delegate as? AppDelegate)?.controlProblem
+    row(
+      L("允许 AI 工具", "Allow AI tools"), detail: problem.map { L("接口没有启动：", "Interface not started: ") + $0 },
+      tip: L("Claude Code 等 AI 工具和 modelshelf 命令能做什么。搬到 NAS 每次都要在应用里确认；AI 工具不能删除模型，也不能改位置和设置。", "What Claude Code and other AI tools, and the modelshelf command, may do. Every move to the NAS is confirmed in the app; AI tools cannot delete models or change locations and settings."),
+      controls: [popup(levels.map(\.1), selected: levels.firstIndex { $0.0 == access } ?? 2, #selector(pickAIAccess(_:)), named: L("允许 AI 工具", "Allow AI tools"))], &y)
+    row(
+      L("命令行工具", "Command-line tool"),
+      detail: CommandLineTool.installed ? tilde(CommandLineTool.link) : L("未安装", "Not installed"),
+      tip: L("在终端和 AI 工具里用 modelshelf 命令查模型、取回模型。安装会在 ~/.local/bin 建一个链接。", "Use the modelshelf command in a terminal or an AI tool to find and fetch models. Installing adds a link in ~/.local/bin."),
+      controls: [ActionButton(CommandLineTool.installed ? L("重新安装", "Reinstall") : L("安装", "Install"), look: .bare) { [weak self] in self?.installCommand() }], &y)
+    row(
+      L("Claude Code 插件", "Claude Code plugin"),
+      tip: L("插件让 Claude 在运行用到模型的命令前先检查模型在不在 Mac 上，并能查询和取回模型。", "The plugin lets Claude check that the models a command uses are on the Mac before running it, and find and fetch models."),
+      controls: [ActionButton(L("复制安装命令", "Copy Install Commands"), look: .bare) { [weak main] in
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(CommandLineTool.pluginCommands, forType: .string)
+        main?.alert(L("已复制。在 Claude Code 里依次粘贴运行这两行：\n\n", "Copied. Paste and run these two lines in Claude Code:\n\n") + CommandLineTool.pluginCommands)
+      }], &y)
+
     preferredHeight = y + 24
     if let window, abs(window.contentLayoutRect.height - preferredHeight) > 0.5 || abs(frame.height - preferredHeight) > 0.5 {
       var frame = window.frame
@@ -333,6 +359,26 @@ final class SettingsView: FlippedView {
     do { try main.model.store.saveConfig(main.model.config) } catch {
       main.alert(error.localizedDescription)
     }
+  }
+  @objc private func pickAIAccess(_ sender: NSPopUpButton) {
+    guard let main else { return }
+    let levels: [AIAccess] = [.off, .read, .fetch, .all]
+    main.model.config.aiAccess = levels[max(0, min(levels.count - 1, sender.indexOfSelectedItem))].rawValue
+    do { try main.model.store.saveConfig(main.model.config) } catch {
+      main.alert(error.localizedDescription)
+    }
+    // The Claude Code hook reads the level from its index.
+    (NSApp.delegate as? AppDelegate)?.controlService?.writeIndex()
+  }
+  private func installCommand() {
+    guard let main else { return }
+    do {
+      try CommandLineTool.install()
+      main.alert(L(
+        "已安装：~/.local/bin/modelshelf\n\n如果终端里提示找不到 modelshelf，把下面这行加到 ~/.zshrc：\nexport PATH=\"$HOME/.local/bin:$PATH\"",
+        "Installed: ~/.local/bin/modelshelf\n\nIf the terminal cannot find modelshelf, add this line to ~/.zshrc:\nexport PATH=\"$HOME/.local/bin:$PATH\""))
+    } catch { main.alert(error.localizedDescription) }
+    reload()
   }
   @objc private func toggleStrict(_ sender: NSSwitch) {
     guard let main else { return }

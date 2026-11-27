@@ -1,10 +1,16 @@
 import AppKit
 import Darwin
+import ModelShelfControl
 import ModelShelfCore
 import ModelShelfDesktop
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
   var main: MainWindow?, coordinator: Coordinator?, lockFD: Int32 = -1, menuBar: MenuBarItem?
+  /// The local interface for the `modelshelf` command and AI tools.
+  var control: ControlServer?, controlService: ControlService?, approvals: ApprovalPanels?
+  /// Why the control interface is not available, for the settings window.
+  var controlProblem: String?
+  static var version: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "dev" }
   /// Reopens the app, for a change that is read once at launch (the language).
   func relaunch() {
     if coordinator?.activeID != nil {
@@ -13,7 +19,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     let task = Process()
     task.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-    task.arguments = ["-n", Bundle.main.bundlePath, "--args"] + CommandLine.arguments.dropFirst()
+    // The user is looking at the app now: the new copy opens its window.
+    task.arguments = ["-n", Bundle.main.bundlePath, "--args"] + CommandLine.arguments.dropFirst().filter { $0 != "--background" }
+    // The new copy takes over the control interface; stop answering first.
+    control?.stop()
+    control = nil
     // The single-instance lock must be free before the new copy starts.
     if lockFD >= 0 {
       flock(lockFD, LOCK_UN)
@@ -25,6 +35,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
   func applicationDidFinishLaunching(_ notification: Notification) {
     Lang.english = Prefs.language == "en"
+    ControlLanguage.english = Lang.english
     do {
       let args = CommandLine.arguments
       func option(_ name: String) -> String? {
@@ -63,9 +74,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       self.coordinator = coordinator
       let main = MainWindow(model: coordinator)
       self.main = main
-      main.showWindow(nil)
-      NSApp.activate(ignoringOtherApps: true)
-      main.playLaunch()
+      // Started by the command line or an AI tool: stay in the background
+      // (menu bar and Dock) until the user opens the window, and do not
+      // reach for the NAS sign-in on its own.
+      let background = args.contains("--background")
+      coordinator.quietStart = background
+      if !background {
+        main.showWindow(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        main.playLaunch()
+      }
+      let approvals = ApprovalPanels()
+      self.approvals = approvals
+      let service = ControlService(model: coordinator, version: Self.version, state: state) { approval, answer in
+        approvals.present(approval, answer)
+      }
+      service.appPath = Bundle.main.bundlePath
+      service.cliPath = FileManager.default.isExecutableFile(atPath: CommandLineTool.helper) ? CommandLineTool.helper : nil
+      coordinator.onLibraryChange = { [weak service] in service?.libraryChanged() }
+      let server = ControlServer(state: state) { request, reply in service.handle(request, reply: reply) }
+      do { try server.start() } catch { controlProblem = error.localizedDescription }
+      controlService = service
+      control = server
+      service.writeIndex()
       StatsHub.shared.start()
       let menuBar = MenuBarItem(model: coordinator)
       menuBar.openShelves = { [weak main] in
@@ -92,7 +123,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       appMenu.addItem(
         ActionItem(L("关于 ModelShelf", "About ModelShelf")) { [weak main] in
           main?.alert(
-            L("ModelShelf 0.8.11 · Apple Silicon · macOS 14+\n在 Mac 和 NAS 之间搬运模型，逐文件 SHA-256 校验。\nNAS 使用 macOS 已挂载的 SMB 共享。", "ModelShelf 0.8.11 · Apple Silicon · macOS 14+\nMoves models between a Mac and a NAS, verifying every file with SHA-256.\nThe NAS is an SMB share mounted by macOS.")
+            L("ModelShelf \(Self.version) · Apple Silicon · macOS 14+\n在 Mac 和 NAS 之间搬运模型，逐文件 SHA-256 校验。\nNAS 使用 macOS 已挂载的 SMB 共享。", "ModelShelf \(Self.version) · Apple Silicon · macOS 14+\nMoves models between a Mac and a NAS, verifying every file with SHA-256.\nThe NAS is an SMB share mounted by macOS.")
           )
         })
       appMenu.addItem(
@@ -152,6 +183,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       a.runModal()
       NSApp.terminate(nil)
     }
+  }
+  func applicationWillTerminate(_ notification: Notification) {
+    control?.stop()
+    // Nothing moves once the app is gone; the hook must not say otherwise.
+    controlService?.writeIndex(stopping: true)
   }
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
     guard let c = coordinator, c.activeID != nil else { return .terminateNow }
