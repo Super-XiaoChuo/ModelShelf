@@ -66,8 +66,12 @@ final class ApprovalPanels: NSObject, NSWindowDelegate {
       "\(approval.client) 想把“\(approval.model)”搬到 NAS", "\(approval.client) wants to move “\(approval.model)” to the NAS"))
     title.font = .boldSystemFont(ofSize: 13)
     var text = L(
-      "\(bytesText(Int64(approval.size)))，搬到 \(approval.location)。搬走后 Mac 上的程序就找不到它了，需要时可以再搬回来。",
-      "\(bytesText(Int64(approval.size))), to \(approval.location). Programs on this Mac will not find it there; it can be brought back when needed.")
+      approval.alreadyOnNAS
+        ? "\(approval.location) 上已经有同一份（搬回时保留的），不会复制：核对 NAS 上那份完好后，只删除 Mac 上的 \(bytesText(Int64(approval.size)))。删掉后 Mac 上的程序就找不到它了，需要时可以再搬回来。"
+        : "\(bytesText(Int64(approval.size)))，搬到 \(approval.location)。搬走后 Mac 上的程序就找不到它了，需要时可以再搬回来。",
+      approval.alreadyOnNAS
+        ? "\(approval.location) already has the same files (kept when it was brought back), so nothing is copied: once the NAS copy is checked, only the \(bytesText(Int64(approval.size))) on the Mac is deleted. Programs on this Mac will not find it then; it can be brought back when needed."
+        : "\(bytesText(Int64(approval.size))), to \(approval.location). Programs on this Mac will not find it there; it can be brought back when needed.")
     if !approval.maybeLoadedBy.isEmpty {
       text += "\n" + L(
         "\(approval.maybeLoadedBy.joined(separator: "、")) 可能正在使用它。",

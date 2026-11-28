@@ -163,7 +163,8 @@ final class SettingsView: FlippedView {
   private func signature() -> String {
     guard let model = main?.model else { return "" }
     return ([model.config.local?.path ?? "", model.root(1)?.id ?? "",
-      "\(model.config.strictRecheck ?? false)", "\(model.config.nasRecycle ?? false)", model.config.aiAccess ?? ""] + model.remoteLocations.map { $0.id + $0.path })
+      "\(model.config.strictRecheck ?? false)", "\(model.config.nasRecycle ?? false)", model.config.aiAccess ?? "",
+      model.config.nasCopies ?? "", model.config.updateChecks ?? ""] + model.remoteLocations.map { $0.id + $0.path })
       .joined(separator: "|")
   }
   /// Configuration changes land asynchronously; the main window calls this on
@@ -230,6 +231,39 @@ final class SettingsView: FlippedView {
       L("删除原文件前再完整校验一遍", "Verify everything again before deleting originals"),
       tip: L("无论是否开启：每个文件写入后都会从目标读回做 SHA-256 校验，全部通过后才删除原文件。开启后在删除前把两侧再各校验一遍，更慢。", "Either way, every file is read back from the destination and checked with SHA-256, and originals are deleted only when all pass. When on, both sides are hashed once more before deletion, which is slower."),
       controls: [toggle(model.config.strictRecheck ?? false, #selector(toggleStrict(_:)), named: L("删除原文件前再完整校验一遍", "Verify everything again before deleting originals"))], &y)
+    y += 12
+
+    section(L("NAS 副本", "NAS copies"), &y)
+    let copyChoices = ["delete", "roomy", "keep"]
+    row(
+      L("搬回 Mac 后，NAS 上的那份", "After bringing a model back, the NAS copy"),
+      tip: L("保留时，Mac 和 NAS 上是同一份文件；以后再把它放回 NAS，只需核对后删掉 Mac 上的，不用再复制。空间充裕指 NAS 剩余不少于 20% 且不少于 100 GB。NAS 变满时，可以在 NAS 一栏上方删除与 Mac 重复的副本。", "When kept, the Mac and the NAS hold the same files; putting the model back on the NAS later only checks and deletes the Mac copy, with no copying. Room means at least 20% and at least 100 GB free on the NAS. When the NAS fills up, delete the copies that are also on the Mac from the top of the NAS shelf."),
+      controls: [popup([L("删除", "Delete it"), L("NAS 空间充裕时保留", "Keep while the NAS has room"), L("保留", "Keep it")],
+        selected: copyChoices.firstIndex(of: model.config.nasCopies ?? "roomy") ?? 1, #selector(pickCopies(_:)), named: L("搬回 Mac 后，NAS 上的那份", "After bringing a model back, the NAS copy"))], &y)
+    y += 12
+
+    section(L("模型更新", "Model updates"), &y)
+    let scheduleChoices = ["off", "daily", "weekly"]
+    row(
+      L("定期检查新版本", "Check for newer versions"),
+      tip: L("只检查从 Hugging Face 下载、能认出来源的模型。会访问 huggingface.co，只发送模型卡里写着的仓库名、提交号和由仓库名得出的搜索词，不发送文件夹名、路径或其他本机信息。使用记录和硬件信息存在这台 Mac 上；AI 工具读取升级建议时会看到它们的摘要。", "Only models downloaded from Hugging Face whose source is recognised are checked. Contacts huggingface.co, sending only repository names written in model cards, commits and search words taken from those names, never folder names, paths or anything else about this Mac. Usage and hardware are kept on this Mac; AI tools reading the upgrade advice see a summary of them."),
+      controls: [popup([L("关闭", "Off"), L("每天", "Daily"), L("每周", "Weekly")],
+        selected: scheduleChoices.firstIndex(of: model.config.updateChecks ?? "off") ?? 0, #selector(pickSchedule(_:)), named: L("定期检查新版本", "Check for newer versions"))], &y)
+    let last = main.updates?.book.lastCheck.map { date -> String in
+      let f = DateFormatter()
+      f.dateFormat = "yyyy-MM-dd HH:mm"
+      return L("上次检查 ", "Last checked ") + f.string(from: date)
+    } ?? L("还没有检查过", "Not checked yet")
+    row(
+      L("升级建议", "Upgrade advice"), detail: last,
+      tip: L("按这台 Mac 的 GPU 可用内存、各模型最近的使用情况和剩余空间给出建议。", "Advice from this Mac's GPU memory, how each model has been used lately, and free space."),
+      controls: [
+        ActionButton(L("查看", "View"), look: .bare) { [weak main] in main?.showUpdates() },
+        ActionButton(L("立即检查", "Check Now"), look: .bare) { [weak main] in
+          main?.updates?.check()
+          main?.showUpdates()
+        },
+      ], &y)
     y += 12
 
     section(L("外观", "Appearance"), &y)
@@ -359,6 +393,17 @@ final class SettingsView: FlippedView {
     do { try main.model.store.saveConfig(main.model.config) } catch {
       main.alert(error.localizedDescription)
     }
+  }
+  @objc private func pickCopies(_ sender: NSPopUpButton) {
+    guard let main else { return }
+    main.model.config.nasCopies = ["delete", "roomy", "keep"][max(0, min(2, sender.indexOfSelectedItem))]
+    do { try main.model.store.saveConfig(main.model.config) } catch { main.alert(error.localizedDescription) }
+  }
+  @objc private func pickSchedule(_ sender: NSPopUpButton) {
+    guard let main else { return }
+    main.model.config.updateChecks = ["off", "daily", "weekly"][max(0, min(2, sender.indexOfSelectedItem))]
+    do { try main.model.store.saveConfig(main.model.config) } catch { main.alert(error.localizedDescription) }
+    main.updates?.checkIfDue()
   }
   @objc private func pickAIAccess(_ sender: NSPopUpButton) {
     guard let main else { return }

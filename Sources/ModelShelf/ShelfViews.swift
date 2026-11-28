@@ -1268,6 +1268,13 @@ final class LibraryPanel: SurfaceView {
   }
   private var tabButtons = [ActionButton]()
   var selectLocation: ((String) -> Void)?, removeLocation: ((String) -> Void)?
+  /// NAS side: models whose kept copy is also on the Mac, and deleting them.
+  lazy var duplicatesButton: ActionButton = {
+    let button = ActionButton("", symbol: "square.on.square", look: .bare) { [weak self] in self?.removeDuplicates?() }
+    button.isHidden = true
+    return button
+  }()
+  var removeDuplicates: (() -> Void)?
   func setLocations(_ tabs: [LocationTab]) {
     tabButtons.forEach { $0.removeFromSuperview() }
     tabButtons = tabs.map { tab in
@@ -1321,6 +1328,7 @@ final class LibraryPanel: SurfaceView {
       chooseButton, registerButton, dropBanner,
     ] { addSubview(v) }
     addSubview(ledgeView, positioned: .above, relativeTo: scroll)
+    addSubview(duplicatesButton)
     countField.alignment = .right
     capacityField.alignment = .right
     capacityField.font = .monospacedDigitSystemFont(ofSize: ShelfStyle.captionSize, weight: .regular)
@@ -1505,6 +1513,11 @@ final class LibraryPanel: SurfaceView {
     capacityBar.frame = NSRect(x: capacityField.frame.minX - 8 - 110, y: 16, width: 110, height: 4)
     let countWidth = fit(countField, limit: 220)
     countField.frame = NSRect(x: capacityBar.frame.minX - 10 - countWidth, y: 10, width: countWidth, height: 16)
+    if !duplicatesButton.isHidden {
+      let width = duplicatesButton.fittingWidth
+      duplicatesButton.frame = NSRect(x: countField.frame.minX - 8 - width, y: 5, width: width, height: 26)
+    }
+    let headerLimit = duplicatesButton.isHidden ? countField.frame.minX : duplicatesButton.frame.minX
     let titleWidth = fit(titleField, limit: max(60, w * 0.3))
     titleField.frame = NSRect(x: 12, y: 8, width: titleWidth, height: 20)
     let pillWidth = statusPill.fittingWidth
@@ -1513,7 +1526,7 @@ final class LibraryPanel: SurfaceView {
     // The Mac shelf's buttons follow its path.
     let buttons = [registerButton, chooseButton].filter { !$0.isHidden }
     let buttonsWidth = buttons.reduce(CGFloat(0)) { $0 + $1.fittingWidth + 6 }
-    let pathWidth = max(0, min(fit(pathField, limit: 2000), countField.frame.minX - 16 - buttonsWidth - pathX))
+    let pathWidth = max(0, min(fit(pathField, limit: 2000), headerLimit - 16 - buttonsWidth - pathX))
     pathField.frame = NSRect(x: pathX, y: 10, width: pathWidth, height: 16)
     var buttonX = pathField.frame.maxX + 8
     for button in buttons {
@@ -1524,7 +1537,7 @@ final class LibraryPanel: SurfaceView {
     var tabX = pathX - 2
     for button in tabButtons {
       let width = button.title.isEmpty ? 26 : min(200, button.fittingWidth)
-      button.isHidden = tabX + width > countField.frame.minX - 10
+      button.isHidden = tabX + width > headerLimit - 10
       button.frame = NSRect(x: tabX, y: 5, width: width, height: 26)
       tabX += width + 4
     }

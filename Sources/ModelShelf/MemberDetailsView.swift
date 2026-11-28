@@ -16,15 +16,22 @@ final class MemberHeaderCell: NSTableHeaderCell {
 
 final class MemberDetailsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate {
   let package: ModelPackage
-  let heading: NSTextField, summary: NSTextField, location: NSTextField, integrity: NSTextField
+  let heading: NSTextField, summary: NSTextField, location: NSTextField, integrity: NSTextField, source: NSTextField
   let scroll = NSScrollView(), table = NSTableView()
-  let moveButton: ActionButton, deleteButton: ActionButton
+  let moveButton: ActionButton, deleteButton: ActionButton, sourceButton: ActionButton?, recheckButton: ActionButton?
   let dateFormatter = DateFormatter()
 
   init(
     package: ModelPackage, locationText: String, side: Int, enabled: Bool,
+    sourceText: String = "", setSource: (() -> Void)? = nil, recheck: (() -> Void)? = nil,
     move: @escaping () -> Void, delete: @escaping () -> Void
   ) {
+    source = multilineLabel(sourceText, size: ShelfStyle.captionSize, lines: 2, color: .secondaryLabelColor)
+    source.isSelectable = true
+    source.toolTip = sourceText
+    sourceButton = setSource.map { ActionButton(L("设置来源…", "Set Source…"), symbol: "link", look: .bare, $0) }
+    recheckButton = recheck.map { ActionButton(L("核对两边", "Check Both Sides"), symbol: "checkmark.shield", look: .bare, $0) }
+    recheckButton?.toolTip = L("把 Mac 和 NAS 上的每个文件都算一遍 SHA-256，一致的话就重新当作同一份。", "Hashes every file on the Mac and on the NAS; if they match, they count as the same copy again.")
     self.package = package
     heading = multilineLabel(package.name, size: ShelfStyle.sectionSize, lines: 2, bold: true)
     heading.toolTip = package.name
@@ -45,7 +52,7 @@ final class MemberDetailsView: FlippedView, NSTableViewDataSource, NSTableViewDe
     moveButton = ActionButton(side == 0 ? L("移到 NAS", "Move to NAS") : L("移到 Mac", "Move to Mac"), symbol: side == 0 ? "arrow.right" : "arrow.left", look: .accent, move)
     deleteButton = ActionButton(L("删除…", "Delete…"), symbol: "trash", look: .danger, delete)
     super.init(frame: .zero)
-    for view in [heading, summary, location, integrity, scroll, moveButton, deleteButton] {
+    for view in [heading, summary, location, integrity, source, scroll, moveButton, deleteButton] + [sourceButton, recheckButton].compactMap({ $0 }) as [NSView] {
       addSubview(view)
     }
     moveButton.isEnabled = enabled
@@ -93,6 +100,7 @@ final class MemberDetailsView: FlippedView, NSTableViewDataSource, NSTableViewDe
       (summary, CGFloat(38), CGFloat(38)),
       (location, CGFloat(18), CGFloat(36)),
       (integrity, CGFloat(18), CGFloat(32)),
+      (source, CGFloat(source.stringValue.isEmpty ? 0 : 18), CGFloat(source.stringValue.isEmpty ? 0 : 32)),
     ] {
       field.preferredMaxLayoutWidth = contentWidth
       let measured = field.cell?.cellSize(forBounds:
@@ -107,6 +115,11 @@ final class MemberDetailsView: FlippedView, NSTableViewDataSource, NSTableViewDe
       height: max(100, buttonY - 16 - tableTop))
     table.tableColumns[0].width = max(240, scroll.contentSize.width - 288)
     deleteButton.frame = NSRect(x: inset, y: buttonY, width: 190, height: ShelfStyle.buttonHeight)
+    var extraX = deleteButton.frame.maxX + 8
+    for button in [sourceButton, recheckButton].compactMap({ $0 }) {
+      button.frame = NSRect(x: extraX, y: buttonY, width: button.fittingWidth, height: ShelfStyle.buttonHeight)
+      extraX += button.fittingWidth + 4
+    }
     moveButton.frame = NSRect(
       x: w - inset - 144, y: buttonY, width: 144, height: ShelfStyle.buttonHeight)
   }

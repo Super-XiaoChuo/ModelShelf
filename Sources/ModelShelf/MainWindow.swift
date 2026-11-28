@@ -35,7 +35,12 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
   let taskEmpty = label(L("把模型拖到另一层，就会搬过去。", "Drag a model to the other shelf to move it."), color: .secondaryLabelColor)
   private var taskRows = [String: TaskRowView]()
   var refreshButton: ActionButton!, settingsButton: ActionButton!, connectButton: ActionButton!,
-    sortButton: ActionButton!
+    sortButton: ActionButton!, updatesButton: ActionButton!
+  /// The update check; set by the app delegate.
+  var updates: UpdateService? {
+    didSet { updatesChanged() }
+  }
+  private var updatesController: NSWindowController?
   private var settingsController: NSWindowController?
   /// "name", "size", "date", "type" or "use"; remembered between launches.
   private var sortKey: String {
@@ -94,7 +99,10 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
     connectButton = ActionButton(L("连接 NAS", "Connect NAS"), symbol: "network") { [weak self] in self?.connectNAS() }
     sortButton = ActionButton(L("排序", "Sort"), symbol: "arrow.up.arrow.down") { [weak self] in self?.showSortMenu() }
     sortButton.toolTip = L("排序方式", "Sort order")
-    [refreshButton!, settingsButton!, connectButton!, sortButton!].forEach { rootView.addSubview($0) }
+    updatesButton = ActionButton(L("更新", "Updates"), symbol: "arrow.up.circle") { [weak self] in self?.showUpdates() }
+    updatesButton.toolTip = L("模型的新版本和升级建议", "Newer model versions and upgrade advice")
+    updatesButton.isHidden = true
+    [refreshButton!, settingsButton!, connectButton!, sortButton!, updatesButton!].forEach { rootView.addSubview($0) }
     for side in 0...1 {
       let p = LibraryPanel(
         side: side, choose: { [weak self] in self?.choose(side) },
@@ -273,7 +281,7 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
     statsButton.frame = NSRect(x: 240, y: rowY, width: statsWidth, height: ShelfStyle.buttonHeight)
     if dashboard.superview != nil { dashboard.frame = rootView.bounds }
     var right = w - inset
-    for button in [settingsButton!, refreshButton!, connectButton!, sortButton!] {
+    for button in [settingsButton!, refreshButton!, connectButton!, sortButton!, updatesButton!] where !button.isHidden {
       let width = button.title.isEmpty ? 32 : button.fittingWidth
       button.frame = NSRect(x: right - width, y: rowY, width: width, height: ShelfStyle.buttonHeight)
       right -= width + 8
@@ -488,6 +496,18 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
           panel.setLocations(tabs)
         }
       }
+      if side == 1 {
+        let twins = online ? model.twins() : []
+        let title = twins.isEmpty ? "" : L("\(twins.count) 个与 Mac 重复 · \(bytesText(Int64(twins.reduce(0) { $0 + $1.copy.size })))",
+          "\(twins.count) also on the Mac · \(bytesText(Int64(twins.reduce(0) { $0 + $1.copy.size })))")
+        if panel.duplicatesButton.title != title || panel.duplicatesButton.isHidden != twins.isEmpty {
+          panel.duplicatesButton.title = title
+          panel.duplicatesButton.isHidden = twins.isEmpty
+          panel.duplicatesButton.toolTip = L("搬回 Mac 时保留在 NAS 上的同一份文件。点这里可以删掉 NAS 上的，腾出空间。", "Files kept on the NAS when the models were brought back. Click to delete the NAS copies and free space.")
+          panel.removeDuplicates = { [weak self] in self?.confirmDeleteNASCopies() }
+          panel.needsLayout = true
+        }
+      }
       let shown = model.packagesForDisplay(side)
       if let v = model.volumes[side], online {
         panel.capacityField.stringValue =
@@ -512,7 +532,7 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
       // Moves that ended a moment ago, for the pull-out and push-in effects.
       let fresh = model.jobs.filter { $0.state == .completed && Date().timeIntervalSince($0.updated) < 4 }
       // What a finished move took away is gone, even before the next scan says so.
-      let gone = Set(fresh.filter { $0.source.id == root?.id }.map(\.package.id))
+      let gone = Set(fresh.filter { $0.source.id == root?.id && $0.keptSource != true }.map(\.package.id))
       let filtered = sorted(
         shown.filter {
           (q.isEmpty || $0.name.localizedCaseInsensitiveContains(q))
@@ -542,7 +562,22 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
         !$0.state.terminal && !$0.published && $0.destination.id == root?.id
           && (q.isEmpty || $0.package.name.localizedCaseInsensitiveContains(q))
       }
+      // "Also on the NAS" and "new version" after the state of a card.
+      var badges = [String: String]()
+      for p in filtered where online {
+        var badge = ""
+        if model.twin(of: p, side: side) != nil {
+          badge += side == 0 ? L(" · NAS 也有", " · also on the NAS") : L(" · Mac 上也有", " · also on the Mac")
+        }
+        if let updates, updates.findings(for: p).contains(where: \.certain),
+          let advice = updates.advice(for: p, side: side), advice.level != .skip
+        {
+          badge += L(" · 有新版本", " · new version")
+        }
+        if !badge.isEmpty { badges[p.id] = badge }
+      }
       let key =
+        badges.sorted { $0.key < $1.key }.map { $0.key + $0.value }.joined() +
         filtered.map { $0.id + String($0.size) + $0.issues.joined() }.joined()
         + incoming.map { $0.id + $0.state.rawValue }.joined()
         + model.jobs.map { $0.id + $0.state.rawValue + $0.displayStateLabel(active: model.activeID == $0.id) }.joined() + String(online) + String(model.online[1 - side])
@@ -572,6 +607,7 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
                   ? L("\(users.joined(separator: "、")) 使用中", "\(users.joined(separator: ", ")) in use")
                   : (p.issues.first.map(coreText) ?? (loaded.map { L("可能 \($0)", "Maybe \($0)") } ?? L("可移动", "Ready"))))
           let state = phase + (cleanup == nil ? "" : L(" · 原文件待删除", " · originals pending deletion"))
+            + (job == nil ? badges[p.id] ?? "" : "")
           let tone: CardTone =
             !online
             ? .offline
@@ -633,7 +669,7 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
         }
         panel.arrivedNames = Set(
           fresh.filter { $0.destination.id == root?.id }.map { ($0.targetName as NSString).lastPathComponent })
-        panel.departedIDs = Set(fresh.filter { $0.source.id == root?.id }.map(\.package.id))
+        panel.departedIDs = Set(fresh.filter { $0.source.id == root?.id && $0.keptSource != true }.map(\.package.id))
         panel.replaceCards(cards, message: message, symbol: symbol, offerChoose: root == nil)
       }
       applyProgress(panel.cards)
@@ -796,6 +832,103 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
       model.register(p.urls.map(\.path), name: field.stringValue, side: side)
     }
   }
+  /// The update check found something or started or finished checking.
+  func updatesChanged() {
+    let count = updates?.newsCount ?? 0
+    let checking = updates?.checking ?? false
+    let title = checking ? L("检查中", "Checking") : (count > 0 ? L("更新 \(count)", "Updates \(count)") : L("更新", "Updates"))
+    let hidden = updates == nil || (count == 0 && !checking && updatesController?.window?.isVisible != true)
+    if updatesButton.title != title || updatesButton.isHidden != hidden {
+      updatesButton.title = title
+      updatesButton.isHidden = hidden
+      updatesButton.look = count > 0 ? .tinted : .soft
+      layout()
+    }
+    (updatesController?.window?.contentView as? UpdatesView)?.reload()
+    panelKeys = ["", ""]
+    refreshUI()
+    (NSApp.delegate as? AppDelegate)?.menuBar?.update()
+  }
+  func showUpdates() {
+    guard let updates else { return }
+    if let existing = updatesController?.window, existing.isVisible {
+      (existing.contentView as? UpdatesView)?.reload()
+      existing.makeKeyAndOrderFront(nil)
+      return
+    }
+    let view = UpdatesView(main: self, updates: updates)
+    let panel = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 720, height: 640),
+      styleMask: [.titled, .closable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+    panel.title = L("模型更新", "Model Updates")
+    panel.titlebarAppearsTransparent = true
+    panel.isReleasedWhenClosed = false
+    panel.minSize = NSSize(width: 720, height: 360)
+    panel.contentView = view
+    let controller = NSWindowController(window: panel)
+    updatesController = controller
+    panel.center()
+    controller.showWindow(nil)
+  }
+  /// The details window's line about where a model came from, whether a
+  /// newer version is known, and whether the other side has the same files.
+  func sourceText(_ p: ModelPackage, side: Int) -> String {
+    var parts = [String]()
+    if let copy = model.twin(of: p, side: side) {
+      let f = DateFormatter()
+      f.dateFormat = "yyyy-MM-dd"
+      let day = f.string(from: copy.created)
+      parts.append(side == 0
+        ? L("NAS 上有同一份：\(day) 搬回时核对过 SHA-256，之后两边的大小和修改时间都没变", "The NAS has the same files: SHA-256 checked when brought back on \(day), sizes and times unchanged since")
+        : L("Mac 上有同一份：\(day) 搬回时核对过 SHA-256，之后两边的大小和修改时间都没变", "The Mac has the same files: SHA-256 checked when brought back on \(day), sizes and times unchanged since"))
+    } else if model.staleCopy(of: p, side: side) != nil {
+      parts.append(L("另一边同名的那份是搬回时保留的，但之后有文件变了；点“核对两边”确认是否还相同", "The same-named copy on the other side was kept when it was brought back, but files changed since; click Check Both Sides to see whether it is still the same"))
+    }
+    if let updates, let source = updates.source(for: p) {
+      var line = L("来源：", "Source: ") + source.repo
+      if let commit = source.commit { line += L(" · 本地版本 ", " · local version ") + String(commit.prefix(7)) }
+      if source.how == "manual" { line += L("（手动设置）", " (set by hand)") }
+      let findings = updates.findings(for: p)
+      if let news = findings.first(where: \.isNews) {
+        line += " · " + (news.certain ? L("有新版本", "newer version available") : L("可能有新版本", "maybe a newer version"))
+      } else if findings.contains(where: \.unsure) {
+        line += L(" · 只能按大小比较，看不出是否最新", " · only sizes could be compared; cannot tell if it is the latest")
+      } else if let branch = findings.first(where: { $0.comparedBy == "branch" })?.files.first {
+        line += L(" · 是 \(branch) 分支的最新版本", " · latest on the \(branch) branch")
+      } else if findings.contains(where: { $0.kind == .current || $0.kind == .docsOnly }) {
+        line += L(" · 已是最新", " · up to date")
+      }
+      if source.how == "manual" && source.verified != true { line += L(" · 来源未核实", " · source not verified") }
+      parts.append(line)
+    } else if updates != nil {
+      parts.append(L("来源：未知", "Source: unknown"))
+    }
+    return parts.joined(separator: "\n")
+  }
+  /// Asks which Hugging Face repository a model came from.
+  func askSource(_ package: ModelPackage, side: Int) {
+    guard let updates else { return }
+    let a = NSAlert()
+    a.messageText = L("“\(package.name)”来自哪个 Hugging Face 仓库？", "Which Hugging Face repository is “\(package.name)” from?")
+    a.informativeText = L("填 org/name，或粘贴 huggingface.co 上的链接。文件夹里有下载记录时，会核对这个仓库里有没有那个提交。", "Type org/name or paste a huggingface.co link. When the folder has a download record, the repository is checked for that commit.")
+    let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 24))
+    field.placeholderString = "org/name"
+    field.stringValue = updates.source(for: package)?.repo ?? ""
+    a.accessoryView = field
+    a.addButton(withTitle: L("保存", "Save"))
+    a.addButton(withTitle: L("取消", "Cancel"))
+    a.window.initialFirstResponder = field
+    guard a.runModal() == .alertFirstButtonReturn else { return }
+    updates.setSource(package, side: side, repo: field.stringValue) { [weak self] result in
+      switch result {
+      case .success(let source):
+        self?.alert(source.verified == true
+          ? L("已记下：\(source.repo)，本地文件和这个仓库对得上。下次检查时会查它有没有新版本。", "Saved: \(source.repo); the local files match this repository. The next check looks for newer versions of it.")
+          : L("已记下：\(source.repo)。不过本地文件和这个仓库的最新版本还没对上，所以只会提示新版本，不会给原地更新的命令。", "Saved: \(source.repo). The local files do not match the repository's latest version yet, so newer versions are shown but no in-place update command is given."))
+      case .failure(let error): self?.alert(error.localizedDescription)
+      }
+    }
+  }
   func settings() {
     if let existing = settingsController?.window, existing.isVisible {
       existing.makeKeyAndOrderFront(nil)
@@ -906,10 +1039,28 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
     a.informativeText = tilde(
       L("\(p.name) · \(p.members.count) 个文件 · \(bytesText(Int64(p.size)))\n\(root.path)\n\(p.spec.paths.joined(separator:"\n"))\n\n", "\(p.name) · \(p.members.count) files · \(bytesText(Int64(p.size)))\n\(root.path)\n\(p.spec.paths.joined(separator:"\n"))\n\n")
       + (side == 0 ? (model.loadedBy(p).first.map { L("\($0.name) 可能正在使用它。\n", "\($0.name) may be using it.\n") } ?? "") : "")
+      + (model.twin(of: p, side: side) == nil ? "" : (side == 0
+        ? L("NAS 上还有同名同大小的一份（搬回时核对过 SHA-256，之后没变过）。想放回 NAS 的话，拖过去更稳：会先把 NAS 上的完整读一遍再删 Mac 上的。\n", "The NAS still has a copy with the same names and sizes (SHA-256 checked when brought back, unchanged since). To put it back on the NAS, drag it there instead: the NAS copy is read in full before the Mac copy is deleted.\n")
+        : L("Mac 上还有同名同大小的一份（搬回时核对过 SHA-256，之后没变过）。\n", "The Mac still has a copy with the same names and sizes (SHA-256 checked when brought back, unchanged since).\n")))
       + (permanent ? (recycle ? L("NAS 开了回收站就留在那里，否则直接删除。", "Kept in the NAS recycle bin if it is enabled; otherwise deleted.") : L("不可恢复，NAS 回收站里的也会清掉。", "Cannot be undone; the copy in the NAS recycle bin is removed too.")) : L("可从废纸篓恢复。", "Can be restored from the Trash.")))
     a.addButton(withTitle: L("取消", "Cancel"))
     a.addButton(withTitle: permanent ? (recycle ? L("删除", "Delete") : L("永久删除", "Delete Permanently")) : L("移入废纸篓", "Move to Trash"))
     if a.runModal().rawValue == 1001 { model.delete(p, side: side, permanent: permanent) }
+  }
+  func confirmDeleteNASCopies() {
+    let twins = model.twins()
+    guard !twins.isEmpty else { return }
+    let total = twins.reduce(UInt64(0)) { $0 + $1.copy.size }
+    let a = NSAlert()
+    a.alertStyle = .warning
+    a.messageText = L("删除 NAS 上与 Mac 重复的 \(twins.count) 个副本？", "Delete the \(twins.count) NAS copies that are also on the Mac?")
+    a.informativeText = tilde(
+      twins.map { "\($0.nas.name) · \(bytesText(Int64($0.copy.size)))" }.joined(separator: "\n")
+        + L("\n\n共 \(bytesText(Int64(total)))。删除前会把 Mac 上的每个文件重新算一遍 SHA-256，与记录一致才删 NAS 上的；Mac 上的不动。NAS 上的文件在删除时也会逐个核对，大模型可能要几分钟。", "\n\n\(bytesText(Int64(total))) in all. Before deleting, every Mac file is hashed again and must match the record; the Mac copies are left alone. The NAS files are also checked one by one as they are deleted, which can take minutes for large models.")
+        + ((model.config.nasRecycle ?? false) ? L("NAS 开了回收站就留在那里。", " Kept in the NAS recycle bin if it is enabled.") : L("NAS 回收站里的也会清掉。", " The copies in the NAS recycle bin are removed too.")))
+    a.addButton(withTitle: L("取消", "Cancel"))
+    a.addButton(withTitle: L("删除 NAS 上的", "Delete NAS Copies"))
+    if a.runModal().rawValue == 1001 { model.deleteNASCopies(twins.map(\.mac.target)) }
   }
   func details(_ p: ModelPackage, side: Int) {
     let cleanup = model.sourceCleanupJob(for: p)
@@ -919,6 +1070,9 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
       locationText:
         tilde(recorded + "\(side == 0 ? "Mac" : "NAS")：\(model.root(side)?.path ?? "") / \(p.spec.paths.joined(separator: ", "))"),
       side: side, enabled: model.online[side] && !model.busy(p) && p.movable,
+      sourceText: sourceText(p, side: side),
+      setSource: updates == nil ? nil : { [weak self] in self?.askSource(p, side: side) },
+      recheck: model.staleCopy(of: p, side: side) == nil ? nil : { [weak self] in self?.model.recheckCopy(p, side: side) },
       move: { [weak self] in self?.move(p, from: side) },
       delete: { [weak self] in self?.confirmDelete(p, side: side) })
     if let cleanup {

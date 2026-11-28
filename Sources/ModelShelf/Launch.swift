@@ -311,7 +311,9 @@ final class LaunchOverlay: NSView {
 final class MenuBarItem: NSObject, NSMenuDelegate {
   private var item: NSStatusItem?
   private let model: Coordinator
-  var openShelves: (() -> Void)?, openDashboard: (() -> Void)?, openSettings: (() -> Void)?
+  var openShelves: (() -> Void)?, openDashboard: (() -> Void)?, openSettings: (() -> Void)?, openUpdates: (() -> Void)?
+  /// Models with a newer version, for the menu.
+  var updateCount: (() -> Int)?
   init(model: Coordinator) {
     self.model = model
     super.init()
@@ -382,6 +384,9 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
     menu.addItem(.separator())
     menu.addItem(ActionItem(L("书架", "Shelves"), symbol: "books.vertical") { [weak self] in self?.openShelves?() })
     menu.addItem(ActionItem(L("状态页", "Status"), symbol: "gauge.with.dots.needle.33percent") { [weak self] in self?.openDashboard?() })
+    if let count = updateCount?(), count > 0 {
+      menu.addItem(ActionItem(L("\(count) 个模型有更新…", "\(count) model updates…"), symbol: "arrow.up.circle") { [weak self] in self?.openUpdates?() })
+    }
     menu.addItem(ActionItem(L("设置…", "Settings…"), symbol: "gearshape") { [weak self] in self?.openSettings?() })
     menu.addItem(.separator())
     menu.addItem(NSMenuItem(title: L("退出 ModelShelf", "Quit ModelShelf"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))

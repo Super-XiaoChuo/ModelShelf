@@ -96,6 +96,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       do { try server.start() } catch { controlProblem = error.localizedDescription }
       controlService = service
       control = server
+      let updates = UpdateService(model: coordinator, version: Self.version)
+      service.updates = updates
+      updates.onChange = { [weak main] in main?.updatesChanged() }
+      main.updates = updates
+      updates.start()
       service.writeIndex()
       StatsHub.shared.start()
       let menuBar = MenuBarItem(model: coordinator)
@@ -113,6 +118,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate(ignoringOtherApps: true)
         main?.settings()
       }
+      menuBar.openUpdates = { [weak main] in
+        main?.showWindow(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        main?.showUpdates()
+      }
+      menuBar.updateCount = { [weak updates] in updates?.newsCount ?? 0 }
       self.menuBar = menuBar
       coordinator.refresh()
       let menu = NSMenu()
@@ -186,6 +197,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
   func applicationWillTerminate(_ notification: Notification) {
     control?.stop()
+    coordinator?.usageLog.save()
     // Nothing moves once the app is gone; the hook must not say otherwise.
     controlService?.writeIndex(stopping: true)
   }

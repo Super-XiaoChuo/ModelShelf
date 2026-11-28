@@ -100,7 +100,9 @@ final class TaskRowView: SurfaceView {
     self.rename = rename
     let publicationUncertain = Self.publicationUncertain(job)
     let publishing = active && job.state == .publishing
-    let cleanupPending = job.published && !job.state.terminal
+    // A task that only removes the Mac copy of files the NAS already has.
+    let release = job.release == true
+    let cleanupPending = job.published && !job.state.terminal && !(release && job.cleaned.isEmpty && job.error == nil)
     let temporaryCleanup = job.state == .temporaryCleanupPending
     let stateLabel = job.displayStateLabel(active: active)
     nameField.stringValue = job.package.name
@@ -117,8 +119,12 @@ final class TaskRowView: SurfaceView {
       speed = L("\(bytesText(Int64(job.rate)))/s · 剩余 \(durationText(seconds))", "\(bytesText(Int64(job.rate)))/s · \(durationText(seconds)) left")
     } else if publicationUncertain {
       speed = publishing ? L("入库中", "Placing") : active || finishing ? L("核对中", "Checking") : L("结果待核对", "Result needs checking")
+    } else if release && !job.state.terminal && !cleanupPending {
+      speed = active ? L("正在核对并删除 Mac 上的", "Checking and deleting the Mac copy") : L("等待", "Waiting")
     } else if cleanupPending {
       speed = active ? L("正在删除原文件", "Deleting originals") : L("已入库 · 原文件待删除", "Placed · originals pending deletion")
+    } else if release && job.state == .completed {
+      speed = L("NAS 已有同一份，只删了 Mac 上的", "The NAS had the same files; only the Mac copy was deleted")
     } else if temporaryCleanup {
       speed = L("临时文件待清理", "Temporary files to clean")
     } else if job.state == .completed {
@@ -136,14 +142,22 @@ final class TaskRowView: SurfaceView {
     } else {
       speed = L("等待", "Waiting")
     }
+    let kept = job.keptSource == true && job.state == .completed
+      ? (job.keptStamps != nil ? L(" · NAS 上保留了一份", " · NAS copy kept")
+        : L(" · NAS 上的原文件留着（搬运中有变化，两边不算同一份）", " · NAS files left (they changed during the move; not paired)"))
+      : ""
     progressField.stringValue =
-      "\(direction) · \(copied) · \(speed)"
+      "\(direction) · \(copied) · \(speed)\(kept)"
       + (cleanupPending ? L(" · 已删除 \(job.cleaned.count)/\(job.package.members.count)", " · deleted \(job.cleaned.count)/\(job.package.members.count)") : "")
       + origin
     progressField.toolTip = progressField.stringValue
     let message: String
     if publicationUncertain {
       message = L("两边的文件都还在，请先核对结果。", "Both copies are still there. Check the result first.")
+    } else if release && !cleanupPending && job.state != .completed {
+      message = job.error ?? L("NAS 上已有同一份（搬回时保留的），只核对并删除 Mac 上的文件，不复制。", "The NAS already has the same files (kept when it was brought back); only the Mac files are checked and deleted, nothing is copied.")
+    } else if cleanupPending && release {
+      message = (job.error.map { $0 + "\n" } ?? "") + L("NAS 上的那份保留着。继续后会先核对再删除 Mac 上剩下的文件。", "The NAS copy is untouched. Continuing checks first, then deletes the rest of the Mac files.")
     } else if cleanupPending {
       message = L("模型已入库，原文件还没删完。继续后会先核对再删除。", "The model is in place but some originals remain. Continuing checks first, then deletes.")
     } else {
