@@ -35,6 +35,8 @@ Finder copies files. ModelShelf moves models.
 - Menu bar readouts.
 - English and Chinese interface.
 - Works with AI tools: Claude Code and others can look up where a model is, and bring it back from the NAS when code needs it (see below).
+- When a model is brought back to the Mac and the NAS has room, its NAS copy can stay (or always go, or always stay; see Settings). Putting it back on the NAS later copies nothing: the NAS copy is read once to make sure it is intact, then only the Mac copy is deleted. When the NAS fills up, the copies that are also on the Mac can be deleted from the top of the NAS shelf.
+- Model updates (off by default): checks models downloaded from Hugging Face for newer versions and suggests upgrade, worth a look, or not now, from this Mac's GPU memory, how each model has been used lately and free space, with a download command. Only repository names written in model cards and commits are sent; never folder names or anything else about this Mac.
 
 ## Requirements
 
@@ -85,7 +87,7 @@ Choose what AI tools may do in **Settings → AI tools**: off, look only, bring 
 
 ## What it doesn't do
 
-ModelShelf has no downloads, no inference, no telemetry, no resident background service and no account. It does not yet move models automatically based on use. (Bringing models back for AI tools needs the app running; if it is not, the command opens it in the background.)
+ModelShelf has no downloads (upgrade advice only shows a command for you to run), no inference, no telemetry, no resident background service and no account. It does not yet move models automatically based on use. (Bringing models back for AI tools needs the app running; if it is not, the command opens it in the background.)
 
 It can't be sold on the Mac App Store. The App Store sandbox doesn't allow an app to check which files other programs have open, and the in-use check depends on that.
 
@@ -94,6 +96,7 @@ It can't be sold on the Mac App Store. The App Store sandbox doesn't allow an ap
 - It has been tested against one NAS so far. Reports from Synology, QNAP, TrueNAS and others are welcome.
 - File contents and modification times are kept. Permissions, ACLs and extended attributes may not be.
 - The in-use check only sees programs running on this Mac under your account. It can't see another computer using a model on the NAS.
+- Upgrade advice only knows Hugging Face, and only recognises a model by itself when `hf download --local-dir` left its download record and the model card names its repository; for others the source can be set by hand. Civitai is not supported. Usage is only recorded while the app runs.
 
 ## Build and test
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify exact 0.9.0 install/source archives; does not open desktop windows."""
+"""Verify exact 0.10.0 install/source archives; does not open desktop windows."""
 import os
 import argparse
 import hashlib
@@ -12,7 +12,7 @@ import subprocess
 import time
 import zipfile
 
-VERSION = '0.9.0'
+VERSION = '0.10.0'
 # Early experiments are not published; none may be in the source archive.
 EXPERIMENT_DIRS = []
 project = pathlib.Path(__file__).resolve().parents[1]

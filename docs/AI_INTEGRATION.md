@@ -1,4 +1,4 @@
-# 让 AI 工具使用 ModelShelf（0.9.0，已实现）
+# 让 AI 工具使用 ModelShelf（0.9.0 起，0.10.0 加升级建议）
 
 目标：Claude Code 等 AI 编程工具能查到有哪些模型、各在哪；代码要用的模型在 NAS 上时把它搬回 Mac；需要腾空间时（经用户同意）把模型搬到 NAS。
 
@@ -6,7 +6,7 @@
 
 1. **只由 ModelShelf 搬。** 应用是唯一能动模型的进程。外部工具只发请求，由正在运行的应用按和手动拖动完全相同的规则执行：校验通过才删原文件，正在用的不让搬，中断后能接着完成，任务出现在任务列表里（标「来自 Claude Code」）。
 2. **只在本机。** 通信走当前用户的 Unix socket，不开网络端口。
-3. **权限分级，搬走要确认。** AI 默认能查询和取回；把模型从 Mac 搬走必须用户在应用里点允许。没有删除、改位置、改设置的接口。
+3. **权限分级，搬走要确认。** AI 默认能查询和取回；把模型从 Mac 搬走必须用户在应用里点允许。没有删除、改位置、改设置的接口；唯一能写的是「模型来源」备注（0.10.0，不改文件、不改设置，见下）。
 4. **不往模型库里写东西。** 不留标记文件。代码里的模型路径之所以一直有效，是因为搬出去再搬回来位置不变；少数会换位置的情况靠「来源记录」找回（见下）。
 5. **威胁模型。** 权限级别存在用户自己的 `config.json` 里，同一用户的任何程序都能改；它防的是 AI 的误操作，不防本机恶意程序（那些程序本来就能直接动文件）。真正挡住“从 Mac 移走”的是应用里的确认面板。
 
@@ -48,8 +48,10 @@
 | `job` | `id`（前 8 位即可） | 查看 | 单个任务；AI 发起的任务被用户清除记录后，应用仍记得最近的结果 |
 | `cancel` | `id` | 取回 | 只能取消 AI 发起、还没放到目的地的任务 |
 | `space` | — | 查看 | 两侧剩余空间，以及没在用、没被载入的 Mac 模型（从大到小） |
+| `advice` | `query?`、`refresh?` | 查看 | 0.10.0：这台 Mac 的硬件、每个模型的来源、上次检查的发现、使用摘要和升级建议；`refresh` 先开始一次检查（没打开定期检查时回 `updates_off`，仍附带本机已知的信息） |
+| `set_source` | `query`、`repo` | 取回 | 0.10.0：记下模型来自哪个 Hugging Face 仓库；应用会核对（有下载记录时查提交在不在这个仓库，没有时比对文件），对不上的标「未核实」，不给原地更新命令 |
 
-错误代码：`disabled`（已关闭）、`forbidden`（权限不够）、`denied`、`not_found`、`ambiguous`（多个匹配，列出候选）、`not_managed`（不在 ModelShelf 管理的文件夹里）、`other_location`（在另一个已保存的 NAS 位置）、`not_ready`（刚启动、还没读完文件夹，可重试）、`offline`、`busy`、`in_use`、`not_movable`、`needs_user`、`no_space`、`conflict`（目的地已有同名）、`already_there`、`path_missing`（模型在 Mac 上，但要的那个路径不在）、`bad_request`、`internal`。
+错误代码：`disabled`（已关闭）、`forbidden`（权限不够）、`denied`、`not_found`、`ambiguous`（多个匹配，列出候选）、`not_managed`（不在 ModelShelf 管理的文件夹里）、`other_location`（在另一个已保存的 NAS 位置）、`not_ready`（刚启动、还没读完文件夹，可重试）、`offline`、`busy`、`in_use`、`not_movable`、`needs_user`、`no_space`、`conflict`（目的地已有同名）、`already_there`、`path_missing`（模型在 Mac 上，但要的那个路径不在）、`updates_off`（没打开更新检查）、`bad_request`、`internal`。
 
 ### 任务状态
 
@@ -72,8 +74,8 @@
 | 级别 | 允许 |
 | --- | --- |
 | `off` 关闭 | 只有 `status`；钩子也不再提示 |
-| `read` 只能查看 | `list` `where` `jobs` `job` `request` `space` |
-| `fetch` 可以搬回 Mac（默认） | 以上 + `ensure`、`move --to mac`、取消 AI 发起的任务 |
+| `read` 只能查看 | `list` `where` `jobs` `job` `request` `space` `advice` |
+| `fetch` 可以搬回 Mac（默认） | 以上 + `ensure`、`move --to mac`、取消 AI 发起的任务、`set_source` |
 | `all` 两边都可以 | 以上 + `move --to nas`，每次都要用户在应用里确认 |
 
 ### 搬运前的检查
@@ -99,6 +101,8 @@ modelshelf wait <任务号>... [--timeout 秒]
 modelshelf jobs [--all] | job <任务号> | cancel <任务号>
 modelshelf request <请求号> [--wait]
 modelshelf space
+modelshelf advice [关键词] [--refresh]     # 0.10.0，也可以写 updates
+modelshelf source <模型> <org/name 或链接>  # 0.10.0
 modelshelf mcp
 modelshelf hook pre-bash | post-bash
 ```
@@ -125,6 +129,8 @@ modelshelf hook pre-bash | post-bash
 | `list_jobs` | `all?` |
 | `cancel_job` | `id` |
 | `disk_space` | — |
+| `model_advice` | `filter?`、`refresh?` |
+| `set_model_source` | `model`、`repo` |
 
 结果是给人看的几行文字加上 JSON 详情（模型列表只给文字）；失败时 `isError: true`。只读工具带 `readOnlyHint`。
 
@@ -161,6 +167,17 @@ integrations/claude-code/
 
 同一会话已说过什么记在系统临时目录的 `modelshelf-hook/` 里（按会话 id 的哈希命名，0600）；并行的几条命令的钩子加锁轮流读写。权限改了、应用退出时，索引马上更新（退出时清空“正在搬”）。
 
+## 升级建议（0.10.0）
+
+设计、规则和评审见 [UPDATES_AND_COPIES.md](UPDATES_AND_COPIES.md)。和 AI 有关的几点：
+
+- `advice` 给的使用情况是摘要（近 30/90 天用了几天、应用开着记录的天数、最后一次、哪些程序、搬回次数），不给逐日记录；硬件是芯片、内存、GPU 核数和 GPU 可用内存。这些会到 AI 工具那里，设置里的说明写明了。
+- 更新检查是用户在设置里打开的（默认关闭）。没打开时 `refresh` 回 `updates_off`，skill 要求 Claude 告诉用户怎么打开，不自己上网查。
+- 用户让 Claude 帮忙找来源时，skill 要求只用已经公开的名字（模型卡里的仓库名、模型发布名）去查，不发送文件夹名、路径、硬件和使用情况；找到后用 `set_source` 交给应用核对。
+- 下载命令只展示，用户同意才运行；命令总是带 `--revision` 和具体文件，不会把整个仓库下到已有文件的文件夹里。
+- `/modelshelf:upgrades`：插件里的命令，按上面的规则读建议、分组讲给用户。
+- AI 把模型搬到 NAS 时，如果 NAS 上已经有搬回时保留的同一份，确认面板写明「不会复制，核对 NAS 上那份完好后只删除 Mac 上的」；这种情况不再报 `conflict`。
+
 ## 设置窗口「AI 工具」
 
 - **允许 AI 工具**：关闭 / 只能查看 / 可以搬回 Mac（默认）/ 两边都可以。接口没能启动时在这里显示原因。
@@ -170,7 +187,7 @@ integrations/claude-code/
 ## 不做的事
 
 - 不留标记文件；不做快捷指令（App Intents）和请求文件夹：命令行和 MCP 已经覆盖。
-- 不提供删除、登记、改位置、改设置的接口；不支持远程访问；不自动切换 NAS 位置。
+- 不提供删除、登记、改位置、改设置的接口（`set_source` 只是来源备注）；不支持远程访问；不自动切换 NAS 位置。
 - 不主动发系统通知：AI 发起的任务在任务列表里标「来自 …」，搬到 NAS 的确认有面板。
 
 ## 评审记录

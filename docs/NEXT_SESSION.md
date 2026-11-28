@@ -1,3 +1,15 @@
+# 当前：0.10.0 NAS 副本保留与升级建议 · 2026-11-28
+
+范围见 `PROJECT_SPEC.md`，逐项状态见 `ACCEPTANCE.md`，本轮改动见 `../CHANGELOG.md`，设计、规则和评审见 `UPDATES_AND_COPIES.md`。
+
+- 保留副本：任务字段 `keptSource`/`keptStamps`/`keptRecorded`/`release`（`ModelShelfCore/Models.swift`）；引擎 `keepSource`、`cancelRelease`（`Transfer.swift`）；记录 `KeptCopy`（`ModelShelfCore/Copies.swift`，存 `copies.json`）；Coordinator 的 `keepsNASCopy`、`releaseJob`、`twin`/`staleCopy`、`recheckCopy`、`deleteNASCopies`、`pruneCopies`。释放任务一定先读一遍 NAS 上的那份，不要改回只看大小和时间。
+- 更新检查：`ModelShelfDesktop/HuggingFace.swift`（本地下载记录、名字解析、HF 客户端）、`UpdateCheck.swift`（识别、比对、建议规则、下载命令）、`UpdateService.swift`（定时、合并结果、设置来源）、`UsageLog.swift`（`usage.json`，含采样日）、`Hardware.swift`。界面 `Sources/ModelShelf/UpdatesView.swift`。文件夹名不能发出去（`HFLocal.candidates` 只用模型卡里的名字）。
+- 测试：`CopiesTests`（真实文件的保留、释放、损坏、取消、改名、崩溃恢复、核对两边）、`UpdateTests`（HF 回答用表格模拟）、`ControlIntegrationTests` 末尾两项。
+- 端到端：打包后的应用用独立配置目录，`ensure` 取回后 NAS 上的文件保留、`copies.json` 有记录；`advice` 关闭时回 `updates_off`（退出码 5）；打开后用公开仓库 `openai-community/gpt2` 作为手动来源真实请求了一次 huggingface.co，解析和建议正常。
+- 没做：界面（更新窗口、设置两节、卡片标记、NAS 一栏的重复按钮、详情里的按钮）没有在屏幕上看过（会占用用户屏幕）；释放和删除重复没有在真实 NAS 上跑；对用户自己的模型没有联网检查过（要用户自己打开）。
+
+以下为旧版本的检查点。
+
 # 当前：0.9.0 AI 工具接口 · 2026-11-28
 
 范围和规范见 `PROJECT_SPEC.md`，逐项状态见 `ACCEPTANCE.md`，本轮改动见 `../CHANGELOG.md`，接口设计与验证见 `AI_INTEGRATION.md`。
