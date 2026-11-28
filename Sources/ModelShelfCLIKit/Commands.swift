@@ -44,6 +44,63 @@ enum Format {
     if !m.issues.isEmpty { line += T("  · 不能搬：", "  · cannot move: ") + m.issues.joined(separator: "; ") }
     return line
   }
+  static func day(_ date: Date) -> String {
+    let f = DateFormatter()
+    f.dateFormat = "yyyy-MM-dd HH:mm"
+    return f.string(from: date)
+  }
+  static func advice(_ info: AdviceInfo) -> [String] {
+    let h = info.hardware
+    // Memory as Apple states it ("256 GB" is 256 GiB).
+    var hardware = "\(h.chip) · " + T("内存 \(h.memoryBytes >> 30) GB", "\(h.memoryBytes >> 30) GB memory")
+    if let cores = h.gpuCores { hardware += T(" · GPU \(cores) 核", " · \(cores)-core GPU") }
+    if let set = h.gpuWorkingSetBytes { hardware += T("，可用约 \(size(set))", ", about \(size(set)) usable") }
+    hardware += " · macOS \(h.macOS)"
+    var lines = [T("这台 Mac：", "This Mac: ") + hardware]
+    var space = [String]()
+    if let free = info.macFreeBytes { space.append(T("Mac 剩余 \(size(free))", "Mac \(size(free)) free")) }
+    if let free = info.nasFreeBytes { space.append(T("NAS 剩余 \(size(free))", "NAS \(size(free)) free")) }
+    if !space.isEmpty { lines.append(space.joined(separator: " · ")) }
+    let schedule = ["daily": T("每天", "daily"), "weekly": T("每周", "weekly")][info.updateChecks] ?? T("未打开", "off")
+    lines.append(
+      (info.usageSince.map { T("使用记录从 \(day($0)) 开始", "Usage recorded since \(day($0))") } ?? "") + " · "
+        + T("上次检查：", "Last check: ") + (info.lastCheck.map(day) ?? T("还没有", "never")) + T("（定期检查：\(schedule)）", " (scheduled: \(schedule))")
+        + (info.checking ? T(" · 正在检查", " · checking") : ""))
+    let groups: [(UpgradeAdvice.Level, String)] = [
+      (.upgrade, T("建议升级", "Upgrade")), (.consider, T("可以考虑", "Worth a look")), (.skip, T("暂不需要", "Not now")),
+    ]
+    // A model kept on both sides is listed once, the Mac copy first.
+    let distinct: [ModelAdvice] = {
+      var seen = Set<String>()
+      return info.models.sorted { $0.side == "mac" && $1.side != "mac" }.filter { seen.insert($0.relativePath.lowercased()).inserted }
+    }()
+    for (level, title) in groups {
+      let models = distinct.filter { $0.advice?.level == level }
+      guard !models.isEmpty else { continue }
+      lines.append("")
+      lines.append(title + "：")
+      for m in models {
+        lines.append("  \(m.name)（\(m.alsoOnOtherSide == true ? T("两边都有", "both sides") : side(m.side))）")
+        for reason in m.advice?.reasons ?? [] { lines.append("    · " + reason) }
+        if let command = m.advice?.command { lines.append(T("    下载：", "    Download: ") + command) }
+      }
+    }
+    let current = distinct.filter { $0.advice == nil && $0.findings.contains { ($0.kind == .current || $0.kind == .docsOnly) && !$0.unsure } }
+    let unsure = distinct.filter { $0.advice == nil && $0.findings.contains(where: \.unsure) }
+    // A model on both sides is one model.
+    var seen = Set<String>()
+    let unknown = info.models.filter { $0.source == nil && seen.insert($0.relativePath.lowercased()).inserted }
+    lines.append("")
+    if !current.isEmpty { lines.append(T("已是最新：", "Up to date: ") + current.map(\.name).joined(separator: T("、", ", "))) }
+    if !unsure.isEmpty {
+      lines.append(T("看不出是否最新（没有下载记录，只比了大小）：", "Cannot tell (no download record, only sizes compared): ") + unsure.map(\.name).joined(separator: T("、", ", ")))
+    }
+    if !unknown.isEmpty {
+      lines.append(T("没认出来源：", "Source unknown: ") + unknown.map(\.name).joined(separator: T("、", ", ")))
+      lines.append(T("  知道来自哪个仓库时：modelshelf source <模型> <org/name>", "  When you know the repository: modelshelf source <model> <org/name>"))
+    }
+    return lines
+  }
   static func failure(_ reply: ControlReply) -> [String] {
     var lines = ["✗ " + (reply.error ?? T("失败", "Failed")) + (reply.code.map { " [\($0)]" } ?? "")]
     if let hint = reply.hint { lines.append("  " + hint) }
@@ -241,6 +298,44 @@ struct Commands {
     if !space.suggestions.isEmpty {
       lines.append(T("Mac 上可以搬到 NAS 的模型（没在用，从大到小）：", "Mac models that could go to the NAS (not in use, largest first):"))
       lines += space.suggestions.map { "  " + Format.size($0.sizeBytes) + "  " + $0.path }
+    }
+    return Outcome(Exit.ok, lines, json: Outcome.encode(reply))
+  }
+
+  func advice(query: String?, refresh: Bool, timeout: Double) throws -> Outcome {
+    var request = ControlRequest(op: "advice", query: query)
+    request.refresh = refresh
+    var reply = try conn.send(request)
+    var notes = [String]()
+    if !reply.ok {
+      guard reply.code == ControlCode.updatesOff, reply.advice != nil else { return failure(reply) }
+      notes = Format.failure(reply)
+    } else if refresh {
+      conn.mayLaunch = false
+      let deadline = timeout > 0 ? Date().addingTimeInterval(timeout) : Date.distantFuture
+      var reported = false
+      while reply.advice?.checking == true, Date() < deadline {
+        if !reported { progress?(T("正在检查 Hugging Face…", "Checking Hugging Face…")); reported = true }
+        usleep(1_000_000)
+        reply = try conn.send(ControlRequest(op: "advice", query: query), timeout: 20)
+      }
+      if reply.advice?.checking == true {
+        return Outcome(Exit.stillRunning, [T("检查还在进行，稍后再运行 modelshelf advice。", "Still checking; run modelshelf advice again shortly.")], json: Outcome.encode(reply))
+      }
+    }
+    guard let info = reply.advice else { return failure(reply) }
+    // Checks are off: what the Mac knows is shown, and the user has to act.
+    return Outcome(notes.isEmpty ? Exit.ok : Exit.needsUser, notes + Format.advice(info), json: Outcome.encode(reply))
+  }
+  func setSource(_ model: String, repo: String) throws -> Outcome {
+    var request = ControlRequest(op: "set_source", query: model)
+    request.repo = repo
+    let reply = try conn.send(request, timeout: 60)
+    guard reply.ok, let source = reply.source else { return failure(reply) }
+    let commit = source.commit.map { T("，本地文件来自提交 \(String($0.prefix(7)))", "; the files here are from commit \(String($0.prefix(7)))") } ?? ""
+    var lines = ["✓ " + T("已记下来源：\(source.url)\(commit)", "Source saved: \(source.url)\(commit)")]
+    if source.verified != true {
+      lines.append(T("  本地文件和这个仓库的最新版本还没对上：会提示新版本，但不给原地更新的命令。", "  The local files do not match the repository's latest version yet: newer versions are shown, but no in-place update command."))
     }
     return Outcome(Exit.ok, lines, json: Outcome.encode(reply))
   }

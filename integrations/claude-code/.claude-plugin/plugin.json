@@ -1,6 +1,6 @@
 {
   "name": "modelshelf",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "description": "Find models in ModelShelf and bring them back from the NAS before code uses them; stops commands that would load a model that is not on the Mac.",
   "author": {
     "name": "ModelShelf"

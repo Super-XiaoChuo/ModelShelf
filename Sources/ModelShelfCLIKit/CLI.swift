@@ -2,7 +2,7 @@ import Darwin
 import Foundation
 import ModelShelfControl
 
-public let cliVersion = "0.9.0"
+public let cliVersion = "0.10.0"
 
 struct UsageError: Error {
   var message: String
@@ -19,6 +19,7 @@ struct Options {
   var to: String?
   var side: String?
   var all = false
+  var refresh = false
   var words = [String]()
 
   static var defaultClient: String {
@@ -46,6 +47,7 @@ struct Options {
       case "--wait": o.wait = true
       case "--no-wait": o.wait = false
       case "--all": o.all = true
+      case "--refresh": o.refresh = true
       case "--timeout":
         guard let seconds = Double(try value(arg)), seconds >= 0 else { throw UsageError(message: T("--timeout 需要秒数", "--timeout needs seconds")) }
         o.timeout = seconds
@@ -87,6 +89,9 @@ public enum CLI {
       modelshelf jobs [--all] | job <任务号> | cancel <任务号>
       modelshelf request <请求号> [--wait]  搬到 NAS 的确认结果
       modelshelf space                     两侧空间，和可以搬走的模型
+      modelshelf advice [关键词] [--refresh] 这台 Mac 的硬件、各模型的使用情况和升级建议
+                                           --refresh 先去 Hugging Face 检查一遍（需在设置里打开更新检查）
+      modelshelf source <模型> <仓库>       记下模型来自哪个 Hugging Face 仓库（org/name 或链接）
       modelshelf mcp                       作为 MCP 服务器运行（stdio）
 
     选项：--json 输出 JSON；--no-launch 应用没在运行时不启动它；
@@ -109,6 +114,9 @@ public enum CLI {
       modelshelf jobs [--all] | job <task> | cancel <task>
       modelshelf request <request> [--wait]  the answer to a move to the NAS
       modelshelf space                     space on both sides, and models that could go
+      modelshelf advice [word] [--refresh] this Mac's hardware, how each model is used, and upgrade advice
+                                           --refresh checks Hugging Face first (the update check must be on in Settings)
+      modelshelf source <model> <repo>     remember which Hugging Face repository a model came from (org/name or a link)
       modelshelf mcp                       run as an MCP server (stdio)
 
     Options: --json prints JSON; --no-launch does not start the app when it is not running;
@@ -184,6 +192,10 @@ public enum CLI {
         try need(1, T("请求号", "a request id"))
         outcome = try commands.request(words[0], wait: options.wait, timeout: options.timeout)
       case "space": outcome = try commands.space()
+      case "advice", "updates": outcome = try commands.advice(query: words.first, refresh: options.refresh, timeout: options.timeout)
+      case "source":
+        try need(2, T("模型和仓库", "a model and a repository"))
+        outcome = try commands.setSource(words.dropLast().joined(separator: " "), repo: words.last!)
       default: throw UsageError(message: T("不认识的命令：\(command)", "Unknown command: \(command)"))
       }
       if options.json, let json = outcome.json {

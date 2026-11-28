@@ -38,6 +38,19 @@ Run `modelshelf space` (or `disk_space`). It lists the largest Mac models that a
 
 If you brought large models back for a one-off task, offer to move them to the NAS again when you are done. Do not do it unasked.
 
+## Upgrade advice
+
+Only when the user asks about newer versions, upgrades or which models to keep.
+
+1. Run `modelshelf advice` (or `model_advice`). It lists, per model, the Hugging Face source ModelShelf recognised, what the last check found and a rule-based suggestion (`upgrade`, `consider`, `skip`) with its reasons: whether this Mac's GPU memory fits the new weights, how often the model was used lately, free space. Add `--refresh` (or `refresh: true`) to start a fresh check first.
+2. Explain the suggestions in the user's words. `newer_repo` and `upstream_newer` are guesses from names; say so. `unsure` results (no download record, only sizes compared) do not mean up to date.
+3. A suggestion may come with a download command. Show it; run it only when the user says yes. Downloads go into the Mac library folder, never the Hugging Face cache.
+
+Privacy and the user's choice:
+
+- `updates_off`: the user has not turned on update checks. Say so and where to turn them on (ModelShelf Settings → Model updates, or Check Now in the Updates window). Do not look for newer versions on the web yourself: the user chose not to look outside.
+- When the user asks you to find the source of an unrecognised model: search only with names that are already public (a repository name from the model card, the model's published name). Never send folder names, paths, hardware or usage details anywhere. Then run `modelshelf source '<model>' <org/name>` (or `set_model_source`). ModelShelf checks the repository; if it says the source is not verified, the local files did not match and no in-place update is offered. Tell the user.
+
 ## Codes
 
 - `not_found`: neither side has it. `not_managed`: the path is outside the ModelShelf folders (ModelShelf cannot help).
@@ -48,4 +61,5 @@ If you brought large models back for a one-off task, offer to move them to the N
 - `conflict`: something with the same name is already at the destination.
 - `path_missing` (exit code 4): the model is on the Mac, but not the path you gave; the message says where the model is. ModelShelf keeps loose files (shard groups, single files) in a folder named after the model, so after a move their path can change: update the path in the code instead of moving files.
 - `disabled` / `forbidden` / `denied`: settings or the user said no.
+- `updates_off`: the update check is off; the reply still has what the Mac knows.
 - Sandbox error from `modelshelf`: use the MCP tools, or the user adds the socket path shown to `sandbox.network.allowUnixSockets`.

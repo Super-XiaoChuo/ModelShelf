@@ -141,6 +141,11 @@ final class MCPServer {
         guard let id = string("id") else { return ("Missing argument: id", true) }
         outcome = try commands.cancel(id)
       case "disk_space": outcome = try commands.space()
+      case "model_advice":
+        outcome = try commands.advice(query: string("filter"), refresh: arguments["refresh"] as? Bool ?? false, timeout: 90)
+      case "set_model_source":
+        guard let model = string("model"), let repo = string("repo") else { return ("Needs model and repo.", true) }
+        outcome = try commands.setSource(model, repo: repo)
       default: return ("Unknown tool: \(name)", true)
       }
       var text = outcome.text.joined(separator: "\n")
@@ -204,6 +209,17 @@ final class MCPServer {
        "annotations": ["title": "Cancel a task", "readOnlyHint": false, "destructiveHint": false, "openWorldHint": false]],
       ["name": "disk_space", "description": "Free space on the Mac and the NAS, and the largest Mac models not in use that could be moved to the NAS.",
        "inputSchema": object([:]), "annotations": readOnly("Disk space")],
+      ["name": "model_advice", "description": "For upgrade advice: this Mac's hardware (chip, memory, GPU memory usable for weights), free space, how each model has been used (days used in the last 30/90 days, by which programs, fetches), where each model was downloaded from on Hugging Face, newer versions ModelShelf found, and its rule-based advice (upgrade / consider / skip) with reasons and a download command. Findings of kind newer_repo/upstream_newer are guesses from names; check them before recommending. Models without a source were not recognised: research them and record the source with set_model_source.",
+       "inputSchema": object([
+         "filter": ["type": "string", "description": "Only models whose name or path contains this text."],
+         "refresh": ["type": "boolean", "description": "Check Hugging Face again first (takes up to a minute; only when the user turned on the update check)."],
+       ]), "annotations": ["title": "Model upgrade advice", "readOnlyHint": true, "openWorldHint": true]],
+      ["name": "set_model_source", "description": "Record which Hugging Face repository a model was downloaded from, so ModelShelf can check it for updates. ModelShelf verifies the repository (and, when the folder records a commit, that the commit is in it).",
+       "inputSchema": object([
+         "model": ["type": "string", "description": "Model name or path."],
+         "repo": ["type": "string", "description": "org/name or a huggingface.co link."],
+       ], required: ["model", "repo"]),
+       "annotations": ["title": "Set a model's source", "readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": true]],
     ]
   }
 }
