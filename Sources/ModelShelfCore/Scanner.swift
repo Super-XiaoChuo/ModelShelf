@@ -123,7 +123,7 @@ public enum Scanner {
     let other = packages.filter { !looksLikeModel($0) }.count
     return other >= 3 && other * 2 > packages.count ? other : nil
   }
-  static func isWeight(_ name: String) -> Bool {
+  public static func isWeight(_ name: String) -> Bool {
     weightExtensions.contains((name as NSString).pathExtension.lowercased())
   }
   private static func isMarker(_ name: String) -> Bool {

@@ -211,6 +211,17 @@ public struct TransferJob: Codable, Identifiable {
   /// example "Claude Code"); nil when the user started it in the window.
   public var requestedBy: String? = nil
   public var smb: SMBTransferBinding? = nil
+  /// NAS → Mac with the NAS files left in place (decided when the task is
+  /// created, from the setting and the free space on the NAS then).
+  public var keptSource: Bool? = nil
+  /// The Mac members' stamps once placed, for the record of the kept copy.
+  public var keptStamps: [String: Stamp]? = nil
+  /// Mac → NAS where the NAS already has the same files (a kept copy): only
+  /// the Mac files are checked against the recorded SHA-256 and removed.
+  public var release: Bool?
+  /// The record of the kept copy has been written (a crash before that is
+  /// repaired from the task at the next launch).
+  public var keptRecorded: Bool? = nil
   public var hashes: [String: String] = [:], cleaned: [String] = [], reused: [String] = []
   public var published: Bool = false, publishIntent: Bool = false
   public var payloadStamp: Stamp? = nil
@@ -245,7 +256,16 @@ public struct TransferJob: Codable, Identifiable {
   /// Scheduling keeps a resumed published task queued until work begins.
   /// Presentation must distinguish that cleanup queue from a fresh copy queue;
   /// this label never changes journal state or authorizes source deletion.
+  /// Leaves the originals in place at the end: only while the model lands
+  /// at the same path it came from.
+  public var keepsSource: Bool { keptSource == true && package.spec.paths == [targetName] }
   public func displayStateLabel(active: Bool) -> String {
+    if published && state == .queued && keepsSource {
+      return active ? L("核对目标", "Checking destination") : L("等待收尾（原文件保留）", "Waiting to finish (originals kept)")
+    }
+    if published && state == .queued && release == true {
+      return active ? L("核对 NAS 上的副本", "Checking the NAS copy") : L("等待核对并删除 Mac 上的", "Waiting to check and delete the Mac copy")
+    }
     if published && state == .queued {
       return active ? L("核对目标", "Checking destination") : L("等待删除原文件", "Waiting to delete originals")
     }
@@ -311,6 +331,12 @@ public struct Configuration: Codable {
   /// What AI tools and the command line may do through the control socket:
   /// "off", "read", "fetch" (default when nil) or "all".
   public var aiAccess: String? = nil
+  /// What happens to the NAS copy when a model is brought back to the Mac:
+  /// "delete", "roomy" (default when nil: kept while the NAS has room) or "keep".
+  public var nasCopies: String? = nil
+  /// How often to look for newer versions on Hugging Face: "off" (default
+  /// when nil), "daily" or "weekly".
+  public var updateChecks: String? = nil
   public var savedRemotes: [LibraryRoot] {
     var all = remoteLocations ?? []
     if let remote, !all.contains(where: { $0.id == remote.id }) { all.append(remote) }

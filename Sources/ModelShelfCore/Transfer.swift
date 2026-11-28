@@ -135,6 +135,9 @@ public final class TransferEngine {
         try reconcilePublication(&job, control: control)
       }
       if job.published {
+        // Also for a task that only removes the Mac copy of files the NAS
+        // already has: the copy that remains is read in full once, against
+        // the SHA-256 recorded when it was kept, before anything is deleted.
         try verifyTarget(job, fs: dst, base: job.targetName, control: control, requireSource: false)
         contentVerified = true
         try LibraryRoot.validatePair(job.source, job.destination)
@@ -142,7 +145,11 @@ public final class TransferEngine {
         try hook?(.beforeSourceCapabilityCheck, job)
         _ = try src.publishStrategy("源")
         job.error = nil
-        try cleanSource(&job, src: src, dst: dst, control: control)
+        if job.keepsSource {
+          try keepSource(&job, src: src, dst: dst, control: control)
+        } else {
+          try cleanSource(&job, src: src, dst: dst, control: control)
+        }
         return job
       }
       try LibraryRoot.validatePair(job.source, job.destination)
@@ -361,9 +368,19 @@ public final class TransferEngine {
       try hook?(.afterPublishBeforePersist, job)
       try emit(&job, .cleanupPending)
       try hook?(.afterPublish, job)
-      try cleanSource(&job, src: src, dst: dst, control: control)
+      if job.keepsSource {
+        try keepSource(&job, src: src, dst: dst, control: control)
+      } else {
+        try cleanSource(&job, src: src, dst: dst, control: control)
+      }
     } catch {
       let reason = error.localizedDescription
+      // A task that only removes the Mac copy, cancelled before any Mac file
+      // was deleted: everything goes back where it was.
+      if case ShelfError.cancelled = error, job.release == true, job.cleaned.isEmpty {
+        var attempt = job
+        if (try? cancelRelease(&attempt)) != nil { return attempt }
+      }
       if job.published {
         job.state = .cleanupPending
       } else if case ShelfError.paused = error {
@@ -768,6 +785,70 @@ public final class TransferEngine {
     job.error = nil
     job.rate = 0
     try emit(&job, .completed)
+  }
+  /// Finishes a task that leaves the originals in place: the placed model is
+  /// confirmed once more, the stamps it has now are noted for the record of
+  /// the kept copy, and only the task's own staging area is removed.
+  func keepSource(_ job: inout TransferJob, src: SafeRoot, dst: SafeRoot, control: TaskControl) throws {
+    try checkpoint(job, control: control)
+    let light = recheck == .stamps && contentVerified
+    try verifyTarget(job, fs: dst, base: job.targetName, control: control, content: !light)
+    var stamps = [String: Stamp]()
+    for m in job.package.members { stamps[m.relative] = try dst.stamp(job.published(m)) }
+    // The record is only made when the originals are still exactly what
+    // was hashed: otherwise the two sides are not known to be the same.
+    do {
+      try validateRemaining(job, src: src)
+      for m in job.package.members {
+        guard m.stamp.sameFile(try src.stamp(m.source), ignoreDevice: job.source.isSMB) else {
+          throw ShelfError.message("源变化：\(m.source)")
+        }
+      }
+      job.keptStamps = stamps
+    } catch {
+      job.keptStamps = nil
+    }
+    if try dst.exists(job.incoming) {
+      guard try dst.read(job.incoming + "/owner") == Data(job.token.utf8) else {
+        throw ShelfError.message("目标暂存归属变化")
+      }
+      do { try dst.removeOwnedTree(job.incoming) } catch {
+        throw ShelfError.message(
+          "模型已完整放好，原文件按设置保留；只剩任务暂存暂时删不掉。稍后点“继续”即可清理。原因：" + error.localizedDescription)
+      }
+    }
+    job.error = nil
+    job.rate = 0
+    try emit(&job, .completed)
+  }
+  /// Gives up a task that only removes the Mac copy of files the NAS
+  /// already has, before any Mac file is gone: files held for deletion are
+  /// put back and nothing on the NAS is read or touched.
+  public func cancelRelease(_ job: inout TransferJob) throws {
+    guard job.release == true, job.cleaned.isEmpty else { throw ShelfError.message("已删除部分 Mac 上的文件；继续把剩下的删完") }
+    let src = try job.source.openVerified()
+    if try src.exists(job.quarantine) {
+      guard try src.read(job.quarantine + "/owner") == Data(job.token.utf8) else {
+        throw ShelfError.message("临时目录归属不明：\(job.quarantine)")
+      }
+      for (index, m) in job.package.members.enumerated() {
+        let held = job.quarantine + "/member-\(index)"
+        guard try src.exists(held) else { continue }
+        guard try !src.exists(m.source), m.stamp.sameMovedFile(try src.stamp(held), smb: job.source.isSMB) else {
+          throw ShelfError.message("放回原处失败：\(m.source)；文件留在 \(held)")
+        }
+        try src.renameClaimingFile(held, toRoot: src, to: m.source)
+      }
+      guard try src.names(job.quarantine) == ["owner"] else { throw ShelfError.message("源暂存仍有待处理内容") }
+      try src.unlink(job.quarantine + "/owner")
+      try src.unlink(job.quarantine, directory: true)
+    }
+    job.state = .cancelled
+    job.error = nil
+    job.rate = 0
+    job.updated = Date()
+    try store.saveJob(job)
+    progress?(job)
   }
   func validateRemaining(_ job: TransferJob, src: SafeRoot) throws {
     let expected = Dictionary(
