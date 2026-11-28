@@ -42,10 +42,17 @@ public struct ControlRequest: Codable, Equatable {
   public var all: Bool?
   /// The caller's working folder, for relative paths.
   public var cwd: String?
+  /// set_source: the Hugging Face repository ("org/name" or a link).
+  public var repo: String?
+  /// advice: look for updates first.
+  public var refresh: Bool?
   public init(
     op: String, client: String? = nil, query: String? = nil, paths: [String]? = nil,
-    side: String? = nil, to: String? = nil, id: String? = nil, all: Bool? = nil, cwd: String? = nil
+    side: String? = nil, to: String? = nil, id: String? = nil, all: Bool? = nil, cwd: String? = nil,
+    repo: String? = nil, refresh: Bool? = nil
   ) {
+    self.repo = repo
+    self.refresh = refresh
     self.cwd = cwd
     self.op = op
     self.client = client
@@ -67,7 +74,9 @@ public enum ControlCode {
     alreadyThere = "already_there", internalError = "internal", needsUser = "needs_user",
     pendingConfirmation = "pending_confirmation", noSpace = "no_space", conflict = "conflict",
     /// The model is on the Mac, but the path asked for is not there.
-    pathMissing = "path_missing"
+    pathMissing = "path_missing",
+    /// The user has not turned on the update check.
+    updatesOff = "updates_off"
 }
 
 public struct ControlReply: Codable {
@@ -83,6 +92,10 @@ public struct ControlReply: Codable {
   public var space: SpaceInfo?
   /// A move to the NAS waiting for the user's answer in the app.
   public var request: ApprovalInfo?
+  /// This Mac, how models are used, and newer versions found.
+  public var advice: AdviceInfo?
+  /// Where a model came from, as just set.
+  public var source: ModelSource?
   public init(ok: Bool = true) { self.ok = ok }
   public static func failure(_ code: String, _ error: String, hint: String? = nil, models: [ModelInfo]? = nil, job: JobInfo? = nil) -> ControlReply {
     var reply = ControlReply(ok: false)

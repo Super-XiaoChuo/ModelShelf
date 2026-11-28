@@ -14,6 +14,8 @@ public struct MoveApproval {
   public var location: String
   /// Programs that have probably loaded the model.
   public var maybeLoadedBy: [String]
+  /// The NAS already has the same files: only the Mac copy is deleted.
+  public var alreadyOnNAS: Bool = false
 }
 
 /// Answers control requests from the command line and AI tools. Runs on the
@@ -34,6 +36,8 @@ public final class ControlService {
   public var spaceFloor: (UInt64) -> UInt64 = { total in max(30 * 1_073_741_824, total / 10) }
   /// The app bundle and the command inside it, written to the hook index.
   public var appPath: String?, cliPath: String?
+  /// The update check, for the advice requests.
+  public var updates: UpdateService?
   private struct Approval {
     var info: ApprovalInfo
     var packageID: String
@@ -91,8 +95,8 @@ public final class ControlService {
     let needed: AIAccess
     switch op {
     case "status": return answer(status(model))
-    case "list", "where", "jobs", "job", "space", "request": needed = .read
-    case "ensure", "cancel": needed = .fetch
+    case "list", "where", "jobs", "job", "space", "request", "advice": needed = .read
+    case "ensure", "cancel", "set_source": needed = .fetch
     case "move": needed = request.to == "nas" ? .all : .fetch
     default: return answer(.failure(ControlCode.badRequest, L("不认识的操作：\(op)", "Unknown operation: \(op)")))
     }
@@ -116,7 +120,68 @@ public final class ControlService {
     case "cancel": answer(cancel(model, request.id))
     case "where": whenReady { answer(self.locate(model, request)) }
     case "ensure": whenReady { answer(self.ensure(model, request, client: client)) }
+    case "advice": whenReady { answer(self.advice(model, request)) }
+    case "set_source": whenReady { self.setSource(model, request, answer) }
     default: whenReady { answer(self.move(model, request, client: client)) }
+    }
+  }
+
+  // MARK: Advice
+
+  private func advice(_ model: Coordinator, _ request: ControlRequest) -> ControlReply {
+    guard let updates else { return .failure(ControlCode.internalError, L("更新检查没有启动。", "The update check is not running.")) }
+    var reply = ControlReply()
+    if request.refresh == true {
+      if updates.schedule == "off" {
+        reply = .failure(
+          ControlCode.updatesOff, L("ModelShelf 没有打开模型更新检查，这次只给出本机记录的信息。", "ModelShelf's update check is off; this answer has only what the Mac knows."),
+          hint: L("请用户在 ModelShelf 的 设置 → 模型更新 里打开定期检查，或在“更新”窗口里点“立即检查”。", "Ask the user to turn on the update check in ModelShelf Settings → Model updates, or to click Check Now in the Updates window."))
+      } else {
+        updates.check()
+      }
+    }
+    var info = updates.info()
+    if let query = request.query.map(PathKey.normal), !query.isEmpty {
+      info.models = info.models.filter { PathKey.normal($0.name).contains(query) || PathKey.normal($0.relativePath).contains(query) }
+    }
+    reply.advice = info
+    return reply
+  }
+  private func setSource(_ model: Coordinator, _ request: ControlRequest, _ answer: @escaping (ControlReply) -> Void) {
+    guard let updates else { return answer(.failure(ControlCode.internalError, L("更新检查没有启动。", "The update check is not running."))) }
+    guard let query = request.query, !query.trimmingCharacters(in: .whitespaces).isEmpty,
+      let repo = request.repo, !repo.isEmpty
+    else { return answer(.failure(ControlCode.badRequest, L("要给出模型和仓库。", "Give the model and the repository."))) }
+    let finder = locator(model, others: false)
+    if case .unmanaged(let path) = finder.classify(query, cwd: request.cwd) {
+      return answer(.failure(ControlCode.notManaged, L("\(path) 不在 ModelShelf 管理的文件夹里。", "\(path) is not in a folder ModelShelf manages."), hint: notManagedHint(model)))
+    }
+    var matches = [ModelLocator.Match]()
+    for match in finder.find(query, cwd: request.cwd) where !matches.contains(where: { $0.package.target == match.package.target }) {
+      matches.append(match)
+    }
+    guard matches.count == 1, let found = matches.first else {
+      return answer(matches.isEmpty
+        ? .failure(ControlCode.notFound, L("Mac 和 NAS 上都没有找到“\(query)”。", "“\(query)” is neither on the Mac nor on the NAS."))
+        : .failure(ControlCode.ambiguous, L("有 \(matches.count) 个模型符合“\(query)”。", "\(matches.count) models match “\(query)”."),
+          hint: L("用完整路径再试一次。", "Try again with the full path."), models: matches.map { info(model, $0.package, $0.shelf) }))
+    }
+    updates.setSource(found.package, side: found.shelf.side, repo: repo) { result in
+      switch result {
+      case .success(let source):
+        var reply = ControlReply()
+        reply.source = source
+        answer(reply)
+      case .failure(let error):
+        let code: String
+        switch error as? UpdateService.SourceProblem {
+        case .badName?: code = ControlCode.badRequest
+        case .notFound?: code = ControlCode.notFound
+        case .otherCommit?: code = ControlCode.conflict
+        default: code = ControlCode.offline
+        }
+        answer(.failure(code, error.localizedDescription))
+      }
     }
   }
 
@@ -261,6 +326,8 @@ public final class ControlService {
       results.append(result)
     }
     reply.results = results
+    // What AI tools ask for is part of how a model is used.
+    for target in Set(results.compactMap { $0.model?.relativePath }) { model.usageLog.noteRequest(target) }
     if let failed = results.first(where: { $0.status == "failed" }) {
       reply.ok = false
       reply.code = failed.code
@@ -502,7 +569,9 @@ public final class ControlService {
       let code = refusal.code == ControlCode.offline && !(model.scanned(0) && model.scanned(1)) ? ControlCode.notReady : refusal.code
       return .failure(code, refusal.message, hint: Self.hint(for: code), job: model.pendingJob(for: found.package).map { info(model, $0) })
     }
-    if let conflict = conflict(found.package, at: nasRoot) { return conflict }
+    // The kept NAS copy of this very model is not a conflict: the move only
+    // removes the Mac files.
+    if model.twin(of: found.package, side: 0) == nil, let conflict = conflict(found.package, at: nasRoot) { return conflict }
     expireApprovals()
     if let existing = approvals.values.first(where: { $0.packageID == found.package.id && $0.info.state == "pending" }) {
       var reply = ControlReply()
@@ -520,7 +589,8 @@ public final class ControlService {
     approvals[id] = record
     let approval = MoveApproval(
       id: id, client: client, model: found.package.name, size: found.package.size,
-      location: nasRoot.displayName, maybeLoadedBy: model.loadedBy(found.package).map(\.name))
+      location: nasRoot.displayName, maybeLoadedBy: model.loadedBy(found.package).map(\.name),
+      alreadyOnNAS: model.twin(of: found.package, side: 0) != nil)
     present(approval) { [weak self] allowed in
       DispatchQueue.main.async { self?.resolve(id, allowed) }
     }

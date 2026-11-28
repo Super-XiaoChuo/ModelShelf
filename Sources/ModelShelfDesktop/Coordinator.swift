@@ -18,6 +18,10 @@ public final class Coordinator {
   public var operationBusy = false, scanGeneration = 0, attemptedAutoReconnect = false
   public var finishingJobs = Set<String>()
   public let smbFactory: SMBTransportFactory
+  /// How each model is used, for upgrade advice. Local only.
+  public let usageLog: UsageLog
+  /// SHA-256 of files this app has moved, for the update check.
+  public let knownHashes: KnownHashes
   static func publicationUncertain(_ job: TransferJob) -> Bool {
     !job.published && (job.state == .publicationUnknown || job.claimStamp != nil ||
       (job.smb != nil && (job.publishIntent || job.smb?.phase == .intentPersisted || job.smb?.phase == .unknown)))
@@ -30,6 +34,8 @@ public final class Coordinator {
   }) throws {
     self.store = store
     self.smbFactory = smbFactory
+    usageLog = UsageLog(store: store)
+    knownHashes = KnownHashes(store: store)
     config = try store.loadConfig()
     jobs = try store.jobs()
     for i in jobs.indices where !jobs[i].state.terminal {
@@ -48,6 +54,17 @@ public final class Coordinator {
       try store.saveJob(jobs[i])
     }
     origins = (try? store.read([MoveOrigin].self, name: "origins.json")) ?? []
+    copies = (try? store.read([KeptCopy].self, name: "copies.json")) ?? []
+    // A kept copy whose record was not written before the app stopped.
+    for i in jobs.indices where jobs[i].state == .completed && jobs[i].keptSource == true && jobs[i].keptRecorded != true {
+      if let copy = KeptCopy.from(jobs[i], macStamps: jobs[i].keptStamps ?? [:]) {
+        copies.removeAll { $0.target == copy.target && $0.nasRoot == copy.nasRoot }
+        copies.append(copy)
+        try? store.save(copies, name: "copies.json")
+      }
+      jobs[i].keptRecorded = true
+      try? store.saveJob(jobs[i])
+    }
     if let root = config.local {
       localPackages = (try? store.read([ModelPackage].self, name: "cache-\(root.id).json")) ?? []
       status[0] = L("扫描中", "Scanning")
@@ -157,6 +174,7 @@ public final class Coordinator {
       DispatchQueue.main.async {
         self.usageScanning = false
         self.usageProcesses = detailed
+        self.noteUse(found: found, loaded: loaded)
         guard found != self.usage || loaded != self.loaded || runtimes != self.runtimes else { return }
         self.usage = found
         self.loaded = loaded
@@ -164,6 +182,15 @@ public final class Coordinator {
         self.onChange?()
       }
     }
+  }
+  /// Each model some program uses right now counts as used today.
+  private func noteUse(found: [FileKey: Set<String>], loaded: [String: [ModelRuntime]]) {
+    var users = [String: [String]]()
+    for package in localPackages + remotePackages {
+      let names = InUseScanner.users(of: package, in: found) + (loaded[package.id] ?? []).map(\.name)
+      if !names.isEmpty { users[package.target, default: []] += names }
+    }
+    usageLog.noteUse(users)
   }
   private func inUseMessage(_ package: ModelPackage, _ names: [String], action: String) -> String {
     L("\(names.joined(separator: "、")) 正在使用“\(package.name)”，不能\(action)。请先退出该程序或卸载模型。", "\(names.joined(separator: ", ")) is using “\(package.name)”, so it cannot be \(action). Quit that program or unload the model first.")
@@ -187,6 +214,59 @@ public final class Coordinator {
       sourceRoot: job.source.id, sourcePaths: job.package.spec.paths, destinationRoot: job.destination.id, target: target))
     if origins.count > 500 { origins.removeFirst(origins.count - 500) }
     try? store.save(origins, name: "origins.json")
+  }
+  /// Models brought back to the Mac with their NAS copy kept.
+  public private(set) var copies = [KeptCopy]()
+  private func saveCopies() {
+    do { try store.save(copies, name: "copies.json") } catch { errorHandler?(error.localizedDescription) }
+  }
+  /// The kept copy that pairs this package with the same files on the other
+  /// side: both sides connected and still showing exactly the recorded files.
+  public func twin(of package: ModelPackage, side: Int) -> KeptCopy? {
+    guard let (record, other) = record(of: package, side: side) else { return nil }
+    return side == 0 ? (record.matches(mac: package, nas: other) ? record : nil) : (record.matches(mac: other, nas: package) ? record : nil)
+  }
+  /// The record for this package and the package on the other side, whether
+  /// or not both still show exactly the recorded files.
+  public func record(of package: ModelPackage, side: Int) -> (KeptCopy, ModelPackage)? {
+    guard online[0], online[1], let mac = root(0), let nas = root(1), package.rootID == root(side)?.id,
+      let record = copies.last(where: { $0.macRoot == mac.id && $0.nasRoot == nas.id && $0.target == package.target }),
+      let other = packages(1 - side).first(where: { $0.target == package.target && $0.spec.paths == [package.target] })
+    else { return nil }
+    return (record, other)
+  }
+  /// A record whose files changed on either side since (a download record
+  /// rewritten, a Finder file added): hashing both sides tells.
+  public func staleCopy(of package: ModelPackage, side: Int) -> KeptCopy? {
+    guard let (record, _) = record(of: package, side: side), twin(of: package, side: side) == nil else { return nil }
+    return record
+  }
+  /// Kept copies on the current NAS location, for freeing NAS space.
+  public func twins() -> [(mac: ModelPackage, nas: ModelPackage, copy: KeptCopy)] {
+    localPackages.compactMap { mac in
+      guard let copy = twin(of: mac, side: 0), let nas = remotePackages.first(where: { $0.target == mac.target }) else { return nil }
+      return (mac, nas, copy)
+    }
+  }
+  /// Records whose model is gone from either side are dropped, but only once
+  /// both current libraries have been read: an offline side or a half-read
+  /// scan proves nothing. A record that no longer matches is kept: hashing
+  /// both sides (recheckCopy) can show the files are still the same.
+  private func pruneCopies() {
+    guard online[0], online[1], let mac = root(0), let nas = root(1),
+      scannedRoot[0] == mac.id, scannedRoot[1] == nas.id
+    else { return }
+    let before = copies.count
+    copies.removeAll { record in
+      guard record.macRoot == mac.id, record.nasRoot == nas.id else { return false }
+      // A task working on either side keeps the record until it ends.
+      if jobs.contains(where: { !$0.state.terminal && ($0.targetName == record.target || $0.package.target == record.target) }) { return false }
+      guard let m = localPackages.first(where: { $0.target == record.target }),
+        let n = remotePackages.first(where: { $0.target == record.target })
+      else { return true }
+      return !record.matches(mac: m, nas: n) && !record.sameShape(mac: m, nas: n)
+    }
+    if copies.count != before { saveCopies() }
   }
   /// A folder just chosen on each side, looked over once its scan is in.
   private var contentCheck: [String?] = [nil, nil]
@@ -247,6 +327,7 @@ public final class Coordinator {
             self.attemptedRoot[side] = root.id
             self.volumes[side] = vol
             self.status[side] = L("已连接 · \(packages.count) 个模型", "Connected · \(packages.count) models")
+            self.pruneCopies()
             self.onChange?()
             self.refreshUsage()
             self.onLibraryChange?()
@@ -448,10 +529,26 @@ public final class Coordinator {
     guard let src = root(from), let dst = root(1 - from) else {
       throw MoveRefusal(code: ControlCode.offline, message: L("请先连接两侧。", "Connect both sides first."))
     }
+    guard package.rootID == src.id else { throw ShelfError.message("拖动的模型包不属于当前源库；请刷新后重试") }
+    if from == 0, targetName == nil, config.smbEndpoint == nil, let release = releaseJob(package, src: src, dst: dst) {
+      var job = release
+      job.requestedBy = requestedBy
+      try store.saveJob(job)
+      jobs.append(job)
+      onChange?()
+      onLibraryChange?()
+      schedule()
+      return job
+    }
+    if from == 0, targetName == nil, staleCopy(of: package, side: 0) != nil {
+      throw MoveRefusal(code: ControlCode.conflict, message: L(
+        "NAS 上有同名的“\(package.target)”，是搬回时保留的那份，但之后有文件变了（比如下载记录被重写，或多了 .DS_Store），不能直接确认还是同一份。\n\n在模型详情里点“核对两边”：一致的话再放回 NAS 就只删 Mac 上的。",
+        "The NAS has “\(package.target)”, kept when it was brought back, but files changed since (a download record rewritten, or a .DS_Store added), so it is not known to be the same. Click “Check Both Sides” in the model details: if they match, putting it back on the NAS only deletes the Mac copy."))
+    }
     var job = TransferJob(source: src, destination: dst, package: package, targetName: targetName)
     job.sourceSide = from
     job.requestedBy = requestedBy
-    guard package.rootID == src.id else { throw ShelfError.message("拖动的模型包不属于当前源库；请刷新后重试") }
+    if from == 1, config.smbEndpoint == nil, keepsNASCopy(package, job: job, nas: src) { job.keptSource = true }
     if let endpoint = config.smbEndpoint {
       guard let namespace = config.smbNamespace, namespace.isUsable,
         let remote = config.remote, remote.path == endpoint.displayPath,
@@ -467,6 +564,38 @@ public final class Coordinator {
     onChange?()
     onLibraryChange?()
     schedule()
+    return job
+  }
+  /// Whether a model brought back from the NAS keeps its NAS files: only
+  /// when it lands at the same path, and as the setting says.
+  func keepsNASCopy(_ package: ModelPackage, job: TransferJob, nas: LibraryRoot) -> Bool {
+    guard package.spec.paths == [job.targetName], job.isFlat == !package.spec.directory else { return false }
+    switch config.nasCopies ?? "roomy" {
+    case "keep": return true
+    case "roomy":
+      guard let space = volumeSpace(nas.path), space.total > 0 else { return false }
+      return Self.roomy(free: space.free, total: space.total)
+    default: return false
+    }
+  }
+  /// The NAS has room to spare: at least a fifth and at least 100 GB free.
+  public static func roomy(free: UInt64, total: UInt64) -> Bool { free >= max(total / 5, 100 * 1_000_000_000) }
+  /// A move to the NAS of a model whose kept copy is still there: the task
+  /// only checks the Mac files against the recorded SHA-256 and removes them.
+  func releaseJob(_ package: ModelPackage, src: LibraryRoot, dst: LibraryRoot) -> TransferJob? {
+    guard let copy = twin(of: package, side: 0),
+      let nas = remotePackages.first(where: { $0.target == copy.target && $0.spec.paths == [copy.target] }),
+      pendingJob(for: nas) == nil
+    else { return nil }
+    let identity = copy.flat ? nas.members.first?.stamp : nas.directories.first(where: { $0.relative.isEmpty })?.stamp
+    guard let identity else { return nil }
+    var job = TransferJob(source: src, destination: dst, package: package, targetName: copy.target)
+    guard job.isFlat == copy.flat else { return nil }
+    job.sourceSide = 0
+    job.release = true
+    job.published = true
+    job.hashes = copy.hashes
+    job.payloadStamp = identity
     return job
   }
   /// Whether this side has been read (or tried) since the app started, or has
@@ -507,14 +636,101 @@ public final class Coordinator {
       {
         for member in arrived.members { FileCache.evict(result.destination.path + "/" + member.source) }
       }
+      if result.state == .completed { self.knownHashes.record(result) }
       DispatchQueue.main.async {
         self.replace(result)
-        if result.state == .completed { self.recordOrigin(result) }
+        if result.state == .completed {
+          self.recordOrigin(result)
+          self.recordCopy(result)
+          if result.sourceSide == 1 { self.usageLog.noteFetch(result.targetName, byAI: result.requestedBy != nil) }
+        }
         self.activeID = nil
         self.control = nil
         self.onLibraryChange?()
         self.refresh()
         self.schedule()
+      }
+    }
+  }
+  private func recordCopy(_ job: TransferJob) {
+    if job.release == true || job.keptSource == true {
+      copies.removeAll { $0.target == job.targetName && ($0.nasRoot == job.destination.id || $0.nasRoot == job.source.id) }
+    }
+    if let copy = KeptCopy.from(job, macStamps: job.keptStamps ?? [:]) { copies.append(copy) }
+    if job.release == true || job.keptSource == true { saveCopies() }
+    if job.keptSource == true, let i = jobs.firstIndex(where: { $0.id == job.id }) {
+      jobs[i].keptRecorded = true
+      try? store.saveJob(jobs[i])
+    }
+  }
+  /// Hashes both sides of a kept copy whose files changed since it was
+  /// recorded. The same bytes everywhere make a fresh record; anything else
+  /// drops it and says which file differs.
+  public func recheckCopy(_ package: ModelPackage, side: Int) {
+    guard activeID == nil, !operationBusy, let (record, other) = record(of: package, side: side),
+      let mac = root(0), let nas = root(1)
+    else {
+      errorHandler?(L("有任务在进行或未连接，请稍后再试。", "A task is running or a side is offline. Try again later."))
+      return
+    }
+    let macPackage = side == 0 ? package : other, nasPackage = side == 0 ? other : package
+    operationBusy = true
+    onChange?()
+    work.async {
+      var outcome: Result<KeptCopy, Error>
+      do {
+        let macFS = try mac.openVerified(), nasFS = try nas.openVerified()
+        let macNow = try Scanner.inspect(mac, spec: macPackage.spec, fs: macFS)
+        let nasNow = try Scanner.inspect(nas, spec: nasPackage.spec, fs: nasFS)
+        guard record.sameShape(mac: macNow, nas: nasNow) else {
+          let macNames = Set(macNow.members.map(\.relative)), nasNames = Set(nasNow.members.map(\.relative))
+          let odd = macNames.symmetricDifference(nasNames).sorted().prefix(3)
+          throw ShelfError.message(odd.isEmpty
+            ? L("两边的文件大小或文件夹不一样。", "The file sizes or folders differ between the two sides.")
+            : L("只在一边有的文件：", "Files on one side only: ") + odd.joined(separator: "、"))
+        }
+        let base = macNow.spec.paths[0]
+        var files = [KeptCopy.File]()
+        for (m, n) in zip(macNow.members, nasNow.members) {
+          let macPath = macNow.spec.directory ? join(base, m.relative) : base
+          let nasPath = nasNow.spec.directory ? join(base, n.relative) : base
+          let a = try macFS.hash(macPath)
+          FileCache.evict(mac.path + "/" + macPath)
+          guard try nasFS.hash(nasPath) == a else {
+            throw ShelfError.message(L("内容不同：", "Different content: ") + m.relative)
+          }
+          files.append(KeptCopy.File(
+            relative: m.relative, size: m.stamp.size, sha256: a, macSeconds: m.stamp.seconds, macNanos: m.stamp.nanos,
+            nasSeconds: n.stamp.seconds, nasNanos: n.stamp.nanos))
+        }
+        // Nothing may have moved while it was read.
+        let macAfter = try Scanner.inspect(mac, spec: macPackage.spec, fs: macFS)
+        let nasAfter = try Scanner.inspect(nas, spec: nasPackage.spec, fs: nasFS)
+        var fresh = record
+        fresh.files = files
+        fresh.flat = !macNow.spec.directory
+        fresh.directories = macNow.directories.map(\.relative).filter { !$0.isEmpty }.sorted()
+        fresh.created = Date()
+        guard fresh.matches(mac: macAfter, nas: nasAfter) else {
+          throw ShelfError.message(L("核对时文件又变了，请稍后再试。", "The files changed while they were read. Try again later."))
+        }
+        outcome = .success(fresh)
+      } catch {
+        outcome = .failure(error)
+      }
+      DispatchQueue.main.async {
+        self.operationBusy = false
+        self.copies.removeAll { $0.target == record.target && $0.nasRoot == record.nasRoot && $0.macRoot == record.macRoot }
+        switch outcome {
+        case .success(let fresh):
+          self.copies.append(fresh)
+          self.noticeHandler?(L("两边是同一份（每个文件的 SHA-256 都一致）。现在把它放回 NAS 只会删掉 Mac 上的。", "Both sides are the same (every file has the same SHA-256). Putting it back on the NAS now only deletes the Mac copy."))
+        case .failure(let error):
+          self.errorHandler?(L("两边不是同一份，已不再当作重复：", "The two sides are not the same and are no longer treated as copies: ") + error.localizedDescription)
+        }
+        self.saveCopies()
+        self.onChange?()
+        self.onLibraryChange?()
       }
     }
   }
@@ -577,6 +793,7 @@ public final class Coordinator {
             }
             var renamed = result
             renamed.targetName = name
+            renamed.keptSource = nil
             renamed.error = nil
             renamed.state = .queued
             try self.store.saveJob(renamed)
@@ -602,6 +819,8 @@ public final class Coordinator {
         return
       }
       j.targetName = name
+      // Kept copies only pair files at the same path.
+      j.keptSource = nil
     }
     j.error = nil
     j.state = .queued
@@ -646,7 +865,9 @@ public final class Coordinator {
         try TransferEngine(store: self.store, smbFactory: self.smbFactory).reconcilePublication(&result)
         if result.published {
           result.state = .cleanupPending
-          result.error = "已只读核实完整目标；请再次继续以核对并清理剩余源成员。"
+          result.error = result.keepsSource
+            ? L("已只读核实完整目标；原文件按设置保留，点“继续”收尾。", "The destination was checked read-only; the originals are kept as set. Click “Continue” to finish.")
+            : "已只读核实完整目标；请再次继续以核对并清理剩余源成员。"
         } else {
           result.state = .publicationUnknown
           result.error = result.error ?? "发布结果尚无法确认；保留两端，不重新提交。"
@@ -680,6 +901,30 @@ public final class Coordinator {
       do { try store.saveJob(pending); replace(pending) }
       catch { errorHandler?(error.localizedDescription); return }
       errorHandler?(pending.error!)
+      return
+    }
+    if job.release == true && job.cleaned.isEmpty {
+      // Nothing deleted yet: put back what was held for deletion; the NAS
+      // copy is not read or touched.
+      finishingJobs.insert(job.id)
+      onChange?()
+      let pending = rebound(job)
+      work.async {
+        var j = pending
+        do { try TransferEngine(store: self.store, smbFactory: self.smbFactory).cancelRelease(&j) } catch {
+          j.state = .cleanupPending
+          j.error = error.localizedDescription
+          try? self.store.saveJob(j)
+        }
+        let result = j
+        DispatchQueue.main.async {
+          self.finishingJobs.remove(result.id)
+          self.replace(result)
+          self.onLibraryChange?()
+          self.refresh()
+          self.schedule()
+        }
+      }
       return
     }
     var cancelling = rebound(job)
@@ -811,6 +1056,86 @@ public final class Coordinator {
         if let error = result.error {
           self.errorHandler?(L("删除未完成：\(error)\n剩余内容：\n", "Deletion did not finish: \(error)\nRemaining:\n") + result.remaining.joined(separator: "\n"))
         }
+        self.schedule()
+      }
+    }
+  }
+  /// Deletes the NAS copies of models that are also on the Mac, to free NAS
+  /// space. Each Mac copy is hashed against the record first: it is all that
+  /// remains afterwards.
+  public func deleteNASCopies(_ targets: [String]) {
+    guard activeID == nil, !operationBusy, online[0], online[1], let mac = root(0), let nas = root(1) else {
+      errorHandler?(L("有任务在进行或未连接，请先暂停任务。", "A task is running or a side is offline. Pause the task first."))
+      return
+    }
+    var skipped = [String]()
+    let list = twins().filter { item in
+      guard targets.contains(item.mac.target) else { return false }
+      if pendingJob(for: item.nas) != nil || pendingJob(for: item.mac) != nil {
+        skipped.append(L("\(item.nas.name)：有任务在进行", "\(item.nas.name): a task is running"))
+        return false
+      }
+      let users = usersNow(of: item.nas)
+      if !users.isEmpty {
+        skipped.append(L("\(item.nas.name)：\(users.joined(separator: "、")) 正在使用", "\(item.nas.name): in use by \(users.joined(separator: ", "))"))
+        return false
+      }
+      return true
+    }
+    guard !list.isEmpty else {
+      if !skipped.isEmpty { errorHandler?(skipped.joined(separator: "\n")) }
+      return
+    }
+    operationBusy = true
+    onChange?()
+    let keep = config.nasRecycle ?? false
+    work.async {
+      var deleted = [(String, UInt64)](), failures = skipped
+      for item in list {
+        do {
+          let macFS = try mac.openVerified()
+          let macNow = try Scanner.inspect(mac, spec: item.mac.spec, fs: macFS)
+          let nasNow = try Scanner.inspect(nas, spec: item.nas.spec)
+          guard item.copy.matches(mac: macNow, nas: nasNow) else {
+            throw ShelfError.message(L("两边的文件和记录对不上了，没有删除。", "The files no longer match the record on both sides; nothing deleted."))
+          }
+          let base = item.mac.spec.paths[0]
+          for file in item.copy.files {
+            let path = item.copy.flat ? base : join(base, file.relative)
+            let hash = try macFS.hash(path)
+            // Reading it is not using it.
+            FileCache.evict(mac.path + "/" + path)
+            guard hash == file.sha256 else {
+              throw ShelfError.message(L("Mac 上的 \(file.relative) 与记录的 SHA-256 不符，没有删除 NAS 上的。", "\(file.relative) on the Mac does not match the recorded SHA-256; the NAS copy was not deleted."))
+            }
+          }
+          // Nothing on the Mac may have changed while it was read.
+          guard item.copy.matches(mac: try Scanner.inspect(mac, spec: item.mac.spec, fs: macFS), nas: nasNow) else {
+            throw ShelfError.message(L("核对时 Mac 上的文件变了，没有删除。", "The Mac files changed while they were read; nothing deleted."))
+          }
+          let result = DeletionService(store: self.store).delete(DeletionRecord(root: nas, package: nasNow, permanent: true))
+          if let error = result.error {
+            throw ShelfError.message(error + (result.remaining.isEmpty ? "" : L("\n剩余：", "\nRemaining: ") + result.remaining.joined(separator: "、")))
+          }
+          deleted.append((item.nas.target, item.copy.size))
+        } catch {
+          failures.append("\(item.nas.name)：\(error.localizedDescription)")
+        }
+      }
+      if !deleted.isEmpty { self.purgeRecycled([nas], keep: keep) }
+      DispatchQueue.main.async {
+        self.operationBusy = false
+        let gone = Set(deleted.map(\.0))
+        self.copies.removeAll { $0.nasRoot == nas.id && gone.contains($0.target) }
+        self.saveCopies()
+        self.refresh()
+        let freed = deleted.reduce(UInt64(0)) { $0 + $1.1 }
+        var lines = [String]()
+        if !deleted.isEmpty {
+          lines.append(L("已删除 NAS 上的 \(deleted.count) 个副本，腾出约 \(bytesText(Int64(freed)))。Mac 上的那份都在。", "Deleted \(deleted.count) NAS copies, freeing about \(bytesText(Int64(freed))). The Mac copies are all there."))
+        }
+        if !failures.isEmpty { lines.append(L("没有删除：\n", "Not deleted:\n") + failures.joined(separator: "\n")) }
+        (failures.isEmpty ? self.noticeHandler : self.errorHandler)?(lines.joined(separator: "\n\n"))
         self.schedule()
       }
     }

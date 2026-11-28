@@ -226,4 +226,53 @@ final class ControlIntegrationTests: XCTestCase {
     XCTAssertEqual(try call(ControlRequest(op: "cancel", id: job.id)).code, ControlCode.forbidden)
     XCTAssertEqual(try call(ControlRequest(op: "ensure", paths: ["video/ltx"])).results?.first?.status, "moving")
   }
+
+  /// Upgrade advice and model sources, with Hugging Face answered by a table.
+  private func attachUpdates(_ pages: [String: Any]) -> UpdateService {
+    let updates = UpdateService(model: model, version: "test")
+    updates.makeClient = {
+      HFClient { url in
+        let key = url.path + (url.query.map { "?" + $0 } ?? "")
+        guard let page = pages[key] else { return (404, Data("{}".utf8)) }
+        return (200, try JSONSerialization.data(withJSONObject: page))
+      }
+    }
+    service.updates = updates
+    return updates
+  }
+
+  func testAdviceIsLocalUntilChecksAreOn() throws {
+    _ = attachUpdates([:])
+    let reply = try call(ControlRequest(op: "advice"))
+    XCTAssertTrue(reply.ok)
+    let info = try XCTUnwrap(reply.advice)
+    XCTAssertGreaterThan(info.hardware.memoryBytes, 0)
+    XCTAssertEqual(Set(info.models.map(\.relativePath)), ["image/sdxl", "video/ltx"])
+    XCTAssertTrue(info.models.allSatisfy { $0.source == nil })
+    // Asking for a fresh check while checks are off is refused, with what is known.
+    let refresh = try call(ControlRequest(op: "advice", refresh: true))
+    XCTAssertEqual(refresh.code, ControlCode.updatesOff)
+    XCTAssertNotNil(refresh.advice)
+    XCTAssertEqual(try call(ControlRequest(op: "advice", query: "sdxl")).advice?.models.map(\.relativePath), ["image/sdxl"])
+  }
+
+  func testSettingASource() throws {
+    let repo = "org/sdxl"
+    let updates = attachUpdates([
+      "/api/models/\(repo)?blobs=true": [
+        "id": repo, "sha": String(repeating: "1", count: 40),
+        "siblings": [["rfilename": "model.safetensors", "size": 4096, "lfs": ["sha256": String(repeating: "c", count: 64), "size": 4096]]],
+      ]
+    ])
+    XCTAssertEqual(try call(ControlRequest(op: "set_source", query: "sdxl", repo: "not a repo")).code, ControlCode.badRequest)
+    XCTAssertEqual(try call(ControlRequest(op: "set_source", query: "nothing-like-it", repo: repo)).code, ControlCode.notFound)
+    XCTAssertEqual(try call(ControlRequest(op: "set_source", query: "sdxl", repo: "org/missing")).code, ControlCode.notFound)
+    let reply = try call(ControlRequest(op: "set_source", query: "sdxl", repo: "https://huggingface.co/\(repo)"))
+    XCTAssertTrue(reply.ok, reply.error ?? "")
+    XCTAssertEqual(reply.source?.repo, repo)
+    XCTAssertEqual(reply.source?.how, "manual")
+    XCTAssertEqual(reply.source?.verified, true, "The weight has the same size")
+    let mac = try XCTUnwrap(model.localPackages.first { $0.target == "image/sdxl" })
+    XCTAssertEqual(updates.source(for: mac)?.repo, repo)
+  }
 }
