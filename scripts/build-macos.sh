@@ -50,6 +50,6 @@ codesign --verify --strict "$APP/Contents/Helpers/modelshelf"
 STAGING="$(mktemp -d "$PWD/.build/package-XXXXXX")"
 trap 'rm -rf "$STAGING"' EXIT
 ditto "$APP" "$STAGING/ModelShelf.app"
-cp docs/INSTALL.txt "$STAGING/安装说明.txt"
+cp docs/INSTALL.txt "$STAGING/INSTALL.txt"
 ditto -c -k --sequesterRsrc "$STAGING" dist/ModelShelf-0.10.2-arm64.zip
 shasum -a 256 dist/ModelShelf-0.10.2-arm64.zip > dist/SHA256SUMS.txt

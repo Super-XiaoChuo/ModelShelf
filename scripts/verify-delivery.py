@@ -90,7 +90,7 @@ plist = plistlib.loads((app/'Contents/Info.plist').read_bytes())
 require(plist.get('CFBundleShortVersionString') == VERSION, 'Installed app version mismatch')
 binary_hash = sha(app/'Contents/MacOS/ModelShelf')
 require(binary_hash == sha(project/'dist/ModelShelf.app/Contents/MacOS/ModelShelf'), 'Installed app binary mismatch')
-require((install/'安装说明.txt').read_bytes() == (project/'docs/INSTALL.txt').read_bytes(), 'Install instructions mismatch')
+require((install/'INSTALL.txt').read_bytes() == (project/'docs/INSTALL.txt').read_bytes(), 'Install instructions mismatch')
 # The `modelshelf` command for the command line and AI tools.
 helper = app/'Contents/Helpers/modelshelf'
 require(helper.is_file() and not helper.is_symlink() and os.access(helper, os.X_OK), 'Command-line helper missing')

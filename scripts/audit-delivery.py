@@ -45,7 +45,7 @@ for name, digest in final["build_inputs"].items():
 with zipfile.ZipFile(dist / f"ModelShelf-{version}-arm64.zip", metadata_encoding="utf-8") as archive:
     assert archive.testzip() is None
     assert hashlib.sha256(archive.read("ModelShelf.app/Contents/MacOS/ModelShelf")).hexdigest() == final["app_sha256"]
-    assert archive.read("安装说明.txt") == (project / "docs/INSTALL.txt").read_bytes()
+    assert archive.read("INSTALL.txt") == (project / "docs/INSTALL.txt").read_bytes()
 app = dist / "ModelShelf.app"
 installed = Path(verified["installed_check_path"])
 assert installed.is_relative_to(project / ".test-data")
