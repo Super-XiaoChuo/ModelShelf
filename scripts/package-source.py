@@ -9,7 +9,7 @@ import re
 import tempfile
 import zipfile
 
-VERSION = '0.10.0'
+VERSION = '0.10.1'
 PROJECT = pathlib.Path(__file__).resolve().parents[1]
 # Test records (evidence/) and early experiments stay on the developer's
 # machine; they are not part of the published source.

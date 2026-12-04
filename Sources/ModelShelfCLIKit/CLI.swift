@@ -2,7 +2,7 @@ import Darwin
 import Foundation
 import ModelShelfControl
 
-public let cliVersion = "0.10.0"
+public let cliVersion = "0.10.1"
 
 struct UsageError: Error {
   var message: String

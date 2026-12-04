@@ -1,3 +1,11 @@
+# 当前：0.10.1 本机磁盘换了设备号 · 2026-12-04
+
+用户升级到 macOS 27.2 后打开应用，Mac 一栏变灰，显示「未连接或库身份已变化」。保存的库和现在的文件夹相比，只有设备号变了（同一个 `/dev/disk3s5`、挂载点、文件夹编号）：macOS 开机挂载时分配设备号，系统更新后会变。
+
+- 修复：`VolumeInfo.uuid`（`ms_volume_uuid`，`fgetattrlist` 读 `ATTR_VOL_UUID`，SMB 不读）；`LibraryRoot.identifies` 统一 `openVerified` 和 `canRebind` 的判断：本机磁盘有 UUID 时比 UUID，旧记录没有 UUID 时不比设备号；`LibraryRoot.current()`；Coordinator 扫描成功后 `adoptIdentity` 把现在的设备号和 UUID 存回配置，库 id 不变。
+- 测试：`RenumberedDiskTests`（UUID 记录、换号仍认、UUID 不同不认、应用启动后上线并存回）。
+- 没改：任务里记着的文件 stamp 仍比设备号（`Transfer.swift` 里 `ignoreDevice: job.source.isSMB` 等）。重启前没做完的本机任务，重启后设备号变了会停在「源变化」等状态，不删文件。要改的话应在核对过库 UUID 后对这些比较忽略设备号，需要单独评审。
+
 # 当前：0.10.0 NAS 副本保留与升级建议 · 2026-11-28
 
 范围见 `PROJECT_SPEC.md`，逐项状态见 `ACCEPTANCE.md`，本轮改动见 `../CHANGELOG.md`，设计、规则和评审见 `UPDATES_AND_COPIES.md`。
