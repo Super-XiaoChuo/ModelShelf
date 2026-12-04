@@ -1,10 +1,22 @@
+# 当前：0.10.2 不再比较保存下来的设备号（含评审修改） · 2026-12-04
+
+规则：设备号只在一次挂载内有效，保存下来的东西（配置、任务、删除记录、缓存）一律不比设备号。库的身份由 `LibraryRoot.identifies` 判断（本机卷 UUID、SMB 共享地址、挂载点、类型、文件夹编号）；库里的文件比编号、类型、大小、修改时间（`Stamp.sameFile`/`sameIdentity` 不含设备号，`ignoreDevice` 参数已删）。这条规则成立靠扫描器：`Scanner.scan` 的 `collect` 和 `inspect` 的 `walk` 用同一次读到的设备号，不认库里挂载的别的卷。只有同一时刻读到的两个 stamp 才可以比设备号（`validatePair`、InUse 的 `lsof` 对照，后者只用本次运行扫描到的包）。不要再把设备号加回比较里。
+
+- 外接磁盘的节点名（`/dev/diskNsM`）也是接上时分配的：有 UUID 时一个节点名可以换成另一个，换成别的来源（如 SMB 地址）仍不认（`InterruptedMemberRecoveryTests` 的 A15 测试守着这一点）。没有 UUID 的旧记录仍比节点名。只在记录缺 UUID 时回写配置。
+- 正在使用：`InUseScanner.keys(of:device:)` 用库根此刻的设备号加 inode；Coordinator 的 `usageDevices` 与 `usage` 同一次读出，`usersNow` 现读。
+- `SafeRoot.removeOwnedTree` 遇到设备号与所在目录不同的（挂载点）就停下保留；`Scanner.shape` 不读挂载进来的卷。
+- 测试：`RenumberedDiskTests` 12 项：库身份、外接盘换节点名、`Stamp ==`；四个阶段中断后所有设备号改变再继续（两种校验模式、有无 UUID）；删除记录恢复；正在使用（`tail -f` 占用、包里的设备号是旧的）；用 `hdiutil` 挂载磁盘映像到库里和任务临时目录里。把设备号加回 `sameFile` 和 InUse 时 4 项失败（已确认）。
+- 独立评审：没有发现数据安全漏洞；提出的外接盘节点名、InUse 仍用保存的设备号、`Stamp ==`、注释与代码不符、递归删除可能进入挂载点、配置每次重启都回写，均已处理。接受的：没有 UUID 的旧记录只比类型、来源、挂载点和 inode（一次性迁移，内容仍有 SHA-256 把关）；废纸篓恢复时比对的是废纸篓里的文件（有 SHA-256 和跨卷改名失败兜底）。
+
+以下为旧版本的检查点。
+
 # 当前：0.10.1 本机磁盘换了设备号 · 2026-12-04
 
 用户升级到 macOS 27.2 后打开应用，Mac 一栏变灰，显示「未连接或库身份已变化」。保存的库和现在的文件夹相比，只有设备号变了（同一个 `/dev/disk3s5`、挂载点、文件夹编号）：macOS 开机挂载时分配设备号，系统更新后会变。
 
 - 修复：`VolumeInfo.uuid`（`ms_volume_uuid`，`fgetattrlist` 读 `ATTR_VOL_UUID`，SMB 不读）；`LibraryRoot.identifies` 统一 `openVerified` 和 `canRebind` 的判断：本机磁盘有 UUID 时比 UUID，旧记录没有 UUID 时不比设备号；`LibraryRoot.current()`；Coordinator 扫描成功后 `adoptIdentity` 把现在的设备号和 UUID 存回配置，库 id 不变。
 - 测试：`RenumberedDiskTests`（UUID 记录、换号仍认、UUID 不同不认、应用启动后上线并存回）。
-- 没改：任务里记着的文件 stamp 仍比设备号（`Transfer.swift` 里 `ignoreDevice: job.source.isSMB` 等）。重启前没做完的本机任务，重启后设备号变了会停在「源变化」等状态，不删文件。要改的话应在核对过库 UUID 后对这些比较忽略设备号，需要单独评审。
+- 没改：任务里记着的文件 stamp 仍比设备号（`Transfer.swift` 里 `ignoreDevice: job.source.isSMB` 等）。重启前没做完的本机任务，重启后设备号变了会停在「源变化」等状态，不删文件。要改的话应在核对过库 UUID 后对这些比较忽略设备号，需要单独评审。（0.10.2 已解决，见上。）
 
 # 当前：0.10.0 NAS 副本保留与升级建议 · 2026-11-28
 

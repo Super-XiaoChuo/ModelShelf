@@ -29,6 +29,8 @@ NAS 根除了路径还保存 smbfs 类型、去除用户名的共享来源、挂
 
 任务自有目录内的改名（`.part` → 成员、源成员 → 清源暂存、payload 成员 → 已占位目录）用 `renameOwned`：有 `RENAME_EXCL` 就用，没有则确认目标名不存在后普通改名。放回用户目录的单个文件用 `renameClaimingFile`：没有 `RENAME_EXCL` 时先 `O_CREAT|O_EXCL` 占位，再替换自己的空占位。
 
+设备号（`st_dev`）只在一次挂载内有效：重启、系统更新、重新插拔、重新连接共享都可能变（macOS 27.0 → 27.2 实际遇到）。所以保存下来的东西（配置、任务、删除记录、缓存）一律不比设备号：库的身份由 `LibraryRoot.identifies` 判断（类型、来源、挂载点、目录 inode，本机磁盘再加卷 UUID），库里的文件由 `Stamp.sameFile`/`sameIdentity` 比 inode、类型、大小、修改时间。外接磁盘的节点名（`/dev/diskNsM`）同样是接上时分配的，有卷 UUID 时可以换成另一个节点名。这条规则成立的前提是扫描器不认库里挂载的别的卷（同一次扫描里比设备号），任务临时目录的递归删除也不进入挂载点。只有同一时刻读到的两个 stamp 可以比设备号；「正在使用」的检查用库根此刻的设备号加 inode。
+
 真实 NAS 上观察到的两个行为已在代码里处理：刚写入的文件改名时修改时间会被重盖（`keepModified` 在最终路径重设并核对）；inode 由路径派生，改名后变化（`Stamp.sameMovedFile` 在 SMB 上只比大小和类型，调用处都紧跟 SHA-256 比对）。
 
 单元测试用 `SafeRoot.noExclusiveRenamePrefixes`（或环境变量 `MODELSHELF_SIMULATE_NO_EXCL`）让本地 APFS 目录走无 `RENAME_EXCL` 的路径。真实共享的验收用 `scripts/nas-acceptance.py --nas-dir <共享内专用的 ModelShelf-Synthetic-* 目录>`。
