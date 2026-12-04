@@ -252,6 +252,18 @@ public final class Coordinator {
   /// both current libraries have been read: an offline side or a half-read
   /// scan proves nothing. A record that no longer matches is kept: hashing
   /// both sides (recheckCopy) can show the files are still the same.
+  /// Saves the current device number and volume UUID of a library that has
+  /// just been verified, so later checks compare against how it is now.
+  private func adoptIdentity(_ root: LibraryRoot) {
+    var cfg = config
+    if cfg.local?.id == root.id, cfg.local?.path == root.path { cfg.local = root }
+    if cfg.remote?.id == root.id, cfg.remote?.path == root.path { cfg.remote = root }
+    cfg.remoteLocations = cfg.remoteLocations?.map { $0.id == root.id && $0.path == root.path ? root : $0 }
+    guard cfg.local != config.local || cfg.remote != config.remote || cfg.remoteLocations != config.remoteLocations,
+      (try? store.saveConfig(cfg)) != nil
+    else { return }
+    config = cfg
+  }
   private func pruneCopies() {
     guard online[0], online[1], let mac = root(0), let nas = root(1),
       scannedRoot[0] == mac.id, scannedRoot[1] == nas.id
@@ -318,9 +330,15 @@ public final class Coordinator {
             packages = try Scanner.scan(root, registrations: cfg.registrations[root.id] ?? [])
             vol = try fs.volume()
           }
+          // A disk renumbered by a restart, or a library saved before volume
+          // UUIDs were kept: save how it is identified now.
+          let renewed = root.isSMB || Self.directSMBRoot(root) ? nil : root.current().flatMap {
+            $0.stamp.device != root.stamp.device || $0.volume.uuid != root.volume.uuid ? $0 : nil
+          }
           try self.store.save(packages, name: "cache-\(root.id).json")
           DispatchQueue.main.async {
             guard gen == self.scanGeneration else { return }
+            if let renewed { self.adoptIdentity(renewed) }
             if side == 0 { self.localPackages = packages } else { self.remotePackages = packages }
             self.online[side] = true
             self.scannedRoot[side] = root.id

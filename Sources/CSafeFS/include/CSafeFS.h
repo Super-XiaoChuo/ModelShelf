@@ -10,6 +10,9 @@ int ms_directory(int root, const char *path, int create);
 int ms_stat(int root, const char *path, MSStat *result);
 int ms_fstat(int fd, MSStat *result);
 int ms_volume(int fd, MSVolume *result);
+// The 16-byte UUID of the volume holding fd. -1 with ENOTSUP when the volume
+// reports none (all zero), as network shares may.
+int ms_volume_uuid(int fd, unsigned char result[16]);
 // 1 supported, 0 explicitly unsupported, -1 unknown/error (errno set).
 int ms_exclusive_rename_capability(int fd);
 int ms_mkdir(int root, const char *path);

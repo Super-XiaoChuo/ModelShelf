@@ -112,9 +112,18 @@ public final class SafeRoot {
     if source.hasPrefix("//"), let at = source.firstIndex(of: "@") {
       source = "//" + source[source.index(after: at)...]
     }
+    let type = str(&v.type)
+    var uuid: String? = nil
+    if type != "smbfs" {
+      var bytes = [UInt8](repeating: 0, count: 16)
+      if ms_volume_uuid(fd, &bytes) == 0 {
+        uuid = UUID(uuid: (bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
+          bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15])).uuidString
+      }
+    }
     return VolumeInfo(
-      type: str(&v.type), source: source, mount: str(&v.mount), available: v.available,
-      total: v.total)
+      type: type, source: source, mount: str(&v.mount), available: v.available,
+      total: v.total, uuid: uuid)
   }
   public func names(_ relative: String = "") throws -> [String] {
     let d = ms_directory(fd, relative, 0)

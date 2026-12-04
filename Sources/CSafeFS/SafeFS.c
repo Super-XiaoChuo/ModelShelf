@@ -68,6 +68,17 @@ int ms_fstat(int fd,MSStat *r){struct stat s;int v=fstat(fd,&s);if(!v)fill(&s,r)
 int ms_volume(int fd,MSVolume *r){struct statfs s;if(fstatfs(fd,&s))return -1;
     strlcpy(r->type,s.f_fstypename,sizeof(r->type));strlcpy(r->source,s.f_mntfromname,sizeof(r->source));strlcpy(r->mount,s.f_mntonname,sizeof(r->mount));
     r->available=s.f_bavail*(uint64_t)s.f_bsize;r->total=s.f_blocks*(uint64_t)s.f_bsize;return 0;}
+int ms_volume_uuid(int fd, unsigned char out[16]) {
+    struct attrlist request = {0};
+    request.bitmapcount = ATTR_BIT_MAP_COUNT;
+    request.volattr = ATTR_VOL_INFO | ATTR_VOL_UUID;
+    struct { uint32_t length; unsigned char uuid[16]; } result = {0};
+    if (fgetattrlist(fd, &request, &result, sizeof(result), 0) < 0) return -1;
+    static const unsigned char zero[16] = {0};
+    if (result.length != sizeof(result) || !memcmp(result.uuid, zero, 16)) { errno = ENOTSUP; return -1; }
+    memcpy(out, result.uuid, 16);
+    return 0;
+}
 int ms_mkdir(int root,const char *path){int fd=ms_directory(root,path,1);if(fd<0)return -1;close(fd);return 0;}
 int ms_exclusive_rename_capability(int fd) {
     struct attrlist request = {0};

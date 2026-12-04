@@ -73,6 +73,9 @@ public struct Stamp: Codable, Equatable {
 public struct VolumeInfo: Codable, Equatable {
   public var type: String, source: String, mount: String
   public var available: UInt64, total: UInt64
+  /// The volume's own UUID, for disks on this Mac (nil on network shares and
+  /// in libraries saved before 0.10.1).
+  public var uuid: String? = nil
 }
 public struct LibraryRoot: Codable, Equatable, Identifiable {
   public var id: String, path: String, stamp: Stamp, volume: VolumeInfo
@@ -91,24 +94,44 @@ public struct LibraryRoot: Codable, Equatable, Identifiable {
     let fs = try SafeRoot(path: canonical)
     return LibraryRoot(id: id, path: canonical, stamp: try fs.stamp(""), volume: try fs.volume())
   }
+  /// Whether a live folder stamp and volume are still this library: the same
+  /// volume (type, source, mount point) and the same folder inode. macOS hands
+  /// out device numbers when it mounts a volume, so a restart or a system
+  /// update can renumber a disk on this Mac (seen on 27.0 → 27.2). There the
+  /// volume's UUID stands in for the device number; a library saved before
+  /// UUIDs were recorded is matched by the rest alone, and the caller then
+  /// records the UUID. On SMB the device number is never compared.
+  public func identifies(_ current: Stamp, on vol: VolumeInfo) -> Bool {
+    guard stamp.sameIdentity(current, ignoreDevice: true), vol.type == volume.type,
+      vol.source == volume.source, vol.mount == volume.mount
+    else { return false }
+    if isSMB { return true }
+    switch (volume.uuid, vol.uuid) {
+    case let (saved?, live?): return saved == live
+    case (nil, _): return true
+    case (_?, nil): return stamp.device == current.device
+    }
+  }
   public func openVerified() throws -> SafeRoot {
     let fs = try SafeRoot(path: path)
-    let current = try fs.stamp("")
-    let vol = try fs.volume()
-    guard stamp.sameIdentity(current, ignoreDevice: isSMB), vol.type == volume.type,
-      vol.source == volume.source, vol.mount == volume.mount
-    else {
+    guard identifies(try fs.stamp(""), on: try fs.volume()) else {
       throw ShelfError.message("未连接或库身份已变化：\(path)。请挂载原共享；挂载点更名时在设置重新选择并核对共享。")
     }
     return fs
   }
+  /// This library as it is now on its volume (same id and path), for saving
+  /// a renumbered device or a newly read volume UUID. nil when it is not
+  /// this library any more.
+  public func current() -> LibraryRoot? {
+    guard let fs = try? SafeRoot(path: path), let live = try? fs.stamp(""), let vol = try? fs.volume(),
+      identifies(live, on: vol)
+    else { return nil }
+    return LibraryRoot(id: id, path: path, stamp: live, volume: vol)
+  }
   // This is an eligibility check, not proof of a live mount. The transfer engine
   // still calls openVerified on the selected root before reading or writing it.
   public func canRebind(to selected: LibraryRoot) -> Bool {
-    if path == selected.path, stamp.sameIdentity(selected.stamp),
-      volume.type == selected.volume.type, volume.source == selected.volume.source,
-      volume.mount == selected.volume.mount
-    {
+    if path == selected.path, identifies(selected.stamp, on: selected.volume) {
       return true
     }
     guard isSMB, selected.isSMB, volume.source == selected.volume.source,
