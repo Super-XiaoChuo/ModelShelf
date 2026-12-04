@@ -40,6 +40,18 @@ public func bytesText(_ bytes: Int64) -> String {
   if bytes == 0 { return "0 bytes" }
   return ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
 }
+/// What `lstat` said about one file or folder.
+///
+/// `device` is kept as read but never compared, not even by `==`. macOS
+/// hands out device numbers when it mounts a volume, so they change after a
+/// restart or a system update, when a disk is plugged in again and every time
+/// a share is mounted, and saved stamps (in tasks, deletion records, caches)
+/// outlive them. A saved stamp is compared with the same path read again
+/// through its library, whose volume `LibraryRoot.openVerified` proves (volume
+/// UUID or share), or through the folder the file was moved to (the Trash,
+/// where the SHA-256 is compared as well). The scanner keeps out anything
+/// mounted inside a library, so within it inode and type identify a file.
+/// Only two stamps read at the same moment may compare `device` directly.
 public struct Stamp: Codable, Equatable {
   public var device: UInt64, inode: UInt64, size: UInt64, seconds: Int64, nanos: Int64,
     mode: UInt32, links: UInt32
@@ -47,9 +59,12 @@ public struct Stamp: Codable, Equatable {
   public var directory: Bool { mode & 0o170000 == 0o040000 }
   public var symlink: Bool { mode & 0o170000 == 0o120000 }
   public var date: Date { Date(timeIntervalSince1970: Double(seconds) + Double(nanos) / 1e9) }
-  public func sameFile(_ other: Stamp, ignoreDevice: Bool = false) -> Bool {
-    (ignoreDevice || device == other.device) && inode == other.inode && size == other.size
-      && seconds == other.seconds && nanos == other.nanos && mode == other.mode
+  public static func == (a: Stamp, b: Stamp) -> Bool {
+    a.sameFile(b) && a.links == b.links
+  }
+  public func sameFile(_ other: Stamp) -> Bool {
+    inode == other.inode && size == other.size && seconds == other.seconds && nanos == other.nanos
+      && mode == other.mode
   }
   /// For a file this task has just moved to another name. A mounted SMB share
   /// may derive inode numbers from the path and may restamp the modification
@@ -65,16 +80,16 @@ public struct Stamp: Codable, Equatable {
   public func modifiedWithinTolerance(_ other: Stamp) -> Bool {
     abs((Double(seconds) + Double(nanos) / 1e9) - (Double(other.seconds) + Double(other.nanos) / 1e9)) < 2
   }
-  public func sameIdentity(_ other: Stamp, ignoreDevice: Bool = false) -> Bool {
-    (ignoreDevice || device == other.device) && inode == other.inode
-      && (mode & 0o170000) == (other.mode & 0o170000)
+  public func sameIdentity(_ other: Stamp) -> Bool {
+    inode == other.inode && (mode & 0o170000) == (other.mode & 0o170000)
   }
 }
 public struct VolumeInfo: Codable, Equatable {
   public var type: String, source: String, mount: String
   public var available: UInt64, total: UInt64
-  /// The volume's own UUID, for disks on this Mac (nil on network shares and
-  /// in libraries saved before 0.10.1).
+  /// The volume's own UUID. nil on network shares, on volumes that have none
+  /// (some FAT disks), when it cannot be read, and in libraries saved before
+  /// 0.10.1.
   public var uuid: String? = nil
 }
 public struct LibraryRoot: Codable, Equatable, Identifiable {
@@ -95,22 +110,19 @@ public struct LibraryRoot: Codable, Equatable, Identifiable {
     return LibraryRoot(id: id, path: canonical, stamp: try fs.stamp(""), volume: try fs.volume())
   }
   /// Whether a live folder stamp and volume are still this library: the same
-  /// volume (type, source, mount point) and the same folder inode. macOS hands
-  /// out device numbers when it mounts a volume, so a restart or a system
-  /// update can renumber a disk on this Mac (seen on 27.0 → 27.2). There the
-  /// volume's UUID stands in for the device number; a library saved before
-  /// UUIDs were recorded is matched by the rest alone, and the caller then
-  /// records the UUID. On SMB the device number is never compared.
+  /// folder inode, volume type, mount point (a mounted snapshot of the same
+  /// disk has the same UUID and inodes, but another mount point) and source
+  /// (the share on SMB), and on a disk of this Mac the same volume UUID.
+  /// Device numbers are never compared (see `Stamp`). A disk's device node
+  /// (`/dev/diskNsM`) is numbered when it is attached too, so where a UUID
+  /// proves the volume one device node may stand for another. A library saved
+  /// without a UUID is matched by the rest, and the app records the UUID; a
+  /// UUID that was recorded must be read again.
   public func identifies(_ current: Stamp, on vol: VolumeInfo) -> Bool {
-    guard stamp.sameIdentity(current, ignoreDevice: true), vol.type == volume.type,
-      vol.source == volume.source, vol.mount == volume.mount
-    else { return false }
-    if isSMB { return true }
-    switch (volume.uuid, vol.uuid) {
-    case let (saved?, live?): return saved == live
-    case (nil, _): return true
-    case (_?, nil): return stamp.device == current.device
-    }
+    guard stamp.sameIdentity(current), vol.type == volume.type, vol.mount == volume.mount else { return false }
+    guard let saved = volume.uuid, !isSMB else { return vol.source == volume.source }
+    let renumbered = vol.source.hasPrefix("/dev/disk") && volume.source.hasPrefix("/dev/disk")
+    return saved == vol.uuid && (vol.source == volume.source || renumbered)
   }
   public func openVerified() throws -> SafeRoot {
     let fs = try SafeRoot(path: path)
@@ -119,8 +131,8 @@ public struct LibraryRoot: Codable, Equatable, Identifiable {
     }
     return fs
   }
-  /// This library as it is now on its volume (same id and path), for saving
-  /// a renumbered device or a newly read volume UUID. nil when it is not
+  /// This library as it is now on its volume (same id and path), for
+  /// recording the UUID of a library saved without one. nil when it is not
   /// this library any more.
   public func current() -> LibraryRoot? {
     guard let fs = try? SafeRoot(path: path), let live = try? fs.stamp(""), let vol = try? fs.volume(),
@@ -135,7 +147,7 @@ public struct LibraryRoot: Codable, Equatable, Identifiable {
       return true
     }
     guard isSMB, selected.isSMB, volume.source == selected.volume.source,
-      stamp.sameIdentity(selected.stamp, ignoreDevice: true),
+      stamp.sameIdentity(selected.stamp),
       path == volume.mount || path.hasPrefix(volume.mount + "/"),
       selected.path == selected.volume.mount || selected.path.hasPrefix(selected.volume.mount + "/")
     else { return false }
@@ -143,13 +155,14 @@ public struct LibraryRoot: Codable, Equatable, Identifiable {
       == String(selected.path.dropFirst(selected.volume.mount.count))
   }
   public static func validatePair(_ a: LibraryRoot, _ b: LibraryRoot) throws {
-    guard a.path != b.path, !a.path.hasPrefix(b.path + "/"), !b.path.hasPrefix(a.path + "/"),
-      !(a.stamp.device == b.stamp.device && a.stamp.inode == b.stamp.inode)
-    else { throw ShelfError.message(L("本地与 NAS 库不能相同、互相嵌套或指向同一目录。", "The Mac and NAS folders cannot be the same or inside one another.")) }
+    let refusal = ShelfError.message(L("本地与 NAS 库不能相同、互相嵌套或指向同一目录。", "The Mac and NAS folders cannot be the same or inside one another."))
+    guard a.path != b.path, !a.path.hasPrefix(b.path + "/"), !b.path.hasPrefix(a.path + "/") else { throw refusal }
     let af = try a.openVerified()
     let bf = try b.openVerified()
     let currentA = try af.stamp("")
     let currentB = try bf.stamp("")
+    // Both read just now, so here the device numbers can be compared.
+    guard !(currentA.device == currentB.device && currentA.inode == currentB.inode) else { throw refusal }
     let ab = ms_has_ancestor(af.fd, currentB.device, currentB.inode)
     let ba = ms_has_ancestor(bf.fd, currentA.device, currentA.inode)
     guard ab == 0, ba == 0 else { throw ShelfError.message("真实目录层级重叠或无法核验；不能配置为两侧库") }

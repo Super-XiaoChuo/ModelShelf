@@ -261,7 +261,7 @@ public final class TransferEngine {
           defer { reader.close() }
           let ioStart = ProcessInfo.processInfo.systemUptime
           defer { copyElapsed += ProcessInfo.processInfo.systemUptime - ioStart }
-          guard m.stamp.sameFile(try stampFD(input), ignoreDevice: job.source.isSMB) else {
+          guard m.stamp.sameFile(try stampFD(input)) else {
             throw ShelfError.message("源变化：\(m.source)")
           }
           while true {
@@ -294,8 +294,8 @@ public final class TransferEngine {
               tick = Date()
             }
           }
-          guard m.stamp.sameFile(try stampFD(input), ignoreDevice: job.source.isSMB),
-            m.stamp.sameFile(try src.stamp(m.source), ignoreDevice: job.source.isSMB)
+          guard m.stamp.sameFile(try stampFD(input)),
+            m.stamp.sameFile(try src.stamp(m.source))
           else { throw ShelfError.message("源变化：\(m.source)") }
           guard (job.currentMemberBytes ?? 0) == m.stamp.size else {
             throw ShelfError.message("复制读取 \(m.source)：读到的长度与源文件大小不一致")
@@ -444,7 +444,7 @@ public final class TransferEngine {
   /// is never resolved by guessing.
   func completeClaimed(_ job: TransferJob, dst: SafeRoot) throws {
     guard let claim = job.claimStamp,
-      claim.sameIdentity(try dst.stamp(job.targetName), ignoreDevice: job.destination.isSMB),
+      claim.sameIdentity(try dst.stamp(job.targetName)),
       try dst.read(job.incoming + "/owner") == Data(job.token.utf8)
     else { throw ShelfError.message("已占位的正式目标或任务暂存身份变化；保留两端") }
     let expectedFiles = Set(job.package.members.map(\.relative))
@@ -486,7 +486,7 @@ public final class TransferEngine {
         try keepModified(dst, to, m)
       }
     }
-    guard claim.sameIdentity(try dst.stamp(job.targetName), ignoreDevice: job.destination.isSMB)
+    guard claim.sameIdentity(try dst.stamp(job.targetName))
     else { throw ShelfError.message("正式目标目录在发布期间被替换；保留两端") }
   }
   /// Remove an incomplete staged file of this task. After a dropped SMB
@@ -521,11 +521,11 @@ public final class TransferEngine {
     guard fresh.issues.isEmpty, expected.members.count == fresh.members.count,
       zip(expected.members, fresh.members).allSatisfy({
         $0.source == $1.source && $0.relative == $1.relative
-          && $0.stamp.sameFile($1.stamp, ignoreDevice: source.isSMB)
+          && $0.stamp.sameFile($1.stamp)
       }), expected.directories.count == fresh.directories.count,
       zip(expected.directories, fresh.directories).allSatisfy({
         $0.source == $1.source && $0.relative == $1.relative
-          && $0.stamp.sameIdentity($1.stamp, ignoreDevice: source.isSMB)
+          && $0.stamp.sameIdentity($1.stamp)
       })
     else { throw ShelfError.message("源变化：成员、身份、大小或修改时间不再匹配；保留源文件") }
   }
@@ -572,11 +572,11 @@ public final class TransferEngine {
     } else if !job.published {
       if try dst.exists(job.staged) {
         guard let expected = job.payloadStamp,
-          expected.sameIdentity(try dst.stamp(job.staged), ignoreDevice: job.destination.isSMB),
+          expected.sameIdentity(try dst.stamp(job.staged)),
           try dst.read(job.incoming + "/owner") == Data(job.token.utf8)
         else { throw ShelfError.message("发布载荷归属或身份不明；保留两端") }
         if try dst.exists(job.targetName),
-          expected.sameIdentity(try dst.stamp(job.targetName), ignoreDevice: job.destination.isSMB)
+          expected.sameIdentity(try dst.stamp(job.targetName))
         {
           throw ShelfError.message("发布载荷与正式目标身份重叠；保留两端")
         }
@@ -600,7 +600,7 @@ public final class TransferEngine {
       guard let expected = job.payloadStamp,
         job.isFlat && job.destination.isSMB
           ? expected.sameMovedFile(final, smb: true)
-          : expected.sameIdentity(final, ignoreDevice: job.destination.isSMB),
+          : expected.sameIdentity(final),
         !(try dst.exists(job.staged))
       else { throw ShelfError.message("发布状态不明；保留两端，禁止自动清源") }
       if job.isFlat { job.claimStamp = final }
@@ -638,7 +638,7 @@ public final class TransferEngine {
   ) throws {
     if base == job.targetName {
       guard let identity = job.finalIdentity,
-        identity.sameIdentity(try fs.stamp(base), ignoreDevice: job.destination.isSMB)
+        identity.sameIdentity(try fs.stamp(base))
       else { throw ShelfError.message("正式目标目录身份变化；禁止源清理") }
     }
     // A one-file package at its final name is that file, with nothing to list.
@@ -731,7 +731,7 @@ public final class TransferEngine {
       // process, or a source this run never read, is always hashed.
       var lightSource = light && sourceHashed.contains(m.relative)
       if !(try src.exists(held)) {
-        guard m.stamp.sameFile(try src.stamp(m.source), ignoreDevice: job.source.isSMB),
+        guard m.stamp.sameFile(try src.stamp(m.source)),
           try lightSource || timedHash(src, m.source, job, control) == hash
         else { throw ShelfError.message("源变化：\(m.source)") }
         // Exclusive quarantine + post-rename validation closes the check/unlink replacement race.
@@ -761,7 +761,7 @@ public final class TransferEngine {
     try validateRemaining(job, src: src)
     for d in job.package.directories.sorted(by: { $0.source.count > $1.source.count }) {
       if try src.exists(d.source) {
-        guard d.stamp.sameIdentity(try src.stamp(d.source), ignoreDevice: job.source.isSMB),
+        guard d.stamp.sameIdentity(try src.stamp(d.source)),
           try src.names(d.source).isEmpty
         else { throw ShelfError.message("源变化或源目录非空：\(d.source)") }
         try src.unlink(d.source, directory: true)
@@ -800,7 +800,7 @@ public final class TransferEngine {
     do {
       try validateRemaining(job, src: src)
       for m in job.package.members {
-        guard m.stamp.sameFile(try src.stamp(m.source), ignoreDevice: job.source.isSMB) else {
+        guard m.stamp.sameFile(try src.stamp(m.source)) else {
           throw ShelfError.message("源变化：\(m.source)")
         }
       }
@@ -859,12 +859,12 @@ public final class TransferEngine {
       guard try src.exists(path) else { return }
       let s = try src.stamp(path)
       if s.directory {
-        guard let d = dirs[path], d.sameIdentity(s, ignoreDevice: job.source.isSMB) else {
+        guard let d = dirs[path], d.sameIdentity(s) else {
           throw ShelfError.message("源变化：目录 \(path)")
         }
         for n in try src.names(path) { try walk(join(path, n)) }
       } else {
-        guard let old = expected[path], old.sameFile(s, ignoreDevice: job.source.isSMB) else {
+        guard let old = expected[path], old.sameFile(s) else {
           throw ShelfError.message("源变化：新增/替换/修改成员 \(path)")
         }
       }

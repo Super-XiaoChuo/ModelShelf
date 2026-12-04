@@ -39,11 +39,20 @@ public enum InUseScanner {
     }
     return result == 0 ? usage.ri_phys_footprint : nil
   }
-  /// The processes using any member of the package.
-  public static func processes(of package: ModelPackage, in usage: [FileKey: Set<ProcessUse>]) -> [ProcessUse] {
+  /// The keys of a package's files on its volume as mounted now. `device` is
+  /// read from the library's root at the time: the scanner keeps every member
+  /// on that volume, and the device number saved in a package may be from an
+  /// earlier mount (see `Stamp`).
+  public static func keys(of package: ModelPackage, device: UInt64) -> Set<FileKey> {
+    Set(package.members.map { FileKey(device: device, inode: $0.stamp.inode) })
+  }
+  /// The processes using any member of the package (`device`: see `keys`).
+  public static func processes(of package: ModelPackage, device: UInt64, in usage: [FileKey: Set<ProcessUse>])
+    -> [ProcessUse]
+  {
     var all = Set<ProcessUse>()
-    for member in package.members {
-      if let set = usage[FileKey(device: member.stamp.device, inode: member.stamp.inode)] { all.formUnion(set) }
+    for key in keys(of: package, device: device) {
+      if let set = usage[key] { all.formUnion(set) }
     }
     return all.sorted { ($0.name, $0.pid) < ($1.name, $1.pid) }
   }
@@ -104,17 +113,12 @@ public enum InUseScanner {
     }
     return found
   }
-  /// Process names using any member of the package, sorted.
-  public static func users(of package: ModelPackage, in usage: [FileKey: Set<String>]) -> [String] {
+  /// Process names using any member of the package, sorted (`device`: see `keys`).
+  public static func users(of package: ModelPackage, device: UInt64, in usage: [FileKey: Set<String>]) -> [String] {
     var names = Set<String>()
-    for member in package.members {
-      if let set = usage[FileKey(device: member.stamp.device, inode: member.stamp.inode)] {
-        names.formUnion(set)
-      }
+    for key in keys(of: package, device: device) {
+      if let set = usage[key] { names.formUnion(set) }
     }
     return names.sorted()
-  }
-  public static func keys(of packages: [ModelPackage]) -> Set<FileKey> {
-    Set(packages.flatMap { $0.members.map { FileKey(device: $0.stamp.device, inode: $0.stamp.inode) } })
   }
 }

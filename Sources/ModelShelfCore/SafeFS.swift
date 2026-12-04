@@ -251,6 +251,11 @@ public final class SafeRoot {
   }
   public func removeOwnedTree(_ relative: String) throws {  // Only callers that validated the per-job ownership token may call this.
     let s = try stamp(relative)
+    // Both read just now, so the device numbers can be compared: whatever is
+    // mounted inside a task's folder is not the task's and is never deleted.
+    guard s.device == (try stamp("")).device else {
+      throw ShelfError.message("临时目录里挂载了别的磁盘或共享：\(relative)；保留")
+    }
     guard s.directory else {
       try unlink(relative)
       return

@@ -13,6 +13,7 @@ public enum Scanner {
     -> [ModelPackage]
   {
     let fs = try root.openVerified()
+    let volume = try fs.stamp("").device
     var specs = [PackageSpec]()
     var owned = Set<String>()
     for spec in registrations {
@@ -37,7 +38,9 @@ public enum Scanner {
     /// A folder that only sorts models (image/, music/, loras/) is entered;
     /// the models inside it are the packages, not the folder itself.
     func collect(_ path: String, depth: Int) throws {
-      guard try shape(fs, path, depth: depth) == .container else {
+      // Another volume mounted here is listed as one package, which `inspect`
+      // marks as not movable; it is not searched.
+      guard try fs.stamp(path).device == volume, try shape(fs, path, depth: depth, volume: volume) == .container else {
         specs.append(
           PackageSpec(name: (path as NSString).lastPathComponent, paths: [path], directory: true))
         return
@@ -138,12 +141,14 @@ public enum Scanner {
   }
   /// What a folder is: one model, a folder that sorts several models, or
   /// neither (kept as one plain package, as before).
-  static func shape(_ fs: SafeRoot, _ path: String, depth: Int) throws -> Shape {
+  /// Folders on another volume than `volume` (mounted inside the library)
+  /// are left out and not read.
+  static func shape(_ fs: SafeRoot, _ path: String, depth: Int, volume: UInt64) throws -> Shape {
     if bundleExtensions.contains((path as NSString).pathExtension.lowercased()) { return .model }
     var files = [String](), folders = [String]()
     for name in try fs.names(path) where !name.hasPrefix(".") {
       let s = try fs.stamp(join(path, name))
-      if s.directory { folders.append(name) } else if s.regular { files.append(name) }
+      if s.directory { if s.device == volume { folders.append(name) } } else if s.regular { files.append(name) }
     }
     if files.contains(where: isMarker) { return .model }
     let manifest = files.contains { $0.lowercased() == manifestFile }
@@ -166,7 +171,7 @@ public enum Scanner {
       // one model (a transformer, its VAE, its text encoder), unless the
       // folder also sorts other models into folders of its own.
       for folder in folders where !systemNames.contains(folder) {
-        if try shape(fs, join(path, folder), depth: depth + 1) != .plain { return .container }
+        if try shape(fs, join(path, folder), depth: depth + 1, volume: volume) != .plain { return .container }
       }
       return .model
     }
@@ -174,11 +179,11 @@ public enum Scanner {
     if folders.count == 1,
       folders[0].range(of: "^[0-9a-f]{7,64}$", options: .regularExpression) != nil
     {
-      return try shape(fs, join(path, folders[0]), depth: depth + 1) == .plain ? .plain : .model
+      return try shape(fs, join(path, folders[0]), depth: depth + 1, volume: volume) == .plain ? .plain : .model
     }
     guard depth < scanDepth else { return .plain }
     for folder in folders where !systemNames.contains(folder) {
-      if try shape(fs, join(path, folder), depth: depth + 1) != .plain { return .container }
+      if try shape(fs, join(path, folder), depth: depth + 1, volume: volume) != .plain { return .container }
     }
     return .plain
   }
@@ -186,6 +191,9 @@ public enum Scanner {
     throws -> ModelPackage
   {
     let fs = try provided ?? root.openVerified()
+    // Read in this same pass, so the device numbers can be compared: a package
+    // only ever holds files on the library's own volume (see `Stamp`).
+    let volume = try fs.stamp("").device
     var members = [Member]()
     var dirs = [PackageDirectory]()
     var issues = [String]()
@@ -194,6 +202,10 @@ public enum Scanner {
     else { throw ShelfError.message("模型包路径无效") }
     func walk(_ source: String, _ relative: String) throws {
       let s = try fs.stamp(source)
+      if s.device != volume {
+        issues.append("这里挂载了另一个磁盘或共享：\(relative.isEmpty ? source : relative)；不处理挂载点")
+        return
+      }
       if s.symlink {
         issues.append("不支持符号链接：\(relative.isEmpty ? source:relative)；请导出/物化独立包")
         return

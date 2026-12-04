@@ -326,11 +326,11 @@ public final class DeletionService {
       let stamp = try fs.stamp(actual)
       if stamp.directory {
         guard let identity = directories[expected],
-          identity.sameIdentity(stamp, ignoreDevice: record.root.isSMB)
+          identity.sameIdentity(stamp)
         else { throw ShelfError.message("恢复目录身份变化：\(expected)，保留现状") }
         seenDirectories.insert(expected)
         for name in try fs.names(actual) { try walk(join(actual, name), join(expected, name)) }
-        guard identity.sameIdentity(try fs.stamp(actual), ignoreDevice: record.root.isSMB) else {
+        guard identity.sameIdentity(try fs.stamp(actual)) else {
           throw ShelfError.message("恢复目录在核对期间变化：\(expected)")
         }
       } else {
@@ -338,7 +338,7 @@ public final class DeletionService {
         // path's; content, size and time are still compared.
         let moved = record.root.isSMB && actual != expected
         func same(_ a: Stamp, _ b: Stamp) -> Bool {
-          moved ? a.sameMovedFile(b, smb: true) : a.sameFile(b, ignoreDevice: record.root.isSMB)
+          moved ? a.sameMovedFile(b, smb: true) : a.sameFile(b)
         }
         guard let member = members[expected], stamp.regular,
           same(member.stamp, stamp),

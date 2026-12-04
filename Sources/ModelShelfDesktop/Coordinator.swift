@@ -118,8 +118,13 @@ public final class Coordinator {
   public private(set) var usage = [FileKey: Set<String>]()
   /// The same, with process ids, for showing how much memory each program takes.
   public private(set) var usageProcesses = [FileKey: Set<ProcessUse>]()
+  /// The device number of each library's volume when `usage` was read: files
+  /// are looked up by it and their inode, never by the device number saved
+  /// in a package (see `Stamp`).
+  private var usageDevices = [String: UInt64]()
   public func processes(of package: ModelPackage) -> [ProcessUse] {
-    InUseScanner.processes(of: package, in: usageProcesses)
+    guard let device = usageDevices[package.rootID] else { return [] }
+    return InUseScanner.processes(of: package, device: device, in: usageProcesses)
   }
   /// Local packages whose files are in the file cache while a program with an
   /// inference runtime is running: it has probably loaded them and closed the
@@ -132,20 +137,33 @@ public final class Coordinator {
   private var usageScanning = false, lastUsageScan = Date.distantPast
   /// Names of the programs using this package, from the last background scan.
   public func users(of package: ModelPackage) -> [String] {
-    InUseScanner.users(of: package, in: usage)
+    guard let device = usageDevices[package.rootID] else { return [] }
+    return InUseScanner.users(of: package, device: device, in: usage)
   }
-  /// Checks right now, for the moment just before a move or a delete.
+  /// Checks right now, for the moment just before a move or a delete. Empty
+  /// when the package's library cannot be opened (the move or delete then
+  /// stops there too).
   public func usersNow(of package: ModelPackage) -> [String] {
-    InUseScanner.users(of: package, in: InUseScanner.scan(InUseScanner.keys(of: [package])))
+    guard let root = [config.local, config.remote].compactMap({ $0 }).first(where: { $0.id == package.rootID }),
+      let device = try? root.openVerified().stamp("").device
+    else { return [] }
+    let keys = InUseScanner.keys(of: package, device: device)
+    return InUseScanner.users(of: package, device: device, in: InUseScanner.scan(keys))
   }
   /// `cooldown` skips the check when the last one is more recent than that.
   public func refreshUsage(cooldown: TimeInterval = 0) {
     guard !usageScanning, Date().timeIntervalSince(lastUsageScan) >= cooldown else { return }
     usageScanning = true
     lastUsageScan = Date()
-    let keys = InUseScanner.keys(of: localPackages + remotePackages)
+    let shown = [(config.local, localPackages), (config.remote, remotePackages)]
     let local = online[0] ? root(0) : nil, packages = localPackages
     scans.async {
+      var devices = [String: UInt64](), keys = Set<FileKey>()
+      for case let (root?, packages) in shown {
+        guard let device = try? root.openVerified().stamp("").device else { continue }
+        devices[root.id] = device
+        for package in packages { keys.formUnion(InUseScanner.keys(of: package, device: device)) }
+      }
       let detailed = InUseScanner.scanProcesses(keys)
       let found = detailed.mapValues { Set($0.map(\.name)) }
       var loaded = [String: [ModelRuntime]]()
@@ -155,7 +173,10 @@ public final class Coordinator {
           // What each program certainly has: the packages whose files it holds.
           var own = [Int32: [String]]()
           for package in packages {
-            for process in InUseScanner.processes(of: package, in: detailed) { own[process.pid, default: []].append(package.name) }
+            guard let device = devices[package.rootID] else { continue }
+            for process in InUseScanner.processes(of: package, device: device, in: detailed) {
+              own[process.pid, default: []].append(package.name)
+            }
           }
           let cached = packages.filter { FileCache.residentShare(of: $0, root: local.path) >= 0.8 }
           // A program named after a family whose model is in the cache has
@@ -174,8 +195,10 @@ public final class Coordinator {
       DispatchQueue.main.async {
         self.usageScanning = false
         self.usageProcesses = detailed
-        self.noteUse(found: found, loaded: loaded)
-        guard found != self.usage || loaded != self.loaded || runtimes != self.runtimes else { return }
+        self.noteUse(found: found, devices: devices, loaded: loaded)
+        guard found != self.usage || devices != self.usageDevices || loaded != self.loaded || runtimes != self.runtimes
+        else { return }
+        self.usageDevices = devices
         self.usage = found
         self.loaded = loaded
         self.runtimes = runtimes
@@ -184,10 +207,11 @@ public final class Coordinator {
     }
   }
   /// Each model some program uses right now counts as used today.
-  private func noteUse(found: [FileKey: Set<String>], loaded: [String: [ModelRuntime]]) {
+  private func noteUse(found: [FileKey: Set<String>], devices: [String: UInt64], loaded: [String: [ModelRuntime]]) {
     var users = [String: [String]]()
     for package in localPackages + remotePackages {
-      let names = InUseScanner.users(of: package, in: found) + (loaded[package.id] ?? []).map(\.name)
+      let found = devices[package.rootID].map { InUseScanner.users(of: package, device: $0, in: found) } ?? []
+      let names = found + (loaded[package.id] ?? []).map(\.name)
       if !names.isEmpty { users[package.target, default: []] += names }
     }
     usageLog.noteUse(users)
@@ -248,12 +272,8 @@ public final class Coordinator {
       return (mac, nas, copy)
     }
   }
-  /// Records whose model is gone from either side are dropped, but only once
-  /// both current libraries have been read: an offline side or a half-read
-  /// scan proves nothing. A record that no longer matches is kept: hashing
-  /// both sides (recheckCopy) can show the files are still the same.
-  /// Saves the current device number and volume UUID of a library that has
-  /// just been verified, so later checks compare against how it is now.
+  /// Saves a library that has just been verified as it is now, to record the
+  /// volume UUID of one saved before UUIDs were kept.
   private func adoptIdentity(_ root: LibraryRoot) {
     var cfg = config
     if cfg.local?.id == root.id, cfg.local?.path == root.path { cfg.local = root }
@@ -264,6 +284,10 @@ public final class Coordinator {
     else { return }
     config = cfg
   }
+  /// Records whose model is gone from either side are dropped, but only once
+  /// both current libraries have been read: an offline side or a half-read
+  /// scan proves nothing. A record that no longer matches is kept: hashing
+  /// both sides (recheckCopy) can show the files are still the same.
   private func pruneCopies() {
     guard online[0], online[1], let mac = root(0), let nas = root(1),
       scannedRoot[0] == mac.id, scannedRoot[1] == nas.id
@@ -330,11 +354,9 @@ public final class Coordinator {
             packages = try Scanner.scan(root, registrations: cfg.registrations[root.id] ?? [])
             vol = try fs.volume()
           }
-          // A disk renumbered by a restart, or a library saved before volume
-          // UUIDs were kept: save how it is identified now.
-          let renewed = root.isSMB || Self.directSMBRoot(root) ? nil : root.current().flatMap {
-            $0.stamp.device != root.stamp.device || $0.volume.uuid != root.volume.uuid ? $0 : nil
-          }
+          // A library saved before volume UUIDs were kept: record its UUID.
+          let renewed = root.isSMB || Self.directSMBRoot(root) || root.volume.uuid != nil
+            ? nil : root.current().flatMap { $0.volume.uuid == nil ? nil : $0 }
           try self.store.save(packages, name: "cache-\(root.id).json")
           DispatchQueue.main.async {
             guard gen == self.scanGeneration else { return }
