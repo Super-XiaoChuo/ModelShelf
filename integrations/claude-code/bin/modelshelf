@@ -29,7 +29,7 @@ if [ "$1" = "hook" ]; then
   exit 0
 fi
 if [ -z "$cli" ]; then
-  echo "ModelShelf.app was not found (/Applications or ~/Applications). / 没有找到 ModelShelf.app。" >&2
+  echo "ModelShelf.app was not found (/Applications or ~/Applications)." >&2
   exit 3
 fi
 exec "$cli" "$@"
