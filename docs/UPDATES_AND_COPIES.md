@@ -1,264 +1,264 @@
-# 0.10.0 设计：NAS 上保留副本、模型更新检查与升级建议
+# 0.10.0 design: keeping a copy on the NAS, model update checks and upgrade advice
 
-2026-11-28。两个新需求：
+2026-11-28. Two new requirements:
 
-1. 搬回 Mac 时，NAS 空间充裕就不必删除 NAS 上的那份。
-2. 定期检查模型有没有新版本，并结合这台 Mac 的硬件和用户的使用习惯给出升级建议。
+1. When bringing a model back to the Mac, there is no need to delete the copy on the NAS if the NAS has plenty of space.
+2. Check regularly whether models have new versions, and give upgrade advice based on this Mac's hardware and the user's usage habits.
 
-## 一、搬回 Mac 时在 NAS 上保留一份
+## 1. Keeping a copy on the NAS when bringing a model back to the Mac
 
-### 用户看到的
+### What the user sees
 
-- **设置 → 「NAS 副本」 →「搬回 Mac 后，NAS 上的那份」**
-  - 选项：删除 / NAS 空间充裕时保留（默认）/ 总是保留。
-  - 「充裕」的含义：NAS 剩余不少于总容量的 20%，且不少于 100 GB。保留不会多占 NAS 空间，只是不腾出来。
-- **任务行**：完成时显示「完成 · NAS 上保留了一份」。
-- **卡片**：两边内容确认一致时，Mac 卡片显示「可移动 · NAS 也有」，NAS 卡片显示「Mac 上也有」。
-- **把 Mac 上那份拖回 NAS**：不再复制。先把 NAS 上那份完整读一遍、与记录的 SHA-256 比对，再核对并删除 Mac 上的。只读 NAS、不写，比重新复制加读回快一倍以上。任务显示「NAS 已有同一份，只删了 Mac 上的」。
-- **NAS 面板头部**：有重复时显示「N 个与 Mac 重复 · X GB」。点开可以「删除 NAS 上的这些副本…」，确认后执行。适合 NAS 变满时腾空间。
-- **删除确认**：删除重复中的一侧时，确认框注明另一侧还有「同名同大小的一份（搬回时核对过 SHA-256，之后没变过）」，并建议想放回 NAS 时用拖动：拖动会先读一遍 NAS 上的再删。
-- **详情窗口**：写明「NAS 上有同一份：某日搬回时核对过 SHA-256，之后两边的大小和修改时间都没变」。记录对不上时显示「核对两边」按钮。
+- **Settings → "NAS copies" → "After bringing a model back, the NAS copy"**
+  - Options: delete / keep while the NAS has room (default) / always keep.
+  - What "has room" means: at least 20% of the NAS's total capacity is free, and at least 100 GB. Keeping does not take extra NAS space; it just does not free it.
+- **Task row**: when done, shows "Done · NAS copy kept".
+- **Card**: when both sides are confirmed to hold the same content, the Mac card shows "Ready · also on the NAS" and the NAS card shows "also on the Mac".
+- **Dragging the Mac copy back to the NAS**: no more copying. First the NAS copy is read in full and compared with the recorded SHA-256, then the Mac copy is checked and deleted. The NAS is only read, not written, which is more than twice as fast as copying again and reading back. The task shows "The NAS had the same files; only the Mac copy was deleted".
+- **NAS panel header**: when there are duplicates, it shows "N also on the Mac · X GB". Clicking it offers "Delete these copies on the NAS…", which runs after confirmation. Useful for freeing space when the NAS fills up.
+- **Delete confirmation**: when deleting one side of a duplicate, the confirmation dialog notes that the other side still has "a copy with the same names and sizes (SHA-256 checked when brought back, unchanged since)", and suggests dragging when the user wants to put it back on the NAS: dragging first reads the NAS copy once and then deletes.
+- **Details window**: states "The NAS has the same files: SHA-256 checked when brought back on a given date, sizes and times unchanged since". When the record does not match, a "Check Both Sides" button is shown.
 
-### 规则
+### Rules
 
-1. **什么时候保留**
-   - 只用于 NAS → Mac 的任务。
-   - 模型在两边的位置要相同：`package.spec.paths == [targetName]`，即整个文件夹或单个文件。零散分片和改名后的搬运照旧删除 NAS 上的。
-   - 直连 SMB 的测试模式不保留。
-   - 任务创建时按设置和当时 NAS 的剩余空间决定，写入任务的 `keptSource`。之后不再改，但改名后移动时取消保留；引擎运行时再核对一次路径相同（`keepsSource`）。
-2. **引擎**
-   - `keepSource` 的任务照常预检、复制、SHA-256 读回校验、发布。
-   - 发布后不进入 `cleanSource`：
-     - 再核对一遍目标；
-     - 读取 Mac 上每个成员发布后的 stamp，记进任务（`keptStamps`）。NAS 上的原文件在这期间变了的，不记，任务行写明「NAS 上的原文件留着（两边不算同一份）」；
-     - 删除目标侧的任务暂存目录 `.modelshelf-incoming/<id>`；
-     - 任务标为完成。
-   - NAS 上的文件全程只读。
-3. **双份记录**
-   - 存在 `copies.json`。每条记录包含：
-     - Mac 库 id、NAS 位置 id；
-     - `target`：两边相同的相对路径；
-     - `flat`：是否单文件；
-     - 成员列表，每个成员有：相对路径、大小、SHA-256、Mac 上的修改时间、NAS 上的修改时间（秒和纳秒）；
-     - 模型里的子文件夹；
-     - 创建时间。
-   - 任务完成时，Coordinator 根据任务内容写入记录，再在任务上标 `keptRecorded`。没标的（写记录前应用退出了）下次启动时补写。
-4. **怎样才算「同一份」**
-   - 记录存在。
-   - Mac 当前扫描里有 `target` 包，当前 NAS 位置就是记录里的那个且也有 `target` 包。
-   - 两边都是文件夹或都是单文件，与记录一致；子文件夹和成员的相对路径集合都等于记录里的。
-   - 每个成员的大小和修改时间（秒和纳秒都比）与记录里各自那一侧完全一致。
-   - 只读扫描结果，不读文件内容。这只是「可以走释放」的条件，不是内容的证明：释放时会读 NAS 上的那份。
-   - 两侧都在线、都扫描完时：一侧的模型不见了，或者文件名、大小、文件夹已经不同，删除这条记录；只有修改时间不同（比如下载记录被工具重写、文件被 touch 过），保留记录，详情窗口里可以「核对两边」：把两边每个文件都算一遍 SHA-256，全部一致就按当前的修改时间重新记录，否则删除记录并说出哪个文件不同。核对期间文件又变了就不记。
-   - 记录对不上时，把 Mac 上的拖回 NAS 直接提示去「核对两边」，不建任务（不然会以「同名冲突」失败）。
-5. **释放：Mac → NAS，且 NAS 上有同一份**
-   - `requestMove` 发现有同一份时，建一个 `release = true` 的任务：
-     - `published = true`；
-     - `hashes` 取自记录；
-     - `targetName = target`，`flat` 取自记录；
-     - `payloadStamp` 设为 NAS 上目标当前的 stamp，作为 `finalIdentity`。
-   - 引擎把它当作「已发布、待清理源」的任务，和恢复已发布任务的做法一样：本次运行先把 NAS 上那份完整读一遍，和记录的 SHA-256 比对（两种校验模式都这样），成员清单和子文件夹也要一致。留下的只有这一份，必须此刻确认完好；只看大小和时间不能作为删除的依据。
-   - 删除 Mac 上的文件沿用 `cleanSource`：
-     - 每个 Mac 成员都要重新算 SHA-256，与记录比对，一致才删；
-     - 默认模式下，删除前对 NAS 上每个文件只核对大小和修改时间是否与刚才读过时相同，变了就再算一遍；开了「删除原文件前再完整校验一遍」时再完整读一遍。
-     - 删除的证据链是：NAS 上那份此刻的 SHA-256 等于记录；Mac 上这份此刻的 SHA-256 也等于记录。
-   - **取消**：还没删掉任何 Mac 上的文件时可以取消：已移进 `.modelshelf-cleanup/<id>` 的文件放回原处，不读、不碰 NAS。已经删了一部分时，只能继续删完（Mac 上剩下的已不完整，NAS 上那份完好）。
-   - 释放不需要 NAS 空间，也不会出现同名冲突。
-   - 发起前的检查和普通搬运相同：两边在线、没有任务、文件完整、没有程序在用。
-   - AI 工具把 Mac 上的搬到 NAS 时，同样要用户在应用里确认；确认面板写明「不会复制，核对 NAS 上那份完好后只删除 Mac 上的」；这种情况不报同名冲突。
-6. **删除 NAS 上的重复**
-   - 逐个处理，每个都要满足：
-     - 两边仍是同一份；
-     - NAS 上那份没有任务、没有程序在用；
-     - 先把 Mac 上那份完整算一遍 SHA-256，与记录比对（剩下的只有这一份，必须确认完好），算完再核对一次 Mac 上的文件没变；
-     - 算完把这些文件从页缓存里清掉，免得使用记录把它当成「可能已加载」。
-   - 整批期间不接受新任务。NAS 上的删除沿用 `DeletionService` 的逐个核对，大模型可能要几分钟，确认框写明。
-   - 然后用现有的 `DeletionService` 永久删除 NAS 上的，回收站按设置处理。
-   - 结果逐条报告。
-7. **其他接口**
-   - AI 工具的 `ensure`：Mac 上有就算已在 Mac 上，不变。
-   - 钩子索引：两边都有时算在 Mac 上，不拦截。
+1. **When to keep**
+   - Only for NAS → Mac tasks.
+   - The model must be at the same location on both sides: `package.spec.paths == [targetName]`, that is, a whole folder or a single file. Loose shards and moves under a new name still delete the NAS copy as before.
+   - The direct-SMB test mode does not keep.
+   - Decided when the task is created, from the setting and the NAS's free space at that time, and written to the task's `keptSource`. It does not change after that, but keeping is cancelled when moving under a new name; while running, the engine checks once more that the paths are the same (`keepsSource`).
+2. **Engine**
+   - A `keepSource` task runs preflight, copy, SHA-256 read-back verification and publish as usual.
+   - After publishing it does not enter `cleanSource`:
+     - it checks the target once more;
+     - it reads the post-publish stamp of each member on the Mac and records it in the task (`keptStamps`). If the original files on the NAS changed in the meantime, nothing is recorded, and the task row says "the original NAS files are left (the two sides do not count as the same copy)";
+     - it deletes the task's staging folder on the target side, `.modelshelf-incoming/<id>`;
+     - the task is marked done.
+   - The files on the NAS are only read, from start to end.
+3. **Two-copy records**
+   - Stored in `copies.json`. Each record holds:
+     - the Mac library id and the NAS location id;
+     - `target`: the relative path, the same on both sides;
+     - `flat`: whether it is a single file;
+     - the member list; each member has: relative path, size, SHA-256, modification time on the Mac, modification time on the NAS (seconds and nanoseconds);
+     - the subfolders in the model;
+     - the creation time.
+   - When a task finishes, the Coordinator writes the record from the task's contents, then marks the task `keptRecorded`. Tasks without the mark (the app quit before writing the record) get their record written at the next launch.
+4. **What counts as "the same copy"**
+   - The record exists.
+   - The current Mac scan has the `target` package, and the current NAS location is the one in the record and also has the `target` package.
+   - Both sides are folders or both are single files, as in the record; the sets of relative paths of the subfolders and of the members both equal those in the record.
+   - Each member's size and modification time (comparing both seconds and nanoseconds) exactly match the record for that side.
+   - Only scan results are read, not file contents. This is only the condition for "may use a release", not proof of the contents: a release reads the NAS copy.
+   - When both sides are online and both scans are done: if the model is gone from one side, or the file names, sizes or folders are now different, the record is deleted; if only modification times differ (for example a download record rewritten by a tool, or a file touched), the record is kept, and the details window offers "Check Both Sides": it computes the SHA-256 of every file on both sides; if all match, it records again with the current modification times, otherwise it deletes the record and says which file differs. If files change again during the check, nothing is recorded.
+   - When the record does not match, dragging the Mac copy back to the NAS directly suggests "Check Both Sides" and creates no task (otherwise it would fail with a "same-name conflict").
+5. **Release: Mac → NAS, with the same copy on the NAS**
+   - When `requestMove` finds the same copy, it creates a task with `release = true`:
+     - `published = true`;
+     - `hashes` taken from the record;
+     - `targetName = target`, `flat` taken from the record;
+     - `payloadStamp` set to the current stamp of the target on the NAS, as the `finalIdentity`.
+   - The engine treats it as a task that is "published, waiting for source cleanup", the same way as resuming a published task: this run first reads the NAS copy in full and compares it with the recorded SHA-256 (in both verification modes), and the member list and subfolders must also match. This is the only copy that will be left, so it must be confirmed intact right now; size and time alone cannot be grounds for deletion.
+   - Deleting the Mac files reuses `cleanSource`:
+     - the SHA-256 of every Mac member is computed again and compared with the record; it is deleted only if they match;
+     - in the default mode, before deleting, each file on the NAS is checked only for whether its size and modification time are the same as when it was just read; if they changed, it is computed again; with "Verify everything again before deleting originals" on, it is read in full again.
+     - The evidence chain for deletion is: the NAS copy's SHA-256 right now equals the record; the Mac copy's SHA-256 right now also equals the record.
+   - **Cancel**: possible while no Mac file has been deleted yet: files already moved into `.modelshelf-cleanup/<id>` are put back where they were, without reading or touching the NAS. Once part of it has been deleted, it can only go on deleting to the end (what is left on the Mac is no longer complete; the NAS copy is intact).
+   - A release needs no NAS space and cannot hit a same-name conflict.
+   - The checks before starting are the same as for an ordinary move: both sides online, no task, files complete, no program using it.
+   - When an AI tool moves the Mac copy to the NAS, the user must likewise confirm in the app; the confirmation panel says "nothing is copied; after the NAS copy is checked as intact, only the Mac copy is deleted"; in this case no same-name conflict is reported.
+6. **Deleting duplicates on the NAS**
+   - One at a time; each must satisfy:
+     - the two sides are still the same copy;
+     - the NAS copy has no task and no program using it;
+     - first the SHA-256 of the whole Mac copy is computed and compared with the record (it is the only copy left, so it must be confirmed intact), and after that the Mac files are checked once more for changes;
+     - after computing, these files are dropped from the page cache, so the usage record does not treat the model as "maybe loaded".
+   - No new tasks are accepted during the whole batch. Deletion on the NAS reuses the one-by-one checks of `DeletionService`; a large model may take several minutes, which the confirmation dialog states.
+   - Then the existing `DeletionService` permanently deletes the NAS copy; the recycle bin is handled as set in Settings.
+   - Results are reported one by one.
+7. **Other interfaces**
+   - The AI tool's `ensure`: if the model is on the Mac, it counts as already on the Mac; unchanged.
+   - Hook index: when the model is on both sides, it counts as on the Mac and is not blocked.
 
-## 二、模型更新检查与升级建议
+## 2. Model update checks and upgrade advice
 
-### 2.1 本机信息（不联网）
+### 2.1 Information about this Mac (offline)
 
-- **硬件**：
-  - 芯片名（`machdep.cpu.brand_string`）、统一内存（`hw.memsize`）、性能核和能效核数、GPU 核心数（IOKit `gpu-core-count`）；
-  - Metal 的 `recommendedMaxWorkingSetSize`，即 GPU 能用的内存上限；
-  - macOS 版本；Mac 和 NAS 的剩余空间。
-- **使用记录**：存在 `usage.json`，权限 0600。
-  - 按模型在库里的相对位置（`target`）记录，两边通用，搬来搬去不丢。
-  - 每条记录：
-    - 用过的日期，只保留最近 180 天；
-    - 每天是哪个程序在用：有程序打开了它的文件，或「可能已加载」的推测；
-    - 搬回 Mac 的次数和最近一次的时间，区分用户和 AI 工具；
-    - AI 工具 `ensure` 它的次数。
-  - 采样：应用运行时（包括只在后台）每 5 分钟做一次使用检测。复用 `refreshUsage`，cooldown 240 秒。
-  - 也记下应用开着、做过检测的日期（采样日）。应用没开的日子什么也看不到，所以「没用过」只按采样日算：近 90 天里采样不足 30 天时，建议里说「使用记录不足」，不把「没看到」当作「不常用」。
-  - ModelShelf 自己读模型（核对、删除重复前算哈希）后会把页缓存清掉，不会被当成「可能已加载」。
+- **Hardware**:
+  - chip name (`machdep.cpu.brand_string`), unified memory (`hw.memsize`), number of performance and efficiency cores, number of GPU cores (IOKit `gpu-core-count`);
+  - Metal's `recommendedMaxWorkingSetSize`, that is, the limit of memory the GPU can use;
+  - macOS version; free space on the Mac and on the NAS.
+- **Usage record**: stored in `usage.json`, permissions 0600.
+  - Recorded by the model's relative location in the library (`target`), which is the same on both sides, so nothing is lost when the model moves back and forth.
+  - Each record:
+    - the dates it was used, keeping only the last 180 days;
+    - which program used it on each day: a program had its files open, or the "maybe loaded" guess;
+    - how many times it was brought back to the Mac and when the latest time was, separately for the user and for AI tools;
+    - how many times AI tools ran `ensure` on it.
+  - Sampling: while the app runs (including when it runs only in the background), usage detection runs every 5 minutes. Reuses `refreshUsage`, cooldown 240 seconds.
+  - The dates on which the app was open and ran detection (sampled days) are recorded too. On days the app was not open nothing can be seen, so "not used" counts only sampled days: when fewer than 30 of the last 90 days were sampled, the advice says "not enough usage recorded", and does not treat "not seen" as "rarely used".
+  - After ModelShelf reads a model itself (checking, hashing before deleting duplicates), it clears the page cache, so this is not treated as "maybe loaded".
 
-### 2.2 认出模型来自哪里（只限 Hugging Face）
+### 2.2 Recognizing where a model comes from (Hugging Face only)
 
-这一版不做 Civitai。
+This version does not cover Civitai.
 
-1. **本地记录**：读模型文件夹里 `hf download --local-dir` 留下的文件：
-   - `.cache/huggingface/download/<文件>.metadata`：第一行是提交号，第二行是 etag（LFS 文件是 SHA-256，其他文件是 git blob id）；
-   - `.cache/huggingface/trees/<提交号>.json`：该提交的文件清单，含大小、blob id、`lfs_sha256`。
-   - 也支持套了一层 `<提交号>/` 子文件夹的布局（mflux 等工具这样放）。
-   - 单文件模型的记录在 `--local-dir` 指向的文件夹下，按文件在仓库里的路径存放（`<local-dir>/.cache/huggingface/download/<仓库内路径>.metadata`），所以从文件所在的文件夹往上逐级找。
-   - 和 huggingface_hub 一样：记录写下之后文件又被改过（文件修改时间比记录晚 1 秒以上），这条记录就不用。
-   - trees 只用来补本地已有文件的信息，不当作本地的文件清单。
-2. **仓库名候选**：只用 README（模型卡）里写着的名字：
-   - 正文里的 `huggingface.co/<org>/<repo>` 链接和代码、命令里的 `<org>/<repo>`；
-   - 和文件夹同名的排在前面。文件夹名是用户自己起的，只用来排序，从不发出去，也不拿它拼仓库名或去搜索。
-   - front matter 里的 `base_model` 是上游，不是它自己，不用来认来源。
-3. **核对**：逐个请求 `GET /api/models/{repo}/revision/{commit}`，最多 8 个。返回 200 且 `sha` 等于本地提交号，才算认出来；用返回的 `id` 作为规范的仓库名。认出来的结果缓存；没认出来的 30 天内不再试。
-4. **手动和 AI**：
-   - 详情窗口里可以「设置来源…」，粘贴 `huggingface.co/<org>/<repo>` 或 `org/repo`。
-   - AI 工具可以通过新 op `set_source` 设置，需要「可以搬回 Mac」或以上权限。
-   - 有本地提交号时，要在这个仓库里找到这个提交才接受。
-   - 没有时，用仓库最新版本的文件比对：有权重文件的 SHA-256 一致或大小完全相同，标「已核实」；对不上标「来源未核实」：照样检查、提示新版本，但最多「可以考虑」，也不给下载命令（来源错了的话，原地更新会把别的模型的文件混进来）。之后的检查对上了会自动改为已核实。
-5. **本地文件的身份**：按以下顺序取第一个有的：
-   - metadata 里的 etag；
-   - trees 里的 `lfs_sha256` 或 blob id；
-   - ModelShelf 搬运时算过的 SHA-256：任务完成时存进 `hashes.json`，按 `target` + 相对路径 + 大小记录，修改时间相差 2 秒以内才用（搬运只保证到这个精度），两边通用；
-   - 小于 4 MB、不在 LFS 里的文件，在本机按 git 的方式算 blob id（`"blob <长度>\0" + 内容` 的 SHA-1），和仓库给的 blobId 比；
-   - 只有大小。这种最弱：大小不同可以说明变了；大小相同说明不了什么（重新训练的版本常常大小不变），结论是「看不出是否最新」，不说「已是最新」。
+1. **Local records**: read the files that `hf download --local-dir` leaves in the model folder:
+   - `.cache/huggingface/download/<file>.metadata`: the first line is the commit, the second line is the etag (SHA-256 for LFS files, git blob id for other files);
+   - `.cache/huggingface/trees/<commit>.json`: the file list of that commit, with size, blob id and `lfs_sha256`.
+   - The layout with an extra `<commit>/` subfolder is also supported (tools such as mflux store files this way).
+   - The record of a single-file model is under the folder that `--local-dir` points to, stored by the file's path in the repository (`<local-dir>/.cache/huggingface/download/<path-in-repo>.metadata`), so it is searched for level by level upward from the folder that holds the file.
+   - Same as huggingface_hub: if the file was changed after the record was written (the file's modification time is more than 1 second later than the record), that record is not used.
+   - trees is used only to fill in information about files that exist locally, not as the local file list.
+2. **Repository name candidates**: only names written in the README (model card):
+   - `huggingface.co/<org>/<repo>` links in the text and `<org>/<repo>` in code and commands;
+   - names that are the same as the folder name come first. The folder name is chosen by the user; it is only used for sorting, is never sent, and is never used to build a repository name or to search.
+   - `base_model` in the front matter is the upstream, not the model itself, and is not used to recognize the source.
+3. **Check**: request `GET /api/models/{repo}/revision/{commit}` one by one, at most 8. Only a 200 response whose `sha` equals the local commit counts as recognized; the returned `id` is used as the canonical repository name. Recognized results are cached; unrecognized models are not tried again for 30 days.
+4. **By hand and by AI**:
+   - In the details window, "Set Source…" accepts a pasted `huggingface.co/<org>/<repo>` or `org/repo`.
+   - AI tools can set it with the new op `set_source`, which needs the "Bring back" permission or higher.
+   - When there is a local commit, the source is accepted only if this commit is found in this repository.
+   - When there is not, the files are compared with the repository's latest version: if a weight file has the same SHA-256 or exactly the same size, it is marked "verified"; if nothing matches, it is marked "source not verified": it is still checked and new versions are still shown, but at most as "Worth a look", and no download command is given (if the source is wrong, updating in place would mix another model's files in). If a later check matches, it changes to verified automatically.
+5. **Identity of local files**: the first one available, in this order:
+   - the etag in the metadata;
+   - `lfs_sha256` or the blob id in trees;
+   - the SHA-256 that ModelShelf computed when moving: saved into `hashes.json` when the task finishes, recorded by `target` + relative path + size, and used only if the modification times differ by 2 seconds or less (moving only guarantees that precision); the same on both sides;
+   - for files under 4 MB that are not in LFS, the blob id is computed on this Mac the git way (SHA-1 of `"blob <length>\0" + content`) and compared with the blobId the repository gives;
+   - size only. This is the weakest: a different size shows that it changed; the same size shows nothing (retrained versions often keep the same size), so the conclusion is "cannot tell if it is the latest", never "up to date".
 
-### 2.3 检查更新
+### 2.3 Checking for updates
 
-每个认出来的模型：
+For each recognized model:
 
-1. **同一个仓库的新提交**：`GET /api/models/{repo}?blobs=true`，拿到最新 `sha`、`lastModified`、文件清单（大小、blobId、LFS sha256）、`safetensors.total` 参数量和 `gated`。
-   - 最新提交等于本地提交：已是最新。
-   - 不等时，逐个比本地有的文件：
-     - 只有说明类文件变了（README、`*.md`、LICENSE、NOTICE、`.gitattributes`、图片、视频）：「只有说明更新」，不算更新。
-     - 权重或配置文件变了：「有更新」，列出变了的文件和大小。
-     - 仓库新增了权重文件，并且名字去掉版本号后与本地文件相同、版本号更高：「同仓库有新版本文件」，例如 `ltxv-13b-0.9.8-dev.safetensors`。
-     - 本地有、仓库里已经没有的文件（改名或重新分片）记下来：原地更新会留下旧文件，建议下到新文件夹。
-   - 本地提交号不等于 `main`、但等于另一个分支的最新提交（用 `--revision fp16` 之类下载的）：算作那个分支的最新版本，不报更新。用 `GET /api/models/{repo}/refs` 查。
-2. **同作者的新版本仓库**（启发式，标「可能」）：
-   - 把仓库名按 `- _ 空格` 切开。
-   - **固定词**：
-     - 量化和精度：`\d+bit`、`q\d+`、`fp\d+`、`bf16`、`int\d+`、`mxfp\d`、`nvfp\d`；
-     - 规模和单位：`\d+(\.\d+)?[bmk]`、`\d+hz`；
-     - 步数：`\d+steps`。
-   - **版本词**：
-     - 纯数字或带点的数字，如 `2.5`、`2511`；
-     - 字母后跟数字，如 `Music3`、`Qwen3.8`；
-     - `v` 加数字。
-   - 请求 `GET /api/models?author=<org>&search=<最长的非版本词>&limit=100&sort=createdAt&direction=-1`（按创建时间从新到旧，免得新仓库被默认的热度排序挤出前 100）。搜索词取自仓库名，是公开的。在结果里找固定词和其余部分都相同、版本号更大的仓库。
-   - 对最新的一个再请求 `?blobs=true`，取得权重大小，用于判断放不放得下：只算和本地同一种格式（扩展名）的权重，不算 `original/` 下的；仓库里放着多个 GGUF 量化版本时看不出该下哪个，大小记为无法判断，也不给下载命令。
-   - README 里的上游（`base_model`）也用同样方法查一次。上游出了新版本时提示「上游有新版本，可能还没有对应的 MLX/量化版本」。
-3. **请求方式**：
-   - 只访问 `huggingface.co`，只发送模型卡里写着的仓库名、提交号和由仓库名得出的搜索词；不发送文件夹名、路径、用户名或其他本机信息。
-   - User-Agent 为 `ModelShelf/<版本>`；不带 cookie，不写磁盘缓存。
-   - 请求依次发出，每次检查最多 300 个，单个超时 15 秒。
-   - Hugging Face 对不存在（或私有）的仓库回 401，所以 401 和 404 都算「找不到」；403 记为「需要登录才能查」。需要接受许可的仓库（`gated`）照样能查到文件，建议里注明「下载需要登录并接受许可」。
-   - 429（这个网络地址请求太多）时整次检查停下，保留之前的发现。
-4. **何时检查**：
-   - 设置 → 「模型更新」 → 「定期检查」：关闭（默认）/ 每天 / 每周。
-   - 应用运行时每小时看一次是否到期。另有「立即检查」按钮，用户按了就检查，不受这项设置限制。
-   - 结果存在 `updates.json`，包括上次检查的时间和每个模型的发现。
-5. **忽略**：用户可以对某条发现「忽略这个版本」，记下最新提交号或新仓库名，之后不再提示同一个版本。
+1. **New commits in the same repository**: `GET /api/models/{repo}?blobs=true` gets the latest `sha`, `lastModified`, the file list (size, blobId, LFS sha256), the `safetensors.total` parameter count and `gated`.
+   - The latest commit equals the local commit: up to date.
+   - When they are not equal, compare each file that exists locally:
+     - only documentation files changed (README, `*.md`, LICENSE, NOTICE, `.gitattributes`, images, videos): "only the documents changed", not counted as an update.
+     - weight or config files changed: "has an update", listing the changed files and their sizes.
+     - the repository added a weight file whose name, without the version number, is the same as a local file, and whose version number is higher: "newer version file in the same repository", for example `ltxv-13b-0.9.8-dev.safetensors`.
+     - files that exist locally but are gone from the repository (renamed or resharded) are noted: updating in place would leave the old files behind, so the advice is to download to a new folder.
+   - The local commit is not `main` but equals the latest commit of another branch (downloaded with `--revision fp16` or similar): counted as the latest version of that branch, no update reported. Looked up with `GET /api/models/{repo}/refs`.
+2. **Newer-version repositories by the same author** (heuristic, marked "maybe"):
+   - Split the repository name at `- _` and spaces.
+   - **Fixed words**:
+     - quantization and precision: `\d+bit`, `q\d+`, `fp\d+`, `bf16`, `int\d+`, `mxfp\d`, `nvfp\d`;
+     - size and units: `\d+(\.\d+)?[bmk]`, `\d+hz`;
+     - steps: `\d+steps`.
+   - **Version words**:
+     - plain numbers or numbers with dots, such as `2.5`, `2511`;
+     - letters followed by digits, such as `Music3`, `Qwen3.8`;
+     - `v` followed by digits.
+   - Request `GET /api/models?author=<org>&search=<longest-non-version-word>&limit=100&sort=createdAt&direction=-1` (newest created first, so that new repositories are not pushed out of the top 100 by the default popularity sort). The search word comes from the repository name, which is public. In the results, look for a repository whose fixed words and other parts are all the same and whose version number is higher.
+   - For the newest one, request `?blobs=true` again to get the weight size, used to judge whether it fits: count only weights in the same format (extension) as the local ones, and not those under `original/`; when the repository holds several GGUF quantized versions, it cannot be told which one to download, so the size is recorded as unknown and no download command is given.
+   - The upstream in the README (`base_model`) is also checked once the same way. When the upstream has a new version, show "the upstream has a new version; there may not be a matching MLX/quantized version yet".
+3. **How requests are made**:
+   - Only `huggingface.co` is contacted, and only the repository names written in model cards, commits and search words derived from repository names are sent; folder names, paths, user names or any other information about this Mac are not sent.
+   - The User-Agent is `ModelShelf/<version>`; no cookies, no disk cache.
+   - Requests are sent one after another, at most 300 per check, each with a 15-second timeout.
+   - Hugging Face answers 401 for repositories that do not exist (or are private), so both 401 and 404 count as "not found"; 403 is recorded as "needs a sign-in". Repositories that require accepting a licence (`gated`) can still be queried for files, and the advice notes "downloading needs a sign-in and accepting the licence".
+   - On 429 (too many requests from this network address) the whole check stops, keeping what was found before.
+4. **When to check**:
+   - Settings → "Model updates" → "Scheduled checks": Off (default) / Daily / Weekly.
+   - While the app runs, it looks once an hour whether a check is due. There is also a "Check Now" button; when the user presses it, the check runs, regardless of this setting.
+   - Results are stored in `updates.json`, including the time of the last check and the findings for each model.
+5. **Ignore**: the user can choose "Ignore This Version" on a finding; the latest commit or the new repository name is recorded, and the same version is not shown again.
 
-### 2.4 建议（应用内，按固定规则）
+### 2.4 Advice (in the app, by fixed rules)
 
-**输入**：
+**Inputs**:
 
-- 发现；
-- 使用记录：近 30 天和近 90 天用了几天、最近一次是哪天、用的是哪个程序；
-- 硬件：GPU 可用内存，以及新版本的权重大小（权重文件大小之和）；
-- 空间：Mac 剩余减去空间下限 max(30 GB, 10%)。
+- the findings;
+- the usage record: on how many days it was used in the last 30 and the last 90 days, which day was the latest, which program used it;
+- hardware: the memory the GPU can use, and the weight size of the new version (the sum of the weight file sizes);
+- space: free space on the Mac minus the space floor max(30 GB, 10%).
 
-**放不放得下**：
+**Whether it fits**:
 
-- 新版本权重 ≤ GPU 可用内存的 70%：放得下；
-- ≤ 100%：偏紧；
-- 再大：放不下。
+- new-version weights ≤ 70% of the memory the GPU can use: fits;
+- ≤ 100%: tight;
+- larger: does not fit.
 
-**分三档**：
+**Three levels**:
 
-- **建议升级**：确有更新（「有更新」且按内容比对，或「同仓库有新版本文件」），近 30 天用过（或近 30 天搬回过 Mac），放得下（偏紧不算：权重接近 GPU 上限时，运行时其余部分放不下），来源已核实。
-- **可以考虑**：确有更新但不满足上面某一条；只按大小判断出的变化；「可能的新版本仓库」或「上游有新版本」；使用记录不足。
-- **暂不需要**：近 90 天的采样日不少于 30 天、其间没用过、近 30 天也没搬回过；或者放不下。
+- **Upgrade**: there really is an update ("has an update" and compared by content, or "newer version file in the same repository"), used in the last 30 days (or brought back to the Mac in the last 30 days), fits (tight does not count: when the weights are close to the GPU limit, the rest of the run does not fit), and the source is verified.
+- **Worth a look**: there really is an update but one of the conditions above is not met; a change judged only by size; a "possible newer-version repository" or "the upstream has a new version"; not enough usage recorded.
+- **Not now**: at least 30 sampled days in the last 90 days, not used during them, and not brought back to the Mac in the last 30 days either; or it does not fit.
 
-**每条写明理由**，例如：「近 30 天用了 12 天，上次 3 天前（ComfyUI）；新版本权重 26 GB，这台 Mac 的 GPU 可用约 190 GB；Mac 剩余 300 GB」。
+**Each item states its reasons**, for example: "Used on 12 of the last 30 days, last 3 days ago (ComfyUI); new weights 26 GB, this Mac's GPU can use about 190 GB; 300 GB free on the Mac".
 
-**Mac 空间不够放新版本时**，补一句「先把不常用的模型移到 NAS」，并列出最大的几个近 30 天没用的模型。
+**When the Mac does not have room for the new version**, add "move models you rarely use to the NAS first", and list the few largest models not used in the last 30 days.
 
-**不自动下载，也不替换文件**：下载可能需要账号或接受许可。建议附带下载命令：
+**No automatic download, and no replacing of files**: downloading may need an account or accepting a licence. The advice comes with a download command:
 
-- 总是带 `--revision <检查时的提交号>` 和具体文件，不会把整个仓库（可能是几十个变体、几百 GB）下到已有文件的文件夹里。
-- 同一仓库的更新：`hf download <repo> <变了的文件…> --revision <sha> --local-dir "<Mac 上的路径>"`。单文件模型用记录里的 `--local-dir` 文件夹和仓库内路径。仓库里删掉或改名了本地文件时不给命令，建议下到新文件夹。如果模型在 NAS 上，提示先搬回 Mac；NAS 上留着同一份时，提示更新后那份就是旧版本，可以在 NAS 一栏删掉。
-- 同仓库的新版本文件：`hf download <repo> <新文件> --revision <sha> --local-dir …`。
-- 新版本仓库：只在看得出是一个模型（不是一堆量化版本）时给 `hf download <newrepo> --revision <sha> --local-dir "<同一父目录>/<新仓库名>"`。
-- 来源未核实时不给命令。
+- Always with `--revision <commit-at-check-time>` and specific files, so the whole repository (possibly dozens of variants, hundreds of GB) is never downloaded into a folder that already holds files.
+- Update in the same repository: `hf download <repo> <changed-files…> --revision <sha> --local-dir "<path-on-Mac>"`. For single-file models, use the `--local-dir` folder from the record and the path in the repository. When the repository has deleted or renamed a local file, no command is given, and the advice is to download to a new folder. If the model is on the NAS, suggest bringing it back to the Mac first; when the NAS keeps the same copy, note that after updating, that copy is the old version and can be deleted from the NAS shelf.
+- Newer version file in the same repository: `hf download <repo> <new-file> --revision <sha> --local-dir …`.
+- Newer-version repository: only when it is clearly one model (not a pile of quantized versions), give `hf download <newrepo> --revision <sha> --local-dir "<same-parent-folder>/<new-repo-name>"`.
+- No command when the source is not verified.
 
-### 2.5 界面
+### 2.5 Interface
 
-- **工具栏**：有发现时多一个「更新 N」按钮。点开是一个列表窗口，每行包括：
-  - 模型名和在哪一侧；
-  - 发现：例如「2026-11-20 的新提交，3 个权重文件有变化，共 26 GB」；
-  - 建议档和理由；
-  - 按钮：打开页面（在浏览器打开 huggingface.co 上的仓库）、复制下载命令、忽略这个版本。
-  - 窗口顶部显示这台 Mac 的硬件、使用记录开始的日期、上次检查的时间，以及「立即检查」按钮。
-- **卡片**：「建议升级」和「可以考虑」中确有更新的，状态行后面加「· 有新版本」。启发式发现不加。
-- **详情窗口**：多一行来源，例如「来源：mlx-community/Sonic-Music3-8bit · 本地版本 10aa4ca（2026-10-01） · 有更新」，以及「设置来源…」按钮。
-- **菜单栏菜单**：有发现时多一项「N 个模型有更新…」。
-- **设置**：
-  - 「模型更新」区：定期检查（关闭 / 每天 / 每周）、立即检查、上次检查的时间；
-  - 说明会访问 huggingface.co 以及发送哪些内容。
+- **Toolbar**: when there are findings, there is an extra "Updates N" button. Clicking it opens a list window; each row has:
+  - the model name and which side it is on;
+  - the finding: for example "new commit on 2026-11-20, 3 weight files changed, 26 GB in total";
+  - the advice level and the reasons;
+  - buttons: Open Page (opens the repository on huggingface.co in the browser), Copy Download Command, Ignore This Version.
+  - The top of the window shows this Mac's hardware, the date the usage record started, the time of the last check, and a "Check Now" button.
+- **Card**: for models under "Upgrade", and those under "Worth a look" that really have an update, "· new version" is added after the status line. Heuristic findings do not add it.
+- **Details window**: an extra source line, for example "Source: mlx-community/Sonic-Music3-8bit · local version 10aa4ca (2026-10-01) · has an update", and a "Set Source…" button.
+- **Menu bar menu**: when there are findings, there is an extra item "N model updates…".
+- **Settings**:
+  - "Model updates" section: scheduled checks (Off / Daily / Weekly), Check Now, the time of the last check;
+  - an explanation that huggingface.co is contacted, and what is sent.
 
-### 2.6 给 AI 工具
+### 2.6 For AI tools
 
-- **socket op `advice`**（只读权限）：返回硬件、使用记录摘要、每个模型的来源、本地版本、发现和建议、上次检查时间。
-  - 带 `refresh: true` 时先检查一遍。前提是「定期检查」没有关闭，否则返回 `updates_off`，提示在设置里打开；回复里仍附带本机已知的信息。
-  - 使用情况只给摘要（近 30/90 天用了几天、采样了几天、最后一次、哪些程序、搬回次数），不给逐日记录。
-- **socket op `set_source`**（「可以搬回 Mac」权限）：参数是模型（路径或名字）和仓库，核对后保存；核对规则同 2.2 第 4 条，对不上的标「来源未核实」，不会因此给出原地更新的命令。
-- **命令行**：`modelshelf advice [--refresh] [--json]`、`modelshelf source <模型> <仓库>`。
-- **MCP 工具**：`model_advice`、`set_model_source`。
-- **skill**：新增「升级建议」一节。用户问到模型要不要更新、该用哪个版本时：
-  - 先调用 `model_advice`，按应用给的分档和理由讲给用户；名字推测出的新版本说明是推测；
-  - 回 `updates_off` 时告诉用户怎么打开，不自己上网查：用户选了不往外查；
-  - 用户让帮忙找来源时，只用已经公开的名字（模型卡里的仓库名、模型发布名）去查，不发送文件夹名、路径、硬件和使用情况；查到后用 `set_model_source` 交给应用核对；
-  - 下载命令只展示，用户同意才运行。
-- **插件命令 `/modelshelf:upgrades`**：执行上面这一套。
+- **socket op `advice`** (look-only permission): returns the hardware, a usage summary, and for each model the source, local version, findings and advice, plus the time of the last check.
+  - With `refresh: true` it checks first. This requires that "Scheduled checks" is not off; otherwise it returns `updates_off`, with a hint to turn it on in Settings; the reply still includes what this Mac already knows.
+  - Usage is given only as a summary (days used in the last 30/90 days, days sampled, the last time, which programs, how many bring-backs), not the daily record.
+- **socket op `set_source`** ("Bring back" permission): the parameters are the model (path or name) and the repository; it is saved after checking; the checking rules are the same as item 4 of 2.2; a source that does not match is marked "source not verified", so it does not lead to an in-place update command.
+- **Command line**: `modelshelf advice [--refresh] [--json]`, `modelshelf source <model> <repo>`.
+- **MCP tools**: `model_advice`, `set_model_source`.
+- **skill**: a new "Upgrade advice" section. When the user asks whether a model needs updating, or which version to use:
+  - first call `model_advice`, and explain to the user using the levels and reasons the app gives; say that newer versions guessed from names are guesses;
+  - on `updates_off`, tell the user how to turn it on, and do not look things up online yourself: the user chose not to look outside;
+  - when the user asks for help finding a source, search only with names that are already public (repository names in model cards, model release names), without sending folder names, paths, hardware or usage; once found, hand it to the app with `set_model_source` to check;
+  - only show download commands; run them only if the user agrees.
+- **Plugin command `/modelshelf:upgrades`**: runs the steps above.
 
-### 2.7 隐私
+### 2.7 Privacy
 
-- 使用记录和硬件信息存在本机 state 目录（0600）。用户允许的 AI 工具（权限不低于「只能查看」）能通过本机 socket 读到摘要（2.6）；AI 工具读到的内容会到它的服务商那里，设置里的说明写明了这一点。
-- 只有用户打开「定期检查」或按「立即检查」时才联网，只访问 huggingface.co，发送内容如 2.3 所述；文件夹名不出本机。
+- Usage records and hardware information are stored in the local state folder (0600). AI tools the user allows (with a permission no lower than "Look only") can read the summary through the local socket (2.6); what an AI tool reads goes to its provider, and the explanation in Settings says so.
+- The app goes online only when the user turns on "Scheduled checks" or presses "Check Now"; it contacts only huggingface.co and sends what is described in 2.3; folder names never leave this Mac.
 
-## 三、不做的
+## 3. Not done
 
-- 不自动下载新版本，不自动删除旧版本。
-- 这一版不做 Civitai。
-- 不读取用户 Hugging Face 缓存（`~/.cache/huggingface/hub`）之外的位置来认模型；这一版也不读这个缓存。
-- 不做系统通知（需要通知权限弹窗）；有发现时只在工具栏和菜单栏菜单里提示。
-- 双份记录不跨 NAS 位置：只认记录里的那个 NAS 位置。
+- No automatic download of new versions, no automatic deletion of old versions.
+- No Civitai in this version.
+- Models are not recognized by reading locations outside the user's Hugging Face cache (`~/.cache/huggingface/hub`); this version does not read this cache either.
+- No system notifications (they need a notification permission prompt); findings are shown only in the toolbar and in the menu bar menu.
+- Two-copy records do not span NAS locations: only the NAS location in the record counts.
 
-## 四、评审记录
+## 4. Review record
 
-设计初稿和已写的代码交给独立评审（对照代码，并用公开仓库实测了 Hugging Face 接口）。采纳并已改：
+The first design draft and the code already written were given to an independent review (against the code, with the Hugging Face API tested live on public repositories). Accepted and changed:
 
-- **释放必须读一遍 NAS 上的那份**（最重要）。初稿默认只看大小和时间就删 Mac 上的；NAS 静默损坏、同步工具原地改写或 SMB 属性缓存都会让「两份都在」变成「一份好的都没有」。现在两种模式都先完整读 NAS 上的那份。
-- 释放任务可以取消（初稿里它一建就是「已发布」，取消要读完整个 NAS 副本，之后还卡在「原文件待删除」）。
-- 同一份的判断加上子文件夹和单文件/文件夹的比较；改名后移动取消保留；写记录前退出时下次启动补写；修改时间变了但大小没变的记录不删，改为「核对两边」。
-- 删除重复时 Mac 上的文件算哈希前后都核对、算完清页缓存；确认框写明 NAS 上的删除要逐个核对。
-- 释放任务里 NAS 的快照不放进 `keptStamps`（那个字段在保留任务里是 Mac 的）。`hashes.json` 不再按修改时间做键。
-- Hugging Face：401 当作找不到；`gated` 照样能查；分支下载不报更新；同一模型的文件可能来自不同提交，以逐个文件的 etag 为准；记录比文件旧的不用；单文件记录逐级往上找；小文件在本机算 blob id；只有大小时不说「已是最新」；搜索按创建时间排序；遇到 429 停下。
-- 隐私：不再拿文件夹名拼仓库名或搜索；`updates_off` 时不让 AI 自己上网查；说明 AI 工具读得到使用摘要。
-- 建议：新版本大小只算同格式的权重；偏紧最多「可以考虑」；「没用过」只按采样日算；下载命令带 `--revision` 和具体文件，上游删了文件、多个量化版本、来源未核实时不给命令；更新后提醒 NAS 上那份变成旧版本。
+- **A release must read the NAS copy once** (the most important point). By default the first draft deleted the Mac copy after looking only at size and time; silent corruption on the NAS, a sync tool rewriting files in place, or the SMB attribute cache could all turn "both copies exist" into "not a single good copy". Now both modes first read the NAS copy in full.
+- Release tasks can be cancelled (in the first draft a release task was "published" as soon as it was created; cancelling meant reading the whole NAS copy, and after that it was stuck at "originals pending deletion").
+- The same-copy test now also compares subfolders and single file versus folder; moving under a new name cancels keeping; if the app quits before the record is written, the record is written at the next launch; records whose modification time changed but whose size did not are not deleted, and go to "Check Both Sides" instead.
+- When deleting duplicates, the Mac files are checked both before and after hashing, and the page cache is cleared after hashing; the confirmation dialog states that deletion on the NAS checks files one by one.
+- In release tasks the NAS snapshot is not put into `keptStamps` (in keep tasks that field holds the Mac side). `hashes.json` no longer uses the modification time as a key.
+- Hugging Face: 401 is treated as not found; `gated` repositories can still be queried; downloads of a branch do not report updates; files of the same model may come from different commits, so each file's own etag is what counts; records older than the file are not used; single-file records are searched for level by level upward; small files get their blob id computed on this Mac; with only sizes, never say "up to date"; search is sorted by creation time; stop on 429.
+- Privacy: folder names are no longer used to build repository names or to search; on `updates_off` the AI is not allowed to look online itself; it is stated that AI tools can read the usage summary.
+- Advice: the new-version size counts only weights in the same format; tight is at most "Worth a look"; "not used" counts only sampled days; download commands carry `--revision` and specific files, and no command is given when the upstream deleted files, when there are several quantized versions, or when the source is not verified; after updating, a reminder that the NAS copy has become the old version.
 
-没有采纳的：
+Not accepted:
 
-- 评审建议砍掉定期检查、只做「立即检查」：定期检查是这次需求本身，保留，默认关闭。
-- 评审建议砍掉 AI 的 `set_source`：保留，但对不上的来源标「未核实」，不给原地更新命令，AI 设错了也不会把别的模型的文件混进来。
-- 评审建议砍掉同作者新版本的推测：保留，但只到「可以考虑」，界面和 AI 都标明是按名字推测。
-- 使用记录的逐日明细保留在本机（算近 30/90 天要用），不通过接口给出。
+- The review suggested dropping scheduled checks and keeping only "Check Now": scheduled checks are the requirement itself, so they stay, off by default.
+- The review suggested dropping the AI's `set_source`: kept, but a source that does not match is marked "not verified" and gets no in-place update command, so even if the AI sets it wrong, another model's files are not mixed in.
+- The review suggested dropping guesses of newer versions by the same author: kept, but only up to "Worth a look", and both the interface and the AI say it is guessed from the name.
+- The daily details of the usage record stay on this Mac (needed to compute the last 30/90 days) and are not given out through the interface.
 
-已知的限制：
+Known limits:
 
-- 模型文件夹里的下载记录被工具重写（同名文件内容变了），或 Finder 加了 `.DS_Store`，两边就不再是同一份，「核对两边」也会说不同。这时和以前一样按同名处理（放回 NAS 时改名，或先删掉 NAS 上的旧份）。
+- If a download record in the model folder is rewritten by a tool (a file with the same name gets new contents), or Finder adds a `.DS_Store`, the two sides are no longer the same copy, and "Check Both Sides" will also say they differ. Then it is handled as a same-name case, as before (renamed when it is put back on the NAS, or the old copy on the NAS is deleted first).

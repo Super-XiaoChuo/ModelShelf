@@ -1,50 +1,50 @@
-# 修复候选原生窗口验收 · 2026-11-15
+# Native window acceptance of the fix candidate · 2026-11-15
 
-**本轮候选原生缩放与MLX往返已通过；完整产品仍尚未完成。** 用户本轮要求先排查cgWindowNotFound，补候选真实连续缩放和MLX双向鼠标拖拽，稳定后才打包。仅操作项目合成APFS目录，未连接真实NAS、系统共享或已有模型。
+**This round's native resizing and MLX round trip of the candidate have passed; the full product is still not finished.** In this round the user asked to first investigate cgWindowNotFound, then add real continuous resizing of the candidate and MLX two-way mouse drags, and to package only once things were stable. Only the project's synthetic APFS folders were touched; no real NAS, system share or existing model was connected.
 
-候选仍为 `.test-data/header-font-candidate/f68c1d023494473bb69bed62a05e50eb/ModelShelf.app`，bundle `0.1.9-dev`，SHA-256 `ddb8f14535536cc22d81032af918905182a65227550ff222e1419983baab7394`。详情原生补证通过后才制作0.1.9。旧0.1.8原始绑定保存于dist/releases/0.1.8，旧ZIP不变。正式版与候选产品源仅About版本字符串不同，见release-source-binding.json。
+The candidate is still `.test-data/header-font-candidate/f68c1d023494473bb69bed62a05e50eb/ModelShelf.app`, bundle `0.1.9-dev`, SHA-256 `ddb8f14535536cc22d81032af918905182a65227550ff222e1419983baab7394`. 0.1.9 was made only after the native supplementary evidence for details passed. The original binding of the old 0.1.8 is kept in dist/releases/0.1.8, and the old ZIP is unchanged. The product source of the final version and of the candidate differ only in the About version string; see release-source-binding.json.
 
-## 窗口绑定排查
+## Window binding investigation
 
-先只读核对原PID50296是隔离0.1.8实例，两个旧任务均已完成。用CUA正常退出，进程清单确认ModelShelf实例为0，再以同一隔离根启动唯一候选PID65828，准确路径绑定成功。新候选日志窗口号：主1354、详情1406。准确启动命令和哈希在 `evidence/ui-native-0.1.9/launch.json`。
+First it was checked read-only that the original PID50296 was the isolated 0.1.8 instance and that both old tasks were done. It was quit normally with CUA, the process list confirmed 0 ModelShelf instances, then the only candidate, PID65828, was launched with the same isolated root, and binding by exact path succeeded. The new candidate's log window numbers: main 1354, details 1406. The exact launch command and hashes are in `evidence/ui-native-0.1.9/launch.json`.
 
-此前失败候选PID59765与旧PID50296具有相同bundle ID、应用名；失败候选只写了showWindow之前的start，没有didBecomeKey。该证据支持排查多实例路由，但不能确认工具内部如何选进程。唯一实例本轮成功完成多次AX、鼠标、截图和MLX双向操作，暂未再现cgWindowNotFound；不将此写成永久根因已完全解决，也不归因锁屏。
+The earlier failed candidate PID59765 had the same bundle ID and app name as the old PID50296; the failed candidate only wrote the start before showWindow, with no didBecomeKey. This evidence supports investigating multi-instance routing, but cannot confirm how the tool picks a process internally. In this round the single instance successfully completed several AX, mouse, screenshot and MLX two-way operations, and cgWindowNotFound has not reappeared so far; this is not written up as the root cause being fully and permanently solved, nor attributed to the screen lock.
 
-## 已验证及待验证
+## Verified and to be verified
 
-|项目|状态|证据|
+|Item|Status|Evidence|
 |---|---|---|
-|候选实际主窗口和详情可见|PASS|原生截图01、07，PID/二进制身份固定。|
-|MLX六成员实际鼠标左→右→左|PASS|标题起点拖到对侧已有卡片区域；CUA drag后目标点击完成释放。两次原生drop_accepted和operation=16，与两个新completed/published/cleaned6任务对应。|
-|MLX内容与路径|PASS|逐成员size/SHA-256/mtime一致，无包名嵌套；往返后316成员路径及上述属性精确等于本轮baseline。其他310成员未变。|
-|详情固定尺寸表头字体|PASS|800×712pt实际窗口两次审计各53项0失败；三列表头真实12pt semibold，非只修改报告。|
-|工具右缘、左缘、详情横向缩放尝试|NOT TESTED|输入到达正确窗口，但没有尺寸改变；4次按下至松开2.225–9.375ms、每次1–2个drag样本，没有live_resize=true。不能用结束通知计成功。|
-|主窗口连续横纵缩放和卡片稳定|PASS|用户08:23:39—40真实手动拖动，11个live_resize=true样本：1440×992→1200×780→1521×983。每个采样306卡、统一尺寸/高160；结束6211项检查0失败。|
-|详情连续横纵缩放和跨尺寸字体稳定|PASS|第二次手动操作产生窗口1447的88个live_resize样本，宽720–929、高594–798，双轴均有增减；最终812×682。前后各53项、独立69项无失败；表头始终12pt半粗（前后完整测量）。|
-|更新安装包|PASS（本轮范围）|0.1.9构建、解压、签名、28.07秒独立源码构建及安装版完整主/详情截图通过；默认双击配置流程未测。见DELIVERY_0.1.9.md。|
+|The candidate's real main window and details are visible|PASS|Native screenshots 01, 07; PID/binary identity fixed.|
+|MLX six members, real mouse left→right→left|PASS|Dragged from the title starting point to the area of an existing card on the other side; after the CUA drag, a click on the target completed the release. Two native drop_accepted and operation=16, matching two new completed/published/cleaned6 tasks.|
+|MLX contents and paths|PASS|size/SHA-256/mtime consistent member by member, no nesting of the package name; after the round trip, the paths and the above attributes of the 316 members exactly equal this round's baseline. The other 310 members unchanged.|
+|Header font of the fixed-size details|PASS|Two audits of the real 800×712pt window, each 53 items with 0 failures; the three column headers are really 12pt semibold, not just a change in the report.|
+|Attempts by the tool to resize at the right edge, at the left edge, and details horizontally|NOT TESTED|The input reached the right window, but the size did not change; 4 times, 2.225–9.375ms from press to release, 1–2 drag samples each, no live_resize=true. The end notification cannot be counted as success.|
+|Main window continuous horizontal and vertical resizing, and card stability|PASS|Real manual drag by the user at 08:23:39–40; 11 live_resize=true samples: 1440×992→1200×780→1521×983. Every sample had 306 cards, uniform size/height 160; at the end 6211 checks with 0 failures.|
+|Details continuous horizontal and vertical resizing, and font stability across sizes|PASS|The second manual action produced 88 live_resize samples for window 1447, width 720–929, height 594–798, both axes growing and shrinking; final 812×682. 53 items before and after and a separate 69 items had no failures; the header was always 12pt semibold (fully measured before and after).|
+|Updated install package|PASS (scope of this round)|0.1.9 build, unzip, signing, a 28.07-second build from separate source, and full main/details screenshots of the installed version passed; the default double-click configuration flow was not tested. See DELIVERY_0.1.9.md.|
 
-原生日志记录器只观察事件与布局，不生成输入、缩放窗口或调用传输。工具发送的短手势时序是实测事实，但不足以独立断言它就是尺寸未变化的原因。
+The native logger only observes events and layout; it does not generate input, resize windows or call transfers. The timing of the short gestures the tool sends is a measured fact, but it is not enough on its own to claim that it is why the size did not change.
 
-## 证据
+## Evidence
 
-`evidence/ui-native-0.1.9/` 下：`before-files.json`、`mlx-outbound-check.json`、`mlx-roundtrip-check.json`、`resize-right-edge-attempt.json`、`real-resize-review.json`、`screenshots.json`、两份MLX任务快照。截图实际格式为JPEG，初始误用.png扩展名的三个文件已只改扩展名，像素字节未更改；`screenshots.json`给出实际格式、尺寸和SHA。
+Under `evidence/ui-native-0.1.9/`: `before-files.json`, `mlx-outbound-check.json`, `mlx-roundtrip-check.json`, `resize-right-edge-attempt.json`, `real-resize-review.json`, `screenshots.json`, and two MLX task snapshots. The screenshots are really JPEG; for the three files that first wrongly used the .png extension, only the extension was changed, and the pixel bytes were not; `screenshots.json` gives the real format, size and SHA.
 
-主窗口316成员根 `.test-data/ui-mouse-v017/run-ae2f42989a3e4a658b5f2bb5bbd3c1d1`。本轮新原生日志 `state/native-input-990A2B7F-9255-45B5-BE3C-8F8BA0C15704.jsonl`。有两个旧五分片完成任务，不计作本候选新测；本轮只新增两个MLX完成任务。
+The main window's 316-member root is `.test-data/ui-mouse-v017/run-ae2f42989a3e4a658b5f2bb5bbd3c1d1`. This round's new native log is `state/native-input-990A2B7F-9255-45B5-BE3C-8F8BA0C15704.jsonl`. There are two old completed five-shard tasks, which are not counted as new tests of this candidate; this round only added two completed MLX tasks.
 
-收到用户缩放操作后：先读取新resize/live_resize与结束审计，核对详情3列表头、全部306卡同尺寸与边距/文字；再通过CUA取得三档真实截图。若任何布局问题复现，修复并重验。只有这些必需UI子项通过才推进正式版本与安装包，不把渲染图或固定尺寸检查替代连续鼠标缩放。
+After receiving the user's resizing: first read the new resize/live_resize and end audits, and check the 3 column headers of details, that all 306 cards are the same size, and the margins/text; then take real screenshots of the three sizes through CUA. If any layout problem reappears, fix it and re-verify. Only when these required UI sub-items pass will the final version and install package go ahead; rendered images or fixed-size checks do not replace continuous mouse resizing.
 
-## 首次手动操作回执后的核验
+## Checks after the reply to the first manual action
 
-用户回复“已缩放”后，独立报告 `manual-resize-verification.json` 和固定 `manual-resize-native-snapshot.jsonl` 确认主窗口通过。详情只记录08:23:20/22/35三次激活，均800×712和53项检查0失败，随后顶栏附近点击并回到主窗；没有详情尺寸变化。源码明确允许详情缩放，最小720×560，无最大尺寸、比例锁或拒绝回调，未发现程序禁止缩放。
+After the user replied "resized", the separate report `manual-resize-verification.json` and the fixed `manual-resize-native-snapshot.jsonl` confirmed that the main window passed. For details, only three activations at 08:23:20/22/35 were recorded, all 800×712 with 53 checks and 0 failures, followed by a click near the top bar and a return to the main window; the details size did not change. The source code explicitly allows resizing details, minimum 720×560, with no maximum size, aspect lock or refusing callback; nothing was found in the program that forbids resizing.
 
-主窗口后续截屏09/10为台前调度倾斜缩略图，不是合格的布局截图，已保留但排除通过记录。Raise未恢复完整画面，点缩略图返回windowNotFoundAtPosition。重新打开详情后12/13仍为倾斜缩略图；正常app-switch快捷键未恢复截图。不改变系统台前调度/安全设置。原始01—08完整窗口图及原生日志保留。
+The later main window screenshots 09/10 are tilted Stage Manager thumbnails, not acceptable layout screenshots; they are kept but excluded from the pass record. Raise did not restore the full view, and clicking the thumbnail returned windowNotFoundAtPosition. After details was reopened, 12/13 were still tilted thumbnails; the normal app-switch shortcut did not restore the screenshots. System Stage Manager/security settings are not changed. The original full-window images 01–08 and the native logs are kept.
 
-已向用户发出第二个、仅详情窗口的补证：将“模型成员 · 03-MLX 完整目录”置前，从窗口最外侧右下角缓慢拖大/拖小，使宽高都变化并保持打开。此项仍待回复及原生日志，不能开始更新安装包。当前剩余是详情实测与合格截图，不需要再重复主窗口手动操作或MLX搬运。
+A second request for supplementary evidence, for the details window only, was sent to the user: bring "Model members · 03-MLX 完整目录" to the front, slowly drag the outermost bottom-right corner of the window larger/smaller so that both width and height change, and keep it open. This item is still waiting for a reply and native logs, so updating the install package cannot start. What remains now is the details test and acceptable screenshots; there is no need to repeat the manual main-window action or the MLX move.
 
-## 第二次手动回执后的最终缩放结论
+## Final resizing conclusion after the second manual reply
 
-2026-11-15 08:36:51—53 UTC，用户实际操作详情窗口1447，88个实时尺寸样本、100个原生drag事件。前后表头三列真实12pt半粗、18个成员单元格12pt，四边/按钮/列宽与六成员空间独立69项检查全部通过。中间样本只测尺寸，不宣称逐帧完整字体审计；实际最小高度594，不冒称手动到达560。三档最小布局另有AppKit实际渲染证据。第二次回执后截图14仍是台前调度缩略图，排除布局截图；有效完整窗口01/07保留原候选身份。
+2026-11-15 08:36:51–53 UTC, the user actually operated details window 1447: 88 real-time size samples, 100 native drag events. Before and after, the three header columns were really 12pt semibold and the 18 member cells 12pt, and the separate 69 checks of the four edges/buttons/column widths and the six-member space all passed. The intermediate samples measure size only, so there is no claim of a full per-frame font audit; the real minimum height was 594, with no false claim of manually reaching 560. The minimum layouts of the three sizes have separate real AppKit rendering evidence. After the second reply, screenshot 14 was still a Stage Manager thumbnail and is excluded as a layout screenshot; the valid full windows 01/07 keep the original candidate identity.
 
-本轮主11个+详情88个原生连续缩放、候选MLX往返已完成。A06整体的其他起点/同侧/缺片独立鼠标项、完整A21大文件响应以及真实NAS/删除缺口仍按逐项表保留，不能由这次子项PASS关闭。
+In this round, native continuous resizing of the main window (11) and details (88) and the candidate's MLX round trip are done. The other A06 items as a whole (separate mouse items for other starting points/same side/missing shards), the full A21 large-file responsiveness, and the real NAS/deletion gaps stay as in the item-by-item table, and cannot be closed by this sub-item PASS.
 
-正式版安装补证：15-installed-main.jpg、16-installed-members.jpg为完整真实窗口图，原生6211/53检查0失败。候选截图14无效不影响这两张新安装图的独立绑定；installed-desktop-verification.json固定执行文件、路径、PID及截图/AX/原生日志哈希。
+Supplementary evidence for installing the final version: 15-installed-main.jpg and 16-installed-members.jpg are full real window images, with native 6211/53 checks and 0 failures. The invalid candidate screenshot 14 does not affect the separate binding of these two new installation images; installed-desktop-verification.json fixes the executable, path, PID and the hashes of the screenshots/AX/native logs.

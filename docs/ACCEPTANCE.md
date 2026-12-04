@@ -1,77 +1,77 @@
-# 当前逐项验收（0.10.2）
+# Current item-by-item acceptance (0.10.2)
 
-> 2026-11-23：`evidence/` 和 `experiments/` 不再放在公开仓库里，表中“证据”一列的文件只保存在作者本机。
+> 2026-11-23: `evidence/` and `experiments/` are no longer kept in the public repository; the files in the "Evidence" column of the table are only kept on the author's own machine.
 
-> 2026-11-16：证据截图已从仓库和历史中删除（画面上有本机路径）。下表和各 `evidence/ui-*/README.md` 里提到的图片编号只作为当时做过哪些检查的文字记录，图片本身不再提供；JSON 和日志证据保留。
+> 2026-11-16: the evidence screenshots were deleted from the repository and its history (the images showed local paths). The image numbers mentioned in the table below and in each `evidence/ui-*/README.md` only serve as a written record of which checks were done at the time; the images themselves are no longer provided. JSON and log evidence are kept.
 
-**23 PASS / 0 FAIL / 0 BLOCKED；B01–B03 NOT TESTED（按约定不做）。** 更新于 2026-11-16。验收定义见 `03_ACCEPTANCE.txt`。
+**23 PASS / 0 FAIL / 0 BLOCKED; B01–B03 NOT TESTED (not done, as agreed).** Updated 2026-11-16. For the acceptance definitions see `03_ACCEPTANCE.txt`.
 
-0.3.0 重做了界面并改了传输管线，所以搬运相关的项都在真实 NAS 的 SSD 共享上重新跑过：引擎 26 项（`nas-040-fast.json`，默认快速复核；`nas-031-strict.json`，严格复核，均为 0.3.1 最终代码）和界面操作（`ui-0.3.0/README.md`，以及 0.3.1 补做的 `ui-0.3.1/README.md`）。全部使用合成数据。0.6.4 在真实 NAS 上重跑了引擎 26 项（`nas-064-fast.json`，全过），并确认了 NAS 删除的两种设置。“沿用”表示该项逻辑本版未改动，引用旧证据。
+0.3.0 redid the interface and changed the transfer pipeline, so all move-related items were run again on the SSD share of the real NAS: the 26 engine items (`nas-040-fast.json`, default fast recheck; `nas-031-strict.json`, strict recheck, both on the final 0.3.1 code) and the interface operations (`ui-0.3.0/README.md`, plus `ui-0.3.1/README.md`, added for 0.3.1). All with synthetic data. 0.6.4 reran the 26 engine items on the real NAS (`nas-064-fast.json`, all passed) and confirmed both NAS deletion settings. "Carried over" means the logic for that item did not change in this version and older evidence is cited.
 
-0.4.0 把界面换成了模块架（上层 Mac、下层 NAS，模块可拖动），传输引擎没有改。引擎 26 项在 0.4.0 构建上重跑（`nas-040-fast.json`，默认快速复核）；严格复核沿用 0.3.1 的 `nas-031-strict.json`。界面相关的项在新界面上重做，见 `ui-0.4.0/README.md`；没有重做的项在表里写明沿用哪一版。
+0.4.0 changed the interface to a module shelf (Mac on the upper tier, NAS on the lower tier, modules can be dragged); the transfer engine did not change. The 26 engine items were rerun on the 0.4.0 build (`nas-040-fast.json`, default fast recheck); the strict recheck carries over `nas-031-strict.json` from 0.3.1. Interface-related items were redone on the new interface, see `ui-0.4.0/README.md`; for items that were not redone, the table says which version they carry over from.
 
-| 编号 | 状态 | 本版本情况 | 证据 |
+| ID | Status | In this version | Evidence |
 |---|---|---|---|
-| A01 | PASS | 本机按文档构建。默认配置首次启动、通过系统选择框选 Mac 库和 NAS 目录，两层正常列出模块。干净源码构建和归档核验见 A23。 | `ui-0.4.0/README.md`（01、02） |
-| A02 | PASS | 退出重开恢复两侧目录和任务并自动重连、卸载后未连接、重新挂载后自动恢复：逻辑未改，沿用 0.3.0 在真实 NAS 上的记录。0.4.0 新界面的离线外观在本地夹具上确认（模块变灰、禁止操作）。 | `ui-0.3.0/README.md`（09、11、12）；`ui-0.4.0/`（11）；`RemoteLocationTests.swift` |
-| A03 | PASS | 沿用 0.1.6 证据；本版真实 NAS 上 5 种包的成员清单和大小核对一致。 | `acceptance-status-0.1.6.json`；`nas-040-fast.json` |
-| A04 | PASS | 本版真实 NAS 上缺片包被拒绝，两侧无变化；界面上缺片卡片的“移到”“删除”禁用。 | `nas-040-fast.json`；`ui-0.3.0/`（13） |
-| A05 | PASS | 模块架界面：浅色和深色底色、306 个模块、最小窗口 1200×780 下模块等高、长名两行省略、无重叠；包多的一层自动多占高度。 | `ui-0.4.0/README.md`（09、10、12） |
-| A06 | PASS | 模块架界面真实鼠标拖拽：Mac 层→NAS 层、NAS 层→Mac 层；拖入时目标层高亮并显示将要执行的移动。同侧拖拽无动作的判断未改，沿用 0.3.0。 | `ui-0.4.0/README.md`（03、05）；`ui-0.3.0/README.md` |
-| A07 | PASS | 本版真实 NAS 往返后路径无嵌套，内容、大小、修改时间一致。 | `nas-040-fast.json` |
-| A08 | PASS | 真实 NAS 双向整包移动、发布、清源通过（引擎 26 项）。模块架界面上拖拽和按钮搬运五分片、MLX 目录、1.07 GB 大文件包，NAS 上 13 个文件的哈希独立核对一致。 | `nas-040-fast.json`；`nas-031-strict.json`；`ui-0.4.0/README.md` |
-| A09 | PASS | 本版真实 NAS：注入空间不足被拒并给出原因；注入写入失败后源保留、未发布，重试完成。界面上真实断网导致的 I/O 失败同样可重试。 | `nas-040-fast.json`；`ui-0.3.0/`（11、12） |
-| A10 | PASS | 本版真实 NAS：暂存文件被改成等长的错误内容，SHA-256 读回发现，未发布，源保留。校验读回绕过本机缓存。 | `nas-040-fast.json` |
-| A11 | PASS | 本版真实 NAS：复制后源被修改、源包里新增文件，任务都停止，源保留，未发布。 | `nas-040-fast.json`；`FastRecheckTests.swift` |
-| A12 | PASS | 本版真实 NAS 上同名目标不合并不覆盖；界面上同名冲突停在预检、改名后以新目录名发布，已有目录未动；发布时刻竞争有单元测试。 | `nas-040-fast.json`；`ui-0.3.1/`（02、03、06） |
-| A13 | PASS | 真实 NAS：引擎暂停后新进程继续完成；模块架界面上大文件校验阶段暂停、继续后完成。 | `nas-040-fast.json`；`ui-0.4.0/`（04、05） |
-| A14 | PASS | 本版真实 NAS：上传中取消（引擎和界面各一次），源完整，自己的暂存被清掉，NAS 其他内容不变。 | `nas-040-fast.json`；`ui-0.3.1/`（04、05） |
-| A15 | PASS | 真实 NAS：上传中强制卸载，任务失败可重试、源完整；重新挂载后重试完成、哈希一致。换挂载点后重试被拒，重新选择目录后识别为同一个库并续传完成；原路径换成本地假目录时显示未连接、假模型不列出、无写入（自定义挂载点上做）。 | `ui-0.3.0/README.md`（11、12）；`ui-0.3.1/README.md`（07–11） |
-| A16 | PASS | 本版真实 NAS：发布中途退出和发布后退出，新进程恢复完成；恢复已发布任务时目标和源都先完整哈希再清源。 | `nas-040-fast.json` |
-| A17 | PASS | 本版真实 NAS 作为源，清理部分成员后失败，目标保留，重试完成。 | `nas-040-fast.json` |
-| A18 | PASS | 模块架界面上 NAS 永久删除（确认框后）只删所选包。Mac 侧删除进废纸篓的逻辑未改，沿用 0.3.0。引擎级真实 NAS 删除通过。 | `ui-0.4.0/README.md`（06、07）；`ui-0.3.0/README.md`（15）；`nas-040-fast.json` |
-| A19 | PASS | 沿用 0.1.4 证据。 | `acceptance-status-0.1.6.json` |
-| A20 | PASS | 本版真实 NAS 往返后修改时间保留。 | `nas-040-fast.json` |
-| A21 | PASS | 传输期间搜索、滚动、打开成员详情、暂停均即时响应。速度：本地 4 GiB 整包 9.5 秒降到 2.9 秒；真实 NAS 1 GiB 下载 8.1→6.0 秒、上传 14.3→12.5 秒；界面上 3.22 GB 上传复制阶段约 175–190 MB/s，接近当时链路上限。 | `perf-0.3.0.json`；`ui-0.3.0/`（04–08） |
-| A22 | PASS | 沿用。 | `acceptance-status-0.1.6.json` |
-| A23 | PASS | A01–A22 全部 PASS；0.9.0 安装包和源码包的归档核验、离线干净构建、签名与许可检查通过（含应用内命令行 `Contents/Helpers/modelshelf` 的架构、签名、版本和重建一致性）；单元测试 211 项全过。 | `delivery-verification-090.json` |
-| B01–B03 | NOT TESTED | 按约定不做。 | — |
+| A01 | PASS | Built on this machine following the documentation. First launch with the default configuration, choosing the Mac library and the NAS folder through the system picker; both tiers list modules normally. For the clean source build and archive check see A23. | `ui-0.4.0/README.md` (01, 02) |
+| A02 | PASS | Quitting and reopening restores both folders and tasks and reconnects automatically; not connected after unmounting; recovers automatically after remounting: logic unchanged, carried over from the 0.3.0 record on the real NAS. The offline look of the new 0.4.0 interface was confirmed on local fixtures (modules greyed out, operations disabled). | `ui-0.3.0/README.md` (09, 11, 12); `ui-0.4.0/` (11); `RemoteLocationTests.swift` |
+| A03 | PASS | Carries over 0.1.6 evidence; in this version the member lists and sizes of 5 kinds of packages on the real NAS were checked and match. | `acceptance-status-0.1.6.json`; `nas-040-fast.json` |
+| A04 | PASS | In this version a package with missing shards is refused on the real NAS and neither side changes; in the interface, "Move to" and "Delete" on a card with missing shards are disabled. | `nas-040-fast.json`; `ui-0.3.0/` (13) |
+| A05 | PASS | Module shelf interface: light and dark backgrounds, 306 modules; at the minimum window 1200×780, modules have equal height, long names are truncated after two lines, no overlap; the tier with more packages automatically takes more height. | `ui-0.4.0/README.md` (09, 10, 12) |
+| A06 | PASS | Real mouse dragging in the module shelf interface: Mac tier → NAS tier, NAS tier → Mac tier; while dragging in, the target tier is highlighted and shows the move that will happen. The check that a same-side drag does nothing did not change; carried over from 0.3.0. | `ui-0.4.0/README.md` (03, 05); `ui-0.3.0/README.md` |
+| A07 | PASS | In this version, after a round trip on the real NAS, paths have no nesting, and content, size and modification time match. | `nas-040-fast.json` |
+| A08 | PASS | Two-way whole-package move, publish and source cleanup on the real NAS passed (26 engine items). In the module shelf interface, five shards, an MLX folder and a 1.07 GB large-file package were moved by dragging and by button, and the hashes of the 13 files on the NAS were checked independently and match. | `nas-040-fast.json`; `nas-031-strict.json`; `ui-0.4.0/README.md` |
+| A09 | PASS | In this version on the real NAS: injected lack of space is refused with a reason; after an injected write failure the source is kept, nothing is published, and a retry finishes. In the interface, I/O failures caused by a real network disconnect can also be retried. | `nas-040-fast.json`; `ui-0.3.0/` (11, 12) |
+| A10 | PASS | In this version on the real NAS: a staging file was changed to wrong content of the same length; the SHA-256 read-back found it, nothing was published, the source was kept. The verification read-back bypasses the local cache. | `nas-040-fast.json` |
+| A11 | PASS | In this version on the real NAS: when the source is modified after copying, or a new file is added to the source package, the task stops, the source is kept, and nothing is published. | `nas-040-fast.json`; `FastRecheckTests.swift` |
+| A12 | PASS | In this version on the real NAS, a target with the same name is neither merged nor overwritten; in the interface, a name conflict stops at preflight, and after renaming it is published under the new folder name, with the existing folder untouched; the race at publish time has a unit test. | `nas-040-fast.json`; `ui-0.3.1/` (02, 03, 06) |
+| A13 | PASS | Real NAS: after the engine pauses, a new process continues and finishes; in the module shelf interface, pausing during the verification stage of a large file and then continuing finishes. | `nas-040-fast.json`; `ui-0.4.0/` (04, 05) |
+| A14 | PASS | In this version on the real NAS: cancel during upload (once in the engine, once in the interface); the source is complete, its own staging is cleaned up, other NAS content is unchanged. | `nas-040-fast.json`; `ui-0.3.1/` (04, 05) |
+| A15 | PASS | Real NAS: forced unmount during upload; the task fails and can be retried, the source is complete; after remounting, the retry finishes and the hashes match. After changing the mount point the retry is refused; after choosing the folder again it is recognized as the same library and the transfer continues to the end; when the original path is replaced by a fake local folder, it shows not connected, fake models are not listed, and nothing is written (done on a custom mount point). | `ui-0.3.0/README.md` (11, 12); `ui-0.3.1/README.md` (07–11) |
+| A16 | PASS | In this version on the real NAS: exiting midway through publishing and after publishing, a new process recovers and finishes; when recovering a published task, both target and source are fully hashed before source cleanup. | `nas-040-fast.json` |
+| A17 | PASS | In this version, with the real NAS as the source, cleanup fails after removing some members; the target is kept and a retry finishes. | `nas-040-fast.json` |
+| A18 | PASS | In the module shelf interface, NAS permanent deletion (after the confirmation dialog) only deletes the selected package. The logic of Mac-side deletion to the Trash did not change; carried over from 0.3.0. Engine-level real NAS deletion passed. | `ui-0.4.0/README.md` (06, 07); `ui-0.3.0/README.md` (15); `nas-040-fast.json` |
+| A19 | PASS | Carries over 0.1.4 evidence. | `acceptance-status-0.1.6.json` |
+| A20 | PASS | In this version, modification times are kept after a round trip on the real NAS. | `nas-040-fast.json` |
+| A21 | PASS | During transfers, search, scrolling, opening member details and pausing all respond immediately. Speed: a local 4 GiB whole package dropped from 9.5 seconds to 2.9 seconds; real NAS 1 GiB download 8.1→6.0 seconds, upload 14.3→12.5 seconds; in the interface, the copy stage of a 3.22 GB upload ran at about 175–190 MB/s, close to the link limit at the time. | `perf-0.3.0.json`; `ui-0.3.0/` (04–08) |
+| A22 | PASS | Carried over. | `acceptance-status-0.1.6.json` |
+| A23 | PASS | A01–A22 all PASS; for the 0.9.0 install package and source package, the archive check, offline clean build, signing and license checks passed (including the architecture, signature, version and rebuild consistency of the in-app command line `Contents/Helpers/modelshelf`); all 211 unit tests passed. | `delivery-verification-090.json` |
+| B01–B03 | NOT TESTED | Not done, as agreed. | — |
 
-## 0.9.0 新增：AI 工具接口（不在 A01–A23 内）
+## New in 0.9.0: AI tool interface (not part of A01–A23)
 
-范围见 `PROJECT_SPEC.md` 2026-11-28 一条，设计与验证见 `AI_INTEGRATION.md`。
+Scope: see the 2026-11-28 entry in `PROJECT_SPEC.md`; design and verification: see `AI_INTEGRATION.md`.
 
-| 项 | 结果 | 说明 |
+| Item | Result | Notes |
 | --- | --- | --- |
-| AI01 本机接口与权限 | PASS | 集成测试：socket 0600、核对对方用户、关闭/只能查看/可以搬回/两边都可以四级权限、协议版本、客户端中途断开不影响应用。 |
-| AI02 按需取回 | PASS | 集成测试和打包后的应用：路径（含模型里的文件、工作目录相对路径）取回到原位置，再次请求为已在；路径不在、正在搬到 NAS、空间下限、同一模型两个路径只建一个任务。 |
-| AI03 搬到 NAS 需确认 | PASS | 集成测试：拒绝、超时、允许三种结果；目的地同名时不询问；不能取消用户发起的任务。确认面板本身没有在用户屏幕上实测（会弹到用户正在用的屏幕上）。 |
-| AI04 命令行与 MCP | PASS | 打包后的应用用独立配置目录：自动后台启动、残留 socket、各命令退出码（0/4/7 等）、MCP 脚本会话。 |
-| AI05 Claude Code 插件 | PASS | `claude plugin validate` 通过；本机 Claude Code 2.1.332 用 `--plugin-dir` 临时加载跑三次真实会话：MCP 连接与 10 个工具、执行前钩子阻止并给出取回命令、执行失败后钩子提示、Claude 用 `ensure_local` 取回后重跑成功。没有装进用户自己的 Claude Code。 |
-| AI06 真实 NAS | NOT TESTED | 接口只调用已有的搬运路径，搬运本身的真实 NAS 回归沿用 A 项；AI 发起的取回没有在真实 NAS 上单独跑。 |
+| AI01 Local interface and permissions | PASS | Integration tests: socket 0600, checking the peer user, the four permission levels Off / Look only / Bring back / Both ways, protocol version, a client disconnecting midway does not affect the app. |
+| AI02 Bringing back on demand | PASS | Integration tests and the packaged app: paths (including files inside a model and paths relative to the working folder) are brought back to the original location, and a second request reports it is already there; path not found, currently moving to the NAS, space floor, two paths of the same model create only one task. |
+| AI03 Moving to the NAS needs confirmation | PASS | Integration tests: three outcomes, deny, timeout and allow; no question when the destination has the same name; tasks the user started cannot be cancelled. The confirmation panel itself was not tested on the user's screen (it would pop up on the screen the user is working on). |
+| AI04 Command line and MCP | PASS | The packaged app with a separate configuration folder: automatic background launch, leftover socket, the exit code of each command (0/4/7 etc.), MCP script session. |
+| AI05 Claude Code plugin | PASS | `claude plugin validate` passes; on this machine, Claude Code 2.1.332 loaded it temporarily with `--plugin-dir` and ran three real sessions: MCP connection and 10 tools, the pre-execution hook blocks and gives the bring-back command, the post-failure hook gives a hint, Claude brings the model back with `ensure_local` and reruns successfully. Not installed into the user's own Claude Code. |
+| AI06 Real NAS | NOT TESTED | The interface only calls the existing move paths, and the real NAS regression for moving itself carries over from the A items; bring-backs started by AI were not run separately on the real NAS. |
 
-## 0.10.0 新增：NAS 副本保留与升级建议（不在 A01–A23 内）
+## New in 0.10.0: keeping NAS copies and upgrade advice (not part of A01–A23)
 
-范围见 `PROJECT_SPEC.md` 2026-11-28 第二条，设计、规则与评审见 `UPDATES_AND_COPIES.md`。
+Scope: see the second 2026-11-28 entry in `PROJECT_SPEC.md`; design, rules and review: see `UPDATES_AND_COPIES.md`.
 
-| 项 | 结果 | 说明 |
+| Item | Result | Notes |
 | --- | --- | --- |
-| U01 搬回时保留 NAS 副本 | PASS | `CopiesTests`（本地两个文件夹、真实文件）：保留后两边都在、记录写入、设置为删除时照旧删除、空间充裕的判断；打包后的应用端到端取回后 NAS 上的文件保留、`copies.json` 有记录。 |
-| U02 放回 NAS 只删 Mac 上的 | PASS | `CopiesTests`：两种校验模式；NAS 上那份内容坏了但大小和时间没变时被读出来、Mac 上的不删；Mac 上的原地改了内容不删；运行前和运行中取消都放回原处；崩溃后继续不删 NAS 上的原文件。 |
-| U03 记录的维护 | PASS | `CopiesTests`：大小变了删除记录并按同名处理；只有时间变了时「核对两边」一致就恢复、内容不同就删除记录；改名后移动取消保留；写记录前退出时下次启动补写。 |
-| U04 删除 NAS 上的重复 | PASS | `CopiesTests`：先核对 Mac 上的，再删 NAS 上的，Mac 上的保留。 |
-| U05 更新检查与建议规则 | PASS | `UpdateTests`（Hugging Face 的回答用表格模拟）：名字和版本、下载记录（含过期记录、散放文件）、只用模型卡里的名字、新提交、只改说明、同仓库新文件、401/403/gated、分支、没有记录时的 blob 和大小、429、同格式权重大小、建议分档、下载命令、采样日。 |
-| U06 AI 接口 | PASS | `ControlIntegrationTests`：`advice`（检查关闭时 `updates_off` 并附本机信息、按名字筛选）、`set_source`（名字不对、模型不存在、仓库不存在、核实）；打包后命令行 `advice`、`source` 跑通。 |
-| U07 真实 Hugging Face | PASS（有限） | 打包后的应用对合成模型设置公开仓库 `openai-community/gpt2` 为来源，真实请求了一次 huggingface.co：文件清单、日期、大小解析正确，建议为「可以考虑」（来源未核实、上游少了文件不给命令）。没有对用户自己的模型联网检查。 |
-| U08 界面 | NOT TESTED | 更新窗口、设置两节、卡片标记、NAS 一栏的重复按钮、详情里的「设置来源…」「核对两边」只编译和代码检查过，没有在屏幕上看过。 |
-| U09 真实 NAS | NOT TESTED | 保留、释放、删除重复没有在真实 NAS 上跑；它们只调用已有的搬运和删除路径，那部分的真实 NAS 回归沿用 A 项。 |
+| U01 Keep the NAS copy when bringing back | PASS | `CopiesTests` (two local folders, real files): after keeping, both sides exist and the record is written; when the setting is delete, it deletes as before; the check for plenty of space. In the packaged app, after an end-to-end bring-back the files on the NAS are kept and `copies.json` has a record. |
+| U02 Putting back on the NAS only deletes the Mac one | PASS | `CopiesTests`: both verification modes; when the NAS copy's content is damaged but its size and time are unchanged, reading finds it and the Mac copy is not deleted; if the Mac copy was changed in place, it is not deleted; cancelling before and during the run puts things back where they were; continuing after a crash does not delete the original files on the NAS. |
+| U03 Record maintenance | PASS | `CopiesTests`: when the size changed, the record is deleted and it is handled as a same-name case; when only the time changed, "Check Both Sides" restores the record if the two match and deletes the record if the content differs; after a rename, the move drops the keep; if the app exits before writing the record, it is written at the next launch. |
+| U04 Deleting duplicates on the NAS | PASS | `CopiesTests`: the Mac copy is checked first, then the NAS copy is deleted, and the Mac copy is kept. |
+| U05 Update check and advice rules | PASS | `UpdateTests` (Hugging Face answers simulated with tables): names and versions, download records (including expired records and loose files), only using the name from the model card, new commits, only the description changed, new files in the same repository, 401/403/gated, branches, blob and size when there is no record, 429, weight size in the same format, advice levels, download command, sampling day. |
+| U06 AI interface | PASS | `ControlIntegrationTests`: `advice` (`updates_off` with local machine info when checking is off, filtering by name), `set_source` (wrong name, model does not exist, repository does not exist, confirming); in the packaged app the command line `advice` and `source` work. |
+| U07 Real Hugging Face | PASS (limited) | The packaged app set the public repository `openai-community/gpt2` as the source of a synthetic model and made one real request to huggingface.co: the file list, dates and sizes were parsed correctly, and the advice was "Worth a look" (the source is not confirmed, and no command is given when upstream has fewer files). No online check was done for the user's own models. |
+| U08 Interface | NOT TESTED | The update window, the two Settings sections, card badges, the duplicates button in the NAS column, and "Set Source…" and "Check Both Sides" in details were only compiled and code-reviewed, not looked at on screen. |
+| U09 Real NAS | NOT TESTED | Keeping, releasing and deleting duplicates were not run on the real NAS; they only call the existing move and delete paths, and the real NAS regression for those carries over from the A items. |
 
-## 0.10.1–0.10.2 修复：设备号
+## Fixes in 0.10.1–0.10.2: device numbers
 
-| 项 | 结果 | 说明 |
+| Item | Result | Notes |
 | --- | --- | --- |
-| R01 系统更新后 Mac 库仍能认出 | PASS | `RenumberedDiskTests`：记下卷 UUID；保存的设备号不同、UUID 相同或旧记录没有 UUID 时仍是同一个库，UUID 不同、文件夹编号或挂载点不同时不认；应用启动后上线并把现在的设备号和 UUID 存回，库 id 不变。用户这台 Mac 升级到 macOS 27.2 后 Mac 一栏显示「未连接或库身份已变化」，装上 0.10.1 后同一份配置显示「已连接 · 11 个模型」。全部 246 项测试通过。 |
-| R02 重启前没做完的任务 | PASS（0.10.2） | `RenumberedDiskTests`：复制中、校验完、发布后、清理中四处中断，把任务里所有设备号改掉（一半同时去掉卷 UUID，模拟旧任务），新进程继续，两种校验模式都完成，NAS 上的内容与原文件 SHA-256 一致，Mac 上的删除。删除到废纸篓的记录改掉设备号后仍能放回。把设备号加回比较时这两项失败。 |
-| R03 库里挂载的别的卷 | PASS | `RenumberedDiskTests`：用 `hdiutil` 把一个磁盘映像挂到库里的文件夹，扫描时它是一个不能搬的模型、没有成员、写明挂载点；同一分类文件夹里的其他模型不受影响。挂到任务临时目录里时，清理停下，映像里的文件保留。 |
-| R04 外接磁盘换了节点名 | PASS | `RenumberedDiskTests`：保存的来源是另一个 `/dev/disk…`、UUID 相同时仍是同一个库；来源换成 SMB 地址时不认；没有 UUID 时节点名不同不认。A15「模拟 SMB 元数据不能授权本地目录」仍通过。 |
-| R05 正在使用的模型 | PASS | `RenumberedDiskTests`：包里记的设备号是旧的，`tail -f` 占用其中的文件，搬运前的检查和后台检查都认出 `tail`。 |
+| R01 The Mac library is still recognized after a system update | PASS | `RenumberedDiskTests`: the volume UUID is recorded; when the saved device number differs and the UUID is the same, or an old record has no UUID, it is still the same library; when the UUID differs, or the folder number or mount point differs, it is not recognized; after the app starts, the library comes online, the current device number and UUID are saved back, and the library id does not change. After the user's Mac was upgraded to macOS 27.2, the Mac column showed "Not connected or library identity changed"; after installing 0.10.1, the same configuration showed "Connected · 11 models". All 246 tests passed. |
+| R02 Tasks not finished before a restart | PASS (0.10.2) | `RenumberedDiskTests`: interrupted at four points (during copy, after verification, after publishing, during cleanup), all device numbers in the task were changed (half of them also had the volume UUID removed, to simulate old tasks), a new process continued, both verification modes finished, the content on the NAS matches the original files by SHA-256, and the Mac copy was deleted. Records of deletion to the Trash can still be put back after their device numbers are changed. When device numbers are added back into the comparison, these two items fail. |
+| R03 Other volumes mounted inside the library | PASS | `RenumberedDiskTests`: a disk image is mounted with `hdiutil` on a folder in the library; when scanning, it is a model that cannot be moved, has no members and names the mount point; other models in the same category folder are not affected. When it is mounted inside a task's staging folder, cleanup stops and the files in the image are kept. |
+| R04 External disk with a new node name | PASS | `RenumberedDiskTests`: when the saved source is another `/dev/disk…` and the UUID is the same, it is still the same library; when the source changes to an SMB address, it is not recognized; without a UUID, a different node name is not recognized. A15 "simulated SMB metadata cannot authorize a local folder" still passes. |
+| R05 Models in use | PASS | `RenumberedDiskTests`: the device number recorded in the package is old, `tail -f` holds one of its files, and both the check before a move and the background check recognize `tail`. |

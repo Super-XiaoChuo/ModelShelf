@@ -1,9 +1,9 @@
-# 0.1.6 实际 AppKit 布局与渲染
+# 0.1.6 real AppKit layout and rendering
 
-**PASS_APPKIT_LAYOUT_ONLY；屏幕截图/鼠标验收仍未完成。** 实际0.1.6 .app进程已打开，扫描305张Mac卡和1张右侧卡，在最小外框1200×780、默认内容1440×960、放大内容1800×1100实际切换；成员详情也切换三档。6张实际视图渲染及几何记录在 `evidence/ui-0.1.6/`，全部尺寸、字体、文字起点、任务行和四边检查通过。
+**PASS_APPKIT_LAYOUT_ONLY; screenshot/mouse acceptance is still not done.** A real 0.1.6 .app process was opened, scanned 305 Mac cards and 1 card on the right side, and was actually switched between minimum frame 1200×780, default content 1440×960 and large content 1800×1100; member details was also switched through the three sizes. 6 real view renderings and geometry records are in `evidence/ui-0.1.6/`, and all checks of sizes, fonts, text starting points, task rows and the four edges passed.
 
-图片由NSView真实缓存与窗口实际背景合成，明确不是桌面合成器屏幕截图。任务行来自真实APFS复制并在发布前退出后的journal，显示暂停/已复制171bytes/未清源，不是模拟进行中的传输。未操作真实NAS、鼠标拖拽、连续拖边、搜索或滚动；相应A05/A06/A21/A23仍保留缺口。没有把右侧本地APFS当NAS实测。
+The images are composed from the real NSView cache and the window's real background, and are explicitly not desktop compositor screenshots. The task row comes from the journal of a real APFS copy that quit before publish, showing paused/171bytes copied/source not cleaned; it is not a simulated transfer in progress. No real NAS, mouse drag, continuous edge drag, search or scrolling was performed; the matching A05/A06/A21/A23 gaps remain. The local APFS on the right side was not tested as if it were a NAS.
 
-模型卡统一160pt，所有类型共用宽度与文字槽；任务行统一124pt；标题18pt、元数据13pt、状态12pt。新增未知发布只给“核对发布结果”，清源待处理给“继续清理源”；当前目标可能变化，说明不再断言它仍完整。新版动作的真实Coordinator协议行为通过；本次渲染任务为真实暂停状态，不能称全部任务状态均在屏幕验过。
+Model cards are uniformly 160pt, and all types share the same width and text slots; task rows are uniformly 124pt; title 18pt, metadata 13pt, status 12pt. A new unknown publish only offers "Check Publish Result", and pending source cleanup offers "Continue Source Cleanup"; the current target may have changed, so the explanation no longer asserts that it is still complete. The real Coordinator protocol behaviour of the new actions passed; the task in this rendering is in a real paused state, so it cannot be said that all task states were verified on screen.
 
-最初两轮成员详情导出透明背景无效，全部保留于原测试根并排除。修复仅作用于渲染器，不修改产品详情背景来掩盖问题；最终检查逐像素Alpha255及标题对比度，并目视复核。主界面、详情原始PNG均绑定本版App，哈希和PID见 summary.json/ui-evidence.json。
+The member details exports of the first two rounds had transparent backgrounds and are invalid; all are kept in the original test root and excluded. The fix applies only to the renderer, and the product's details background was not changed to hide the problem; the final check covered Alpha 255 pixel by pixel and the title contrast, plus a visual review. The original PNGs of the main interface and details are all bound to this version's App; hashes and PIDs are in summary.json/ui-evidence.json.

@@ -1,83 +1,83 @@
-# ModelShelf 0.1.5 · 本地恢复与能力门禁
+# ModelShelf 0.1.5 · local resume and capability gate
 
-**尚未完成：14 PASS / 2 FAIL / 7 BLOCKED。** 此计数包含明确列出的0.1.4历史证据；本轮执行的是**30项安全本地测试**，不是130项全量通过。真实NAS与桌面缺口保持。本轮按最新授权不连接/访问NAS、不操作桌面、不索要解锁、不读取凭据或默认私密配置、不修改权限、不执行永久删除或成功清源用例。
+**Not finished yet: 14 PASS / 2 FAIL / 7 BLOCKED.** This count includes clearly listed 0.1.4 historical evidence; what ran this round is **30 safe local tests**, not a full set of 130 passing. The real NAS and desktop gaps remain. Following the latest authorization, this round did not connect to or access the NAS, did not operate the desktop, did not ask for unlocking, did not read credentials or the default private configuration, did not change permissions, and did not run permanent delete or successful source cleanup cases.
 
-## 当前实现
+## Current implementation
 
-- **A08能力与错误**：只把明确的supported结果视为可执行；unsupported、查询unknown、权限拒绝分别给稳定代码和原因。未知能力不会开始临时复制，已发布完整目标仍保留。仍使用唯一RENAME_EXCL，没有普通rename回退。
-- **A15成员恢复**：当前成员和实际已写字节作为可选显示字段持久化；它们不授权复用或字节偏移续传。恢复先核对目录/卷身份，已完成成员重新核对源和目标SHA-256，未完成成员从零重传。旧JSON兼容；即使显示字段和总进度被改成UInt64.max，仍按实际文件重新核验。
-- **A18恢复状态**：权限拒绝、不支持、位置失效、身份/内容待核对及日志失败均持久化；保存失败仍抛错，不伪称成功，不丢失最后已提交的部分进度。恢复记录逐项区分应用移动与原路径已有内容核验。
-- **恢复入口**：设置可选择具体待恢复记录；操作前从磁盘按完整ID重新读取，过期ID不能退回另一条记录。同名记录的菜单项以representedObject存完整ID，不能按去重后菜单下标误选。取消列表或读取/恢复失败都会释放队列调度。
-- **卡片**：统一尺寸/字号代码和C不覆盖实现与0.1.4字节相同。修改了任务说明及恢复选择器，新UI没有实际运行，不能据此将A05标通过。
+- **A08 capability and errors**: only an explicit supported result is treated as executable; unsupported, query unknown and permission denied each get a stable code and reason. An unknown capability does not start a temporary copy; a complete target already published is still kept. Still uses unique RENAME_EXCL, with no fallback to a plain rename.
+- **A15 member resume**: the current member and the actually written bytes are persisted as optional display fields; they do not authorize reuse or byte-offset resume. Resume first checks the folder/volume identity; for finished members the source and target SHA-256 are checked again, and unfinished members are resent from zero. Old JSON is compatible; even if the display fields and the total progress are changed to UInt64.max, it still re-verifies against the actual files.
+- **A18 restore status**: permission denied, unsupported, location no longer valid, identity/content pending check, and log failure are all persisted; a save failure still throws, does not claim success, and does not lose the last committed partial progress. Restore records distinguish, item by item, between app moves and verification of content already at the original path.
+- **Restore entry**: Settings can choose a specific record to restore; before the action it rereads from disk by the full ID, and a stale ID cannot fall back to another record. Menu items for same-name records store the full ID in representedObject, so they cannot be wrongly chosen by menu index after de-duplication. Canceling the list or a read/restore failure both release the queue scheduling.
+- **Cards**: the uniform size/font size code and the C no-overwrite implementation are byte-identical to 0.1.4. The task description and the restore picker were changed; the new UI was not actually run, so A05 cannot be marked passed on this basis.
 
-## 已执行的本地证据
+## Local evidence run
 
-| 证据 | 结果与边界 |
+| Evidence | Result and boundary |
 |---|---|
-| `evidence/resume-v015/tests-safe-v2.log` | 30项通过：能力6、成员中断7、恢复状态12、入口5。全部夹具保留；不调用系统Trash或永久删除，不改权限。 |
-| `evidence/resume-v015/tests-safe-v1.log` | 前一轮27项通过；审查后新增3项回归，最新30项覆盖它们。不是两轮相加57项。 |
-| `evidence/resume-v015/member-process-recovery.json` | 当前Release Probe在第二成员写入4MiB后真实退出99，新进程恢复。首成员目标inode保留并重新hash后复用；第二成员重新写4MiB与128KiB尾块；完整源与payload独立SHA相同、空目录保留。发布前暂停，正式目标未创建、源未清理。不是网络断连。 |
-| `evidence/resume-v015/capability-and-probe-review.md` | 兼容候选与新Probe边界审查。源包布局/volume/spec/targetName收紧，子进程只传PATH/LANG/TMPDIR。 |
-| `evidence/resume-v015/deletion-status-review.md` | 发现并修复历史已完成记录被误说成本次核验的问题；新测试通过。 |
-| `evidence/resume-v015/recovery-entry-review.md` | 发现并修复同名菜单错配及取消/失败后队列停滞；选择ID及三种队列分支测试通过。原发现保留。 |
-| `evidence/resume-v015/build-final-reviewed.log` | 原生arm64 Release构建和ad-hoc签名通过。不能替代桌面打开。 |
-| `evidence/resume-v015/unchanged-safety-and-card-code.json` | Views、MemberDetails、生产C/H与0.1.4字节相同；静态证据，不是本版运行截图。 |
+| `evidence/resume-v015/tests-safe-v2.log` | 30 passed: capability 6, member interruption 7, restore status 12, entry 5. All fixtures kept; the system Trash and permanent delete are not called, permissions are not changed. |
+| `evidence/resume-v015/tests-safe-v1.log` | The previous round's 27 passed; after review 3 regression tests were added, and the latest 30 cover them. Not 57 from adding the two rounds. |
+| `evidence/resume-v015/member-process-recovery.json` | The current Release Probe really exited 99 after writing 4MiB of the second member, and a new process recovered. The first member's target inode was kept and reused after rehashing; the second member rewrote 4MiB and the 128KiB tail block; the full source and the payload have the same independent SHA, empty folders kept. Paused before publish; the final target was not created and the source was not cleaned. Not a network disconnect. |
+| `evidence/resume-v015/capability-and-probe-review.md` | Review of the compatibility candidates and the new Probe boundary. Source package layout/volume/spec/targetName tightened; child processes are passed only PATH/LANG/TMPDIR. |
+| `evidence/resume-v015/deletion-status-review.md` | Found and fixed the problem of historical completed records being described as verified this time; the new tests pass. |
+| `evidence/resume-v015/recovery-entry-review.md` | Found and fixed same-name menu mismatches and the queue stalling after cancel/failure; the tests for choosing by ID and the three queue branches pass. The original findings are kept. |
+| `evidence/resume-v015/build-final-reviewed.log` | Native arm64 Release build and ad-hoc signing passed. Cannot replace opening on the desktop. |
+| `evidence/resume-v015/unchanged-safety-and-card-code.json` | Views, MemberDetails and the production C/H are byte-identical to 0.1.4; static evidence, not run screenshots of this version. |
 
-新夹具仅`.test-data/resume-v015/`，全部是合成数据、无推理验证。保留源、完整暂存、持久记录及替物哨兵，合计约82.6MiB。仅本任务生成的未完成part会按重传规则重建；未清理历史夹具。未创建或发布仓库。测试/构建显式子进程使用最小必要环境，不执行环境转储诊断。
+The new fixtures are only in `.test-data/resume-v015/`, all synthetic data, no inference verification. Sources, complete staging, persistent records and replacement sentinels are kept, about 82.6MiB in total. Only unfinished parts generated by this task are rebuilt under the resend rule; historical fixtures were not cleaned up. No repository was created or published. Explicit child processes for tests/builds use the minimum environment needed, and no environment-dump diagnostics are run.
 
-0.1.4的100项全量结果仍是历史基线。本轮未运行包含永久删除、权限变化或成功清源的旧用例；修改的一条旧DeletionIntent断言只编译，不声称重跑。需要全量验收时须另遵守届时授权。
+The full 0.1.4 result of 100 is still the historical baseline. This round did not run the old cases involving permanent delete, permission changes or successful source cleanup; one changed old DeletionIntent assertion was only compiled, with no claim that it was rerun. When full acceptance is needed, the authorization in effect at that time must be followed.
 
-## A08为何仍失败
+## Why A08 still fails
 
-当前系统挂载接口没有已证明等价的安全目录发布后备。预检查不存在后普通rename存在竞争窗口；占位最终目录再填入会暴露未完整包；将payload再嵌套进去改变最终结构；目录不能采用普通文件硬链接发布办法。没有放行这些方案，也没有以本地支持RENAME_EXCL证明SMB支持。固定源码证据和协议/系统接口区别在`evidence/resume-v014/SMB_INTERFACE_BOUNDARY.md`。
+The current system mount interface has no safe folder-publish fallback proven equivalent. A plain rename after checking first that the target does not exist has a race window; creating the final folder first as a placeholder and then filling it exposes an incomplete package; nesting the payload inside it changes the final structure; folders cannot use the hard-link publish method of plain files. None of these approaches were allowed, and local RENAME_EXCL support was not used to prove SMB support. The fixed source evidence and the difference between the protocol and the system interface are in `evidence/resume-v014/SMB_INTERFACE_BOUNDARY.md`.
 
-本次可运行的改进是能力分类与安全拒绝，而不是SMB兼容性修复。需要系统提供可调用且有明确不覆盖语义的原语，或在确认传输/认证/身份合同后另行实现安全后端；真实验证前A08保持FAIL，A15保持BLOCKED，A18的NAS部分保持FAIL。重新登录本身不能解决这些语义缺口。
+The improvement that can run this time is capability classification and safe rejection, not an SMB compatibility fix. It needs a callable primitive from the system with clear no-overwrite semantics, or a separate safe back end built after the transfer/authentication/identity contract is confirmed; until real verification, A08 stays FAIL, A15 stays BLOCKED, and the NAS part of A18 stays FAIL. Logging in again cannot by itself solve these semantic gaps.
 
-## 逐项验收
+## Acceptance by item
 
-| 编号 | 状态 | 本轮或继承范围 | 证据（相对evidence/） |
+| ID | Status | Scope this round or inherited | Evidence (relative to evidence/) |
 |---|---|---|---|
-| A01 | BLOCKED | 0.1.5原生arm64 App/ZIP、安装解压、签名、源码SHA及19.10秒独立干净构建通过；本轮不操作桌面，实际打开未验证。 | `resume-v015/build-final-reviewed.log`、`resume-v015/local-scope.json`、`delivery-verification-local-015.json` |
-| A02 | BLOCKED | 本轮明确不访问NAS或私密配置，首次配置/重新打开/真实重连未验证。 | `resume-v015/local-scope.json` |
-| A03 | PASS | 沿用明确标注的0.1.4证据，本轮未重跑该完整验收。实际小型合成GGUF/五分片/MLX/普通包扫描，成员与附属文件清单通过；不验证推理。 | `resume-v014/tests-v3.log` |
-| A04 | PASS | 沿用明确标注的0.1.4证据，本轮未重跑该完整验收。实际最小有效头部的缺片/头不一致/索引缺失与越界阻止移动。 | `resume-v014/tests-v3.log` |
-| A05 | BLOCKED | 卡片布局和成员窗口代码保留；新增恢复选择器与逐成员状态文字。未进行新版桌面截图或布局运行验收。 | `resume-v015/recovery-entry-review.md`、`resume-v015/local-scope.json` |
-| A06 | BLOCKED | 按本轮授权不操作UI；新版双向真实拖拽仍待验，后端合成恢复不替代它。 | `resume-v015/local-scope.json` |
-| A07 | PASS | 沿用明确标注的0.1.4证据，本轮未重跑该完整验收。当前release Probe在内部APFS和独立APFS磁盘镜像卷间真实双向复制/校验/发布/清源；哈希、空目录、无重复嵌套通过。 | `cross-v014.json`、`resume-v014/tests-v3.log` |
-| A08 | FAIL | 未证明符合完整发布/不覆盖规则的SMB兼容后备。新typed能力查询和6项门禁测试明确unsupported/unknown/权限原因，保持fail closed；没有连接真实SMB。 | `resume-v015/tests-safe-v2.log`、`resume-v015/capability-and-probe-review.md`、`resume-v014/SMB_INTERFACE_BOUNDARY.md`、`smb-safety-v2.json` |
-| A09 | PASS | 沿用明确标注的0.1.4证据，本轮未重跑该完整验收。空间不足、注入I/O、实际文件权限失败；逐项核对源和目标状态。 | `resume-v014/tests-v3.log` |
-| A10 | PASS | 沿用明确标注的0.1.4证据，本轮未重跑该完整验收。同长度内容损坏经SHA发现，未发布目标且源完整。 | `resume-v014/tests-v3.log` |
-| A11 | PASS | 沿用明确标注的0.1.4证据，本轮未重跑该完整验收。源修改、替换、额外文件以及清理重试中的变化均拒绝危险操作。 | `resume-v014/tests-v3.log` |
-| A12 | PASS | 沿用明确标注的0.1.4证据，本轮未重跑该完整验收。预有/发布前晚到同名目标保持不变；新异步Coordinator改名/取消入口通过。16进程同名发布仅一赢家，15个失败源保留。 | `resume-v014/tests-v3.log`、`resume-v014/smb-rename-contract-xaqqkb9o.json`、`resume-v014/publication-review.md` |
-| A13 | PASS | 新增第二成员中断测试：首个完成成员重新哈希后复用，未完成成员从零重传。真实Probe退出99/新进程恢复后在发布前暂停，源完整；GUI暂停和成功清源沿用0.1.4历史范围。 | `resume-v015/tests-safe-v2.log`、`resume-v015/member-process-recovery.json` |
-| A14 | PASS | 沿用明确标注的0.1.4证据，本轮未重跑该完整验收。当前暂存取消、离线/排队/重复按钮恢复和发布后取消对账测试通过；真实SMB离线取消沿用0.1.0历史记录，不宣称本轮网络测试。 | `resume-v014/tests-v3.log` |
-| A15 | BLOCKED | 本地7项中断/根替物/伪SMB元数据/共享身份测试通过，真实第二成员进程中断恢复通过。全部为APFS模拟或本地进程退出；真实SMB断连与重挂仍未测试且依赖A08。 | `resume-v015/tests-safe-v2.log`、`resume-v015/member-process-recovery.json` |
-| A16 | PASS | 沿用明确标注的0.1.4证据，本轮未重跑该完整验收。release Probe发布后日志前退出99，新进程证明目标完整后只标待清源；源离线仍可只读对账，日志失败不开始清源。 | `process-v014.json`、`resume-v014/offline-publication-process.json`、`resume-v014/tests-v3.log` |
-| A17 | PASS | 沿用明确标注的0.1.4证据，本轮未重跑该完整验收。部分源已清理后退出/恢复、目标损坏/源替换与失败重试通过；完整目标保留。 | `process-v014.json`、`resume-v014/tests-v3.log` |
-| A18 | FAIL | 本地12项恢复状态和5项入口测试通过：权限/不支持/日志失败持久化、具体ID选择、手动放回核验不算App移动恢复。系统Trash/TCC与NAS永久删除仍未通过，本轮没有执行删除。 | `resume-v015/tests-safe-v2.log`、`resume-v015/deletion-status-review.md`、`resume-v015/recovery-entry-review.md`、`smb-safety-v2.json` |
-| A19 | PASS | 沿用明确标注的0.1.4证据，本轮未重跑该完整验收。中文/空格路径、重叠根、外链接、共享缓存和索引越界阻止危险操作。 | `resume-v014/tests-v3.log`、`cross-v014.json` |
-| A20 | PASS | 沿用明确标注的0.1.4证据，本轮未重跑该完整验收。大小、日期、容量和搜索扫描逻辑回归通过；不把逻辑大小或缓存吞吐当物理释放/设备带宽。 | `resume-v014/tests-v3.log` |
-| A21 | BLOCKED | 本轮仅小型合成夹具，不跑大文件性能或UI响应；0.1.4的512MiB数据保持历史身份。每成员新增日志写入后的大规模性能未测。 | `resume-v015/local-scope.json`、`performance-v014.json` |
-| A22 | PASS | 当前测试覆盖中断成员日志、旧JSON兼容、恢复问题持久化/部分进度、过期记录ID和队列解除busy；真实Probe重启通过。桌面强退沿用历史，未读取默认私密配置。 | `resume-v015/tests-safe-v2.log`、`resume-v015/member-process-recovery.json` |
-| A23 | BLOCKED | 新版App/ZIP/源码/说明与本地证据归档完成；独立构建与归档核验通过。新版运行三状态截图和安装打开未验证，不能称完整交付。 | `resume-v015/local-scope.json`、`delivery-verification-local-015.json` |
-| B01 | NOT TESTED | 沿用明确标注的0.1.4证据，本轮未重跑该完整验收。无真实10GbE链路实测 |  |
-| B02 | NOT TESTED | 沿用明确标注的0.1.4证据，本轮未重跑该完整验收。无真实雷电链路/卷实测 |  |
-| B03 | NOT TESTED | 沿用明确标注的0.1.4证据，本轮未重跑该完整验收。NFS及其他挂载协议未测试 |  |
+| A01 | BLOCKED | 0.1.5 native arm64 App/ZIP, install unzip, signing, source SHA and a 19.10-second separate clean build passed; this round did not operate the desktop, so actual opening is not verified. | `resume-v015/build-final-reviewed.log`, `resume-v015/local-scope.json`, `delivery-verification-local-015.json` |
+| A02 | BLOCKED | This round explicitly did not access the NAS or the private configuration; first-time configuration/reopen/real reconnect not verified. | `resume-v015/local-scope.json` |
+| A03 | PASS | Carries over clearly marked 0.1.4 evidence; this full acceptance was not rerun this round. Real scans of small synthetic GGUF/five-shard/MLX/plain packages, member and attached file lists passed; inference not verified. | `resume-v014/tests-v3.log` |
+| A04 | PASS | Carries over clearly marked 0.1.4 evidence; this full acceptance was not rerun this round. With a real minimal valid header, missing shards/inconsistent headers/missing index and out-of-bounds index block the move. | `resume-v014/tests-v3.log` |
+| A05 | BLOCKED | Card layout and member window code kept; a restore picker and per-member status text were added. No desktop screenshots or layout run acceptance of the new version. | `resume-v015/recovery-entry-review.md`, `resume-v015/local-scope.json` |
+| A06 | BLOCKED | Per this round's authorization the UI was not operated; real two-way drags in the new version are still to be verified, and back-end synthetic resume does not replace them. | `resume-v015/local-scope.json` |
+| A07 | PASS | Carries over clearly marked 0.1.4 evidence; this full acceptance was not rerun this round. The current release Probe really copied/verified/published/cleaned the source both ways between internal APFS and a separate APFS disk image volume; hashes, empty folders and no repeated nesting passed. | `cross-v014.json`, `resume-v014/tests-v3.log` |
+| A08 | FAIL | No SMB compatibility fallback proven to meet the full publish/no-overwrite rules. The new typed capability query and 6 gate tests clearly give unsupported/unknown/permission reasons and stay fail closed; no connection to real SMB. | `resume-v015/tests-safe-v2.log`, `resume-v015/capability-and-probe-review.md`, `resume-v014/SMB_INTERFACE_BOUNDARY.md`, `smb-safety-v2.json` |
+| A09 | PASS | Carries over clearly marked 0.1.4 evidence; this full acceptance was not rerun this round. Out of space, injected I/O, real file permission failures; source and target state checked item by item. | `resume-v014/tests-v3.log` |
+| A10 | PASS | Carries over clearly marked 0.1.4 evidence; this full acceptance was not rerun this round. Same-length content corruption is found by SHA; the target is not published and the source is complete. | `resume-v014/tests-v3.log` |
+| A11 | PASS | Carries over clearly marked 0.1.4 evidence; this full acceptance was not rerun this round. Source changes, replacement, extra files and changes during a cleanup retry all reject dangerous operations. | `resume-v014/tests-v3.log` |
+| A12 | PASS | Carries over clearly marked 0.1.4 evidence; this full acceptance was not rerun this round. Pre-existing same-name targets, and those arriving late before publish, stay unchanged; the new async Coordinator rename/cancel entry passes. Same-name publish by 16 processes has only one winner; the 15 failed sources are kept. | `resume-v014/tests-v3.log`, `resume-v014/smb-rename-contract-xaqqkb9o.json`, `resume-v014/publication-review.md` |
+| A13 | PASS | New second-member interruption test: the first finished member is reused after rehashing, the unfinished member is resent from zero. After the real Probe exited 99 and a new process recovered, it paused before publish with the source complete; GUI pause and successful source cleanup carry over the 0.1.4 historical scope. | `resume-v015/tests-safe-v2.log`, `resume-v015/member-process-recovery.json` |
+| A14 | PASS | Carries over clearly marked 0.1.4 evidence; this full acceptance was not rerun this round. The current tests for staging cancel, offline/queued/repeated-button recovery and cancel reconciliation after publish pass; real SMB offline cancel carries over the 0.1.0 historical record, with no claim of a network test this round. | `resume-v014/tests-v3.log` |
+| A15 | BLOCKED | 7 local tests for interruption/root replacement/fake SMB metadata/share identity passed, and the real second-member process interruption recovery passed. All are APFS simulations or local process exits; real SMB disconnect and remount are still not tested and depend on A08. | `resume-v015/tests-safe-v2.log`, `resume-v015/member-process-recovery.json` |
+| A16 | PASS | Carries over clearly marked 0.1.4 evidence; this full acceptance was not rerun this round. The release Probe exited 99 after publish and before the log; the new process proved the target complete and only marked pending source cleanup; with the source offline it can still reconcile read-only; a log failure does not start source cleanup. | `process-v014.json`, `resume-v014/offline-publication-process.json`, `resume-v014/tests-v3.log` |
+| A17 | PASS | Carries over clearly marked 0.1.4 evidence; this full acceptance was not rerun this round. Exit/recovery after part of the source was cleaned, target corruption/source replacement and failure retry passed; the complete target is kept. | `process-v014.json`, `resume-v014/tests-v3.log` |
+| A18 | FAIL | 12 local restore status tests and 5 entry tests passed: permission/unsupported/log failure persisted, choosing a specific ID, a manual put-back verification does not count as an App-move restore. The system Trash/TCC and NAS permanent delete still have not passed; no delete was run this round. | `resume-v015/tests-safe-v2.log`, `resume-v015/deletion-status-review.md`, `resume-v015/recovery-entry-review.md`, `smb-safety-v2.json` |
+| A19 | PASS | Carries over clearly marked 0.1.4 evidence; this full acceptance was not rerun this round. Chinese/space paths, overlapping roots, external links, shared caches and out-of-bounds index block dangerous operations. | `resume-v014/tests-v3.log`, `cross-v014.json` |
+| A20 | PASS | Carries over clearly marked 0.1.4 evidence; this full acceptance was not rerun this round. Size, date, capacity and search scan logic regression passed; logical size or cache throughput is not treated as physically freed space/device bandwidth. | `resume-v014/tests-v3.log` |
+| A21 | BLOCKED | This round had only small synthetic fixtures; no large-file performance or UI response runs; the 0.1.4 512MiB data keeps its historical identity. Large-scale performance after the new per-member log writes is not tested. | `resume-v015/local-scope.json`, `performance-v014.json` |
+| A22 | PASS | The current tests cover interrupted member logs, old JSON compatibility, persistence of recovery problems/partial progress, stale record IDs and the queue releasing busy; the real Probe restart passed. Desktop force-quit carries over the history; the default private configuration was not read. | `resume-v015/tests-safe-v2.log`, `resume-v015/member-process-recovery.json` |
+| A23 | BLOCKED | The new version's App/ZIP/source/instructions and local evidence are archived; the separate build and archive verification passed. Run screenshots of three states in the new version and opening the installed version are not verified, so it cannot be called a complete delivery. | `resume-v015/local-scope.json`, `delivery-verification-local-015.json` |
+| B01 | NOT TESTED | Carries over clearly marked 0.1.4 evidence; this full acceptance was not rerun this round. No real 10GbE link test |  |
+| B02 | NOT TESTED | Carries over clearly marked 0.1.4 evidence; this full acceptance was not rerun this round. No real Thunderbolt link/volume test |  |
+| B03 | NOT TESTED | Carries over clearly marked 0.1.4 evidence; this full acceptance was not rerun this round. NFS and other mount protocols not tested |  |
 
-## 后续人工/真实环境验收清单（本轮不执行）
+## Later manual/real-environment acceptance list (not run this round)
 
-1. **桌面A01/A05/A06/A21/A23**：具备可用桌面且获准继续后，从准确0.1.5安装副本打开；只选专用合成库。验证新恢复选择器（含同名记录）、逐成员状态、最小/默认/放大窗口、306卡、目录包/五分片双向拖拽与真实传输/主界面/成员截图。旧NAS配置可能启动系统重连，未获准时不打开该配置实例。
-2. **NAS A02/A08/A15/A18**：先解决并证明安全发布/隔离能力，再确认真实SMB及专用可写合成根；双方向目录和分片、并发同名冲突、传输中断连/换挂载点/假本地路径、部分清源恢复、隔离NAS删除分别验收。当前本地测试不得替代它们。
-3. **系统Trash/TCC A18**：仅在获准的可丢弃夹具上验证系统Trash与应用直接恢复；权限拒绝保留记录。Finder手工放回只能计作原路径核验，不算应用移动恢复。本轮无此实测。
-4. **完整回归**：本轮30项与0.1.4历史100项分开。后续如需执行包含永久删除/权限用例的全量suite，按当时明确范围进行，不能把当前selected结果标成all-tests。
+1. **Desktop A01/A05/A06/A21/A23**: once a usable desktop is available and permission to continue is given, open from the exact 0.1.5 installed copy; choose only dedicated synthetic libraries. Verify the new restore picker (including same-name records), per-member status, minimum/default/enlarged windows, 306 cards, two-way drags of folder packages/five shards, and real transfer/main window/member screenshots. The old NAS configuration may trigger a system reconnect; without permission, do not open an instance with that configuration.
+2. **NAS A02/A08/A15/A18**: first solve and prove the safe publish/isolation capability, then confirm real SMB and a dedicated writable synthetic root; accept separately two-way folders and shards, concurrent same-name conflicts, disconnect during transfer/changed mount point/fake local path, partial source cleanup recovery, and isolated NAS delete. The current local tests must not replace them.
+3. **System Trash/TCC A18**: only on approved disposable fixtures, verify the system Trash and direct restore by the app; a permission denial keeps the record. A manual Finder put-back can count only as an original-path verification, not as an App-move restore. No such real test this round.
+4. **Full regression**: this round's 30 are kept separate from the 0.1.4 historical 100. If a full suite including permanent delete/permission cases is needed later, run it within the explicit scope at that time; the current selected result cannot be marked all-tests.
 
-## 环境、性能和交付
+## Environment, performance and delivery
 
-本机Apple Silicon、macOS27.2，Swift6.4、Xcode27.1，目标macOS14+。无外部依赖；`Dependency.lock.json`锁定工具链记录。仅ad-hoc签名，未Developer ID签名/公证；macOS14运行未实测。本轮小夹具不做性能结论；0.1.4的512MiB缓存I/O数据留在原证据中。新增每成员状态会多写一次本地日志，大规模性能尚未复验。10GbE/雷电/NFS为NOT TESTED。
+This machine is Apple Silicon, macOS 27.2, Swift 6.4, Xcode 27.1, target macOS 14+. No external dependencies; `Dependency.lock.json` locks the toolchain record. Only ad-hoc signed, not Developer ID signed/notarized; running on macOS 14 not tested. This round's small fixtures give no performance conclusions; the 0.1.4 512MiB cached I/O data stays in the original evidence. The new per-member status writes the local log one more time; large-scale performance has not been re-verified. 10GbE/Thunderbolt/NFS are NOT TESTED.
 
-- App：`dist/ModelShelf.app`；安装ZIP：`dist/ModelShelf-0.1.5-arm64.zip`；源码ZIP：`dist/ModelShelf-0.1.5-source.zip`。
-- 最短安装：解压安装ZIP、双击App。当前是未完成验收的开发版；本轮没有实际打开。
-- 安全本地测试：`/bin/zsh scripts/test-local-preserving.sh`，只选择本轮允许的suite，保留夹具。
-- 构建：`./scripts/build-macos.sh`；真实本地成员退出/恢复：`python3 scripts/member-recovery-acceptance.py`，仅新建小夹具并在发布前暂停。
-- 安装ZIP解压、源码SHA、签名及19.10秒独立干净构建PASS，见`evidence/delivery-verification-local-015.json`；后续仅文档/证据更新，18个构建输入与独立构建完全一致。最终全归档CRC/SHA见`dist/DELIVERY_CHECK.json`。
-- 当前截图：无。0.1.3和0.1.1真实截图保留各自版本身份。旧App/清单存`dist/releases/0.1.4/`，旧ZIP不覆盖。
+- App: `dist/ModelShelf.app`; install ZIP: `dist/ModelShelf-0.1.5-arm64.zip`; source ZIP: `dist/ModelShelf-0.1.5-source.zip`.
+- Shortest install: unzip the install ZIP and double-click the App. It is currently a development version whose acceptance is not finished; it was not actually opened this round.
+- Safe local tests: `/bin/zsh scripts/test-local-preserving.sh`, which selects only the suites allowed this round and keeps the fixtures.
+- Build: `./scripts/build-macos.sh`; real local member exit/recovery: `python3 scripts/member-recovery-acceptance.py`, which only creates new small fixtures and pauses before publish.
+- Install ZIP unzip, source SHA, signing and a 19.10-second separate clean build PASS, see `evidence/delivery-verification-local-015.json`; afterwards only docs/evidence were updated, and the 18 build inputs are fully identical to the separate build. The final full-archive CRC/SHA is in `dist/DELIVERY_CHECK.json`.
+- Current screenshots: none. The real 0.1.3 and 0.1.1 screenshots keep their own version identities. The old App/manifests are in `dist/releases/0.1.4/`; the old ZIPs are not overwritten.

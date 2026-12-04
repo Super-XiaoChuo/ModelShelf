@@ -1,31 +1,31 @@
-# SMB 候选实验与未完成项 · 2026-11-15
+# SMB candidate experiment and unfinished items · 2026-11-15
 
-产品仍为 **0.1.5，尚未完成：14 PASS / 2 FAIL / 7 BLOCKED**。此次只新增独立实验，不修改生产后端、根 README、既有安装/源码 ZIP 或历史通过记录。
+The product is still **0.1.5, not finished yet: 14 PASS / 2 FAIL / 7 BLOCKED**. This time only a separate experiment was added; the production backend, the root README, the existing install/source ZIPs and the historical pass records were not changed.
 
-## 本次实际进展
+## Actual progress this time
 
-新实验运行 `run-a8d_hekq`：**27 tests / 0 failures / 0 errors**。包含基础发布、同名不覆盖、16 线程竞争、提交后回包丢失、延迟提交、无盲目重发、日志写入失败和身份/清单替换等。独立审查促成严格日志字段类型校验与历史对象代次记录，避免布尔/浮点混淆和对象 ID 复用误认；这些改动仅存在于 mock。
+The new experiment run `run-a8d_hekq`: **27 tests / 0 failures / 0 errors**. It covers basic publish, no overwriting of the same name, a 16-thread race, a lost reply after commit, delayed commit, no blind resend, log write failure, identity/manifest replacement and more. An independent review led to strict type checks of log fields and generation records for historical objects, to avoid confusing booleans with floats and misreading reused object IDs; these changes exist only in the mock.
 
-模型把原子不覆盖、完整内容、事务身份和可靠提交证明作为显式前提；仅有相同内容或事务标记不能认领目标。缺少任何必要证明则保留源，不自动重试发布或清理。恢复使用 JSON 字节重建客户端，并没有真实进程或服务端崩溃。并发仅为一个内存服务器上的线程，不是多个真实 SMB 客户端。
+The model treats atomic no-overwrite, complete content, transaction identity and reliable proof of commit as explicit preconditions; having the same content or a transaction marker alone cannot claim a target. If any required proof is missing, the source is kept, and publish or cleanup is not retried automatically. Recovery rebuilds the client from JSON bytes, and there was no real process or server crash. Concurrency was only threads on one in-memory server, not several real SMB clients.
 
-固定提交 `d23682238913fb822bdc6229639d9f570a5bc5d1` 的三次精确本地读取失败。补丁、调用路径、ReplaceIfExists=0、对象身份及错误语义仍为 NOT VERIFIED。已有回环服务缺发布所需 WRITE/SET_INFO；未启动服务或访问 NAS，因此实际协议验证是 NOT TESTED。可信回执及历史对象代次只是测试前提，不能假定实际 SMB 提供它们。
+Three exact local reads of the fixed commit `d23682238913fb822bdc6229639d9f570a5bc5d1` failed. The patch, call path, ReplaceIfExists=0, object identity and error semantics are still NOT VERIFIED. The existing loopback service lacks the WRITE/SET_INFO needed for publish; no service was started and no NAS was accessed, so real protocol verification is NOT TESTED. Trusted receipts and generations of historical objects are only test preconditions; it cannot be assumed that real SMB provides them.
 
-**判断：候选值得在取得固定源码后继续独立评估，但目前不足以推荐生产接入。** 最小下一步是让已授权的固定源码对象在本地可读，然后审查真实接口能提供的证明；若证明仍不足，继续安全拒绝，不能改用普通覆盖 rename。此次不扩展权限或抓取远端源码。
+**Judgement: the candidate is worth further separate evaluation once the fixed source is obtained, but for now it is not enough to recommend connecting it to production.** The smallest next step is to make the authorized fixed source objects readable locally, then review the proofs the real interface can provide; if the proofs are still not enough, keep refusing safely, and do not switch to an ordinary overwriting rename. This time permissions were not widened and remote source was not fetched.
 
-## 仍未完成的必需验收
+## Required acceptance items still unfinished
 
-| 验收 | 状态 | 仍需完成 |
+| Acceptance | Status | Still to do |
 |---|---|---|
-| A08 | FAIL | 证明并实现真实 SMB 的完整包不覆盖发布，然后完成 Mac↔NAS 双向移动、逐文件校验和安全清源。当前是产品兼容性缺口，重新登录不能解决。 |
-| A18 | FAIL | 真实 NAS 合成包删除及应用直接从系统 Trash 恢复；现有本地状态测试不能替代 TCC/真实系统验证。 |
-| A15 | BLOCKED | A08 可用后验证真实传输中断连、重挂、身份核对和恢复；本地退出/重启及此次 mock 均不替代。 |
-| A02 | BLOCKED | 当前版真实 NAS 配置、重开及重连。 |
-| A01 | BLOCKED | 从准确的 0.1.5 安装 ZIP 解压副本实际打开并核对运行身份。构建/解压/签名检查已通过。 |
-| A05 | BLOCKED | 当前版卡片统一尺寸、同类文字对齐/字号、四边布局及最小/默认/放大窗口，含新恢复选择器和状态文字的实际 UI 复核。旧版截图保留原版本身份。 |
-| A06 | BLOCKED | 当前版完整目录包和五分片的实际双向拖拽及文件结果核验。 |
-| A21 | BLOCKED | 当前版 306 卡交互、传输期间响应、大文件与新增成员日志的性能。 |
-| A23 | BLOCKED | 补当前安装版主界面、传输中、成员详情实际截图，并收齐上述证据后重新归档交付。 |
+| A08 | FAIL | Prove and implement no-overwrite publish of complete packages on real SMB, then complete Mac↔NAS two-way moves, per-file verification and safe source cleanup. This is currently a product compatibility gap; signing in again cannot solve it. |
+| A18 | FAIL | Deleting a synthetic package on a real NAS, and the app restoring directly from the system Trash; the existing local state tests cannot replace TCC/real system verification. |
+| A15 | BLOCKED | Once A08 works, verify disconnect during a real transfer, remount, identity check and resume; local quit/restart and this mock do not replace it. |
+| A02 | BLOCKED | Real NAS configuration, reopening and reconnecting for the current version. |
+| A01 | BLOCKED | Actually open a copy unzipped from the exact 0.1.5 install ZIP and check the running identity. The build/unzip/signature checks have passed. |
+| A05 | BLOCKED | Real UI recheck for the current version of uniform card size, alignment/font size of text of the same kind, layout on all four edges and minimum/default/large windows, including the new resume picker and status text. Old screenshots keep their original version identity. |
+| A06 | BLOCKED | Real two-way drags of the complete folder package and five shards for the current version, with checks of the file results. |
+| A21 | BLOCKED | Performance for the current version of the 306-card interaction, responsiveness during transfer, large files and the new member log. |
+| A23 | BLOCKED | Add real screenshots of the current installed version's main interface, during transfer, and member details, and once all the above evidence is collected, archive and deliver again. |
 
-上述 9 项是必需项。另有 10GbE、雷电、NFS（B01–B03）NOT TESTED；Developer ID 签名、公证和 macOS 14 实机运行未验证，当前为 ad-hoc 开发包。这些限制不冒充本机性能或兼容性结果。
+The 9 items above are required. In addition, 10GbE, Thunderbolt and NFS (B01–B03) are NOT TESTED; Developer ID signing, notarization and running on a real macOS 14 machine are not verified; this is currently an ad-hoc development package. These limits do not pose as performance or compatibility results of this Mac.
 
-证据入口：`evidence/smb-candidate-20261115/`；独立实验源码及复现说明：`experiments/smb_candidate/README.md`。旧版完整验收保持在 `docs/ACCEPTANCE_0.1.5.md`。本次没有访问真实 NAS、默认账户配置、凭据或真实模型，没有 UI 操作、权限变更、删除源、安装服务或公开发布。
+Evidence entry point: `evidence/smb-candidate-20261115/`; the separate experiment source and how to reproduce it: `experiments/smb_candidate/README.md`. The full acceptance of the older version stays in `docs/ACCEPTANCE_0.1.5.md`. This time no real NAS, default account configuration, credentials or real models were accessed; there were no UI actions, permission changes, source deletions, service installs or public releases.

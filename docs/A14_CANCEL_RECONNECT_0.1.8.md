@@ -1,45 +1,45 @@
-# A14/A15：第二成员断连后离线取消补证
+# A14/A15: extra evidence for offline cancel after a disconnect during the second member
 
-**本次有界批次已完成：1 个新增组合修复后 PASS；完整产品尚未完成。** 这是 0.1.8 发布后的工作树修复与独立测试二进制证据，现存 0.1.8 App/安装 ZIP/源码 ZIP 均未改，尚未包含本修复。旧20场景只做覆盖和历史哈希审查，重跑数量为0；不相加成当前候选21场景全通过。
+**This bounded batch is done: 1 new combination PASS after the fix; the full product is not finished yet.** This is evidence from a working-tree fix after the 0.1.8 release and from a separate test binary; the existing 0.1.8 App/install ZIP/source ZIP are all unchanged and do not include this fix yet. The old 20 scenarios only got a coverage and historical hash review, number rerun: 0; they are not added up into "all 21 scenarios of the current candidate pass".
 
-## 缺口与最小修复
+## Gap and minimal fix
 
-旧V3-05是在复制/校验完成后、发布前取消；未覆盖第二成员复制中途断连后离线取消、新进程同身份重连。此次真实执行发现：`TransferEngine.reconcilePublication` 在没有任何发布意图时也先连接SMB，离线异常把取消任务误写为 `publicationUnknown`。修复仅在 `Sources/ModelShelfCore/Transfer.swift:325` 增加发布证据前置判断；没有发布证据就不做发布核对，后续暂存清理离线失败仍保留 `temporaryCleanupPending`。真实 publishIntent/published/publicationUnknown/unknown/intentPersisted 均保留原只读保护。旧失败journal没有改写或自动迁移。
+The old V3-05 cancels after copy/verification has finished and before publish; it did not cover an offline cancel after a disconnect in the middle of copying the second member, followed by a reconnect with the same identity in a new process. This real run found that `TransferEngine.reconcilePublication` connects to SMB first even when there is no publish intent at all, and the offline error wrongly wrote the cancelled task as `publicationUnknown`. The fix only adds an up-front check for publish evidence in `Sources/ModelShelfCore/Transfer.swift:325`; without publish evidence there is no publish check, and a later offline failure of the staging cleanup still keeps `temporaryCleanupPending`. Real publishIntent/published/publicationUnknown/unknown/intentPersisted all keep the original read-only protection. The old failed journal was not rewritten or migrated automatically.
 
-## 实际协议证据
+## Real protocol evidence
 
-仅使用本项目小型合成上传包：第一成员64KiB，第二成员512KiB。派生fixture绑定127.0.0.1:58387，非特权临时端口，无系统共享。第二成员真实WRITE并fsync 65,536字节后关闭socket；服务同进程拒绝离线窗口内的新连接，然后通过SIGUSR1重新接收连接，ServerGUID、卷和根身份不变。
+Only this project's small synthetic upload package was used: first member 64KiB, second member 512KiB. The derived fixture bound 127.0.0.1:58387, a non-privileged ephemeral port, no system share. After a real WRITE and fsync of 65,536 bytes for the second member, the socket was closed; the server, in the same process, refused new connections during the offline window, then accepted connections again via SIGUSR1, with ServerGUID, volume and root identity unchanged.
 
-|阶段|客户端PID|持久状态/协议结果|
+|Stage|Client PID|Persisted state/protocol result|
 |---|---:|---|
-|复制中断|34562|第一成员完整；第二成员仅65,536字节且等于源前缀；未发布|
-|离线取消|34564|两次新连接实际被关闭；temporaryCleanupPending落盘，所有修改请求0|
-|新进程重连、刷新和调度|34566|两侧online=true；相同完整namespace；WRITE/新建/rename/disposition均0，未重新排队|
-|显式重试暂存清理|34569|仅1条本任务第二暂存成员disposition请求，被真正删除前拒绝；仍temporaryCleanupPending|
+|Copy interrupted|34562|First member complete; second member only 65,536 bytes and equal to the source prefix; not published|
+|Offline cancel|34564|Two new connections were really closed; temporaryCleanupPending written to disk, all modifying requests 0|
+|New process reconnect, refresh and scheduling|34566|Both sides online=true; same full namespace; WRITE/create/rename/disposition all 0, not queued again|
+|Explicit retry of staging cleanup|34569|Only 1 disposition request for this task's second staging member, refused before actual deletion; still temporaryCleanupPending|
 
-服务PID34560受控退出，进程exit0、stderr空，最终backing_objects_deleted=0。源和暂存独立整树hash、大小与对象身份在各阶段及停服后均不变，正式目标不存在。所有发布rename、disposition和delete-on-close均在实际文件修改前硬拒绝；因此这不是成功发布、成功取消清理或源删除验收。
+Server PID 34560 exited in a controlled way, process exit0, stderr empty, final backing_objects_deleted=0. Separate whole-tree hashes, sizes and object identities of the source and staging were unchanged at every stage and after the server stopped; the final target does not exist. All publish renames, dispositions and delete-on-close were hard-refused before any real file change; so this is not acceptance of a successful publish, a successful cancel cleanup or source deletion.
 
-修复前FAIL：`evidence/cancel-reconnect-0.1.8/run-167aadc5623f41ec8314a8a9655ec31a.json`。修复后PASS：`run-8f096e0ce3fa4d2cbfe4d11e4d7e5e8e.json`。原始失败、预检失败和合成现场全部保留。旧FAIL引用的可变run.py在随后加强runner时改变了指纹；原始失败journal/log和其余81项引用仍可核验，不声称旧FAIL全部引用均与当前工作树一致。
+FAIL before the fix: `evidence/cancel-reconnect-0.1.8/run-167aadc5623f41ec8314a8a9655ec31a.json`. PASS after the fix: `run-8f096e0ce3fa4d2cbfe4d11e4d7e5e8e.json`. The original failure, the preflight failure and the synthetic on-disk state are all kept. The mutable run.py cited by the old FAIL changed its fingerprint when the runner was strengthened later; the original failed journal/log and the other 81 cited items can still be checked; it is not claimed that all items cited by the old FAIL match the current working tree.
 
-## 输入、复核与产物边界
+## Inputs, review and artifact limits
 
-- 完整入口：`evidence/cancel-reconnect-0.1.8/summary.json`；覆盖审查：`coverage-review.json`；差异：`product-fix.diff`。
-- 新Probe SHA-256：`0d307f6210e6a92eca45e559db9f4c8dad6d809b8a51bbafe2d62bf05ecc6d41`。
-- 新fixture SHA-256：`4372302203ee4ddcbe3178874f9a8626b213772f8f6502cc6ea577e5fc219e61`。
-- Transfer.swift SHA-256：`3fb1c242a84f7a1e31f7f51f33b555a531cb294d4d4519fa3294d7eb733d80ce`。
-- 根会话独立重算协议分阶段请求与停服后现场：`parent-readonly-verification.json`；第二审查：`independent-review.json`。只读复核不是新增测试次数。
-- 最终脚本/修改源码冻结副本：`final-source-snapshot/` 与 `source-snapshot-index.json`。
-- 旧0.1.8五个交付/验证文件哈希前后不变；原dist和干净构建记录仅证明旧候选，不证明本修复已打包。
+- Full entry point: `evidence/cancel-reconnect-0.1.8/summary.json`; coverage review: `coverage-review.json`; diff: `product-fix.diff`.
+- New Probe SHA-256: `0d307f6210e6a92eca45e559db9f4c8dad6d809b8a51bbafe2d62bf05ecc6d41`.
+- New fixture SHA-256: `4372302203ee4ddcbe3178874f9a8626b213772f8f6502cc6ea577e5fc219e61`.
+- Transfer.swift SHA-256: `3fb1c242a84f7a1e31f7f51f33b555a531cb294d4d4519fa3294d7eb733d80ce`.
+- The root session separately recomputed the per-stage protocol requests and the on-disk state after the server stopped: `parent-readonly-verification.json`; second review: `independent-review.json`. A read-only review does not count as an extra test run.
+- Frozen copies of the final scripts/changed source: `final-source-snapshot/` and `source-snapshot-index.json`.
+- Hashes of the five old 0.1.8 delivery/verification files are unchanged before and after; the original dist and clean build records only prove the old candidate, not that this fix has been packaged.
 
-## 验收映射与剩余边界
+## Acceptance mapping and remaining limits
 
-|范围|本批结论|仍未覆盖|
+|Scope|Conclusion of this batch|Still not covered|
 |---|---|---|
-|A14 取消|本上传组合PASS，修复前FAIL保留|下载方向、其他中断偏移、全部取消矩阵、成功清理未复验|
-|A15 恢复|新进程同隔离身份重连后不自动重搬PASS|真实NAS/系统挂载点变化、设备断连整项仍BLOCKED|
-|A08|保持FAIL|通用真实NAS安全发布/身份资格化未补齐|
-|A18|保持FAIL|独立真实NAS删除/恢复及成功删除未验|
-|UI|本批NOT RUN|cgWindowNotFound未有条件变化；未重试或再次询问置前|
-|交付|旧0.1.8原样保留|修复候选尚无新版安装包/桌面验收；旧20项不迁移为新候选全量PASS|
+|A14 Cancel|This upload combination PASS, FAIL before the fix kept|Download direction, other interrupt offsets, the full cancel matrix, successful cleanup not rechecked|
+|A15 Resume|After a new process reconnects with the same isolated identity, it does not move again automatically: PASS|Real NAS/system mount point change, device disconnect as a whole still BLOCKED|
+|A08|Stays FAIL|General real NAS safe publish/identity qualification not completed|
+|A18|Stays FAIL|Separate real NAS delete/restore and successful delete not verified|
+|UI|NOT RUN in this batch|The cgWindowNotFound conditions have not changed; not retried, and did not ask again to bring the window to the front|
+|Delivery|Old 0.1.8 kept as it was|The fix candidate has no new install package/desktop acceptance yet; the old 20 items are not carried over as a full PASS of the new candidate|
 
-未访问真实NAS、模型、账户/凭据或默认配置；未改权限/系统设置，未安装软件、建真实共享或写入GitHub。真实模型推理、网络带宽和大文件性能均未测试。23/23必需验收未通过，不创建仓库或公开发布。
+No real NAS, model, account/credentials or default configuration was accessed; no permissions/system settings were changed, no software was installed, no real share was created and nothing was written to GitHub. Real model inference, network bandwidth and large-file performance were not tested. The required acceptance is not at 23/23 passed, so no repository is created and nothing is published publicly.

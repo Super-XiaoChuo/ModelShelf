@@ -1,30 +1,30 @@
-# ModelShelf 0.1.10 交付
+# ModelShelf 0.1.10 delivery
 
-**整体尚未完成：17 PASS / 2 FAIL / 4 BLOCKED。** A06/A21本轮补证已通过；A08/A18仍FAIL，A01/A02/A15/A23仍BLOCKED。逐项范围见[验收表](ACCEPTANCE_0.1.10.md)，真实UI/文件/性能与事故说明见[本轮实测报告](A06_A21_0.1.10.md)。
+**Not finished overall: 17 PASS / 2 FAIL / 4 BLOCKED.** The extra evidence for A06/A21 in this round has passed; A08/A18 are still FAIL, A01/A02/A15/A23 are still BLOCKED. For the scope of each item see the [acceptance table](ACCEPTANCE_0.1.10.md); for the real UI/file/performance results and the incident write-up see the [test report for this round](A06_A21_0.1.10.md).
 
-## 文件位置
+## File locations
 
-项目根 `/Users/user/Projects/Model_Switch`。
+Project root `/Users/user/Projects/Model_Switch`.
 
-- `dist/ModelShelf.app`：Apple Silicon应用。
-- `dist/ModelShelf-0.1.10-arm64.zip`：安装ZIP，含安装说明。
-- `dist/ModelShelf-0.1.10-source.zip`：完整源码、依赖锁、脚本、测试、文档及证据（已生成；最新逐文件身份见SOURCE_MANIFEST）。
-- `dist/SOURCE_MANIFEST.json`、`dist/SHA256SUMS.txt`、`dist/DELIVERY_CHECK.json`：逐文件身份、归档校验和实际检查报告。
-- `evidence/ui-a06-a21-0.1.9/`：本轮原始截图、日志、候选绑定、文件核验和修复证据。旧目录名保留，不代表所有图片同一二进制。
-- `dist/releases/0.1.9/`：旧应用、通用清单/报告和PRESERVATION；两份旧版本ZIP仍在dist原路径，哈希未变。
+- `dist/ModelShelf.app`: Apple Silicon app.
+- `dist/ModelShelf-0.1.10-arm64.zip`: install ZIP, with install instructions.
+- `dist/ModelShelf-0.1.10-source.zip`: full source, dependency lock, scripts, tests, docs and evidence (generated; for the latest per-file identity see SOURCE_MANIFEST).
+- `dist/SOURCE_MANIFEST.json`, `dist/SHA256SUMS.txt`, `dist/DELIVERY_CHECK.json`: per-file identity, archive checksums and the actual check report.
+- `evidence/ui-a06-a21-0.1.9/`: this round's raw screenshots, logs, candidate binding, file checks and fix evidence. The old folder name is kept; it does not mean all images come from the same binary.
+- `dist/releases/0.1.9/`: the old app, general manifest/report and PRESERVATION; the two old-version ZIPs are still at their original paths in dist, hashes unchanged.
 
-正式App SHA-256 `b32f874de9b48896f3a6cfee4d25b76c5d3be639c11b68d052e2c2bcc1602681`；安装ZIP SHA-256 `b3b1bf07ce995fa65b883e57d0df7af8e25290ed3aef6ce0d9d9c3e695de0ecc`。候选2→正式28个产品源仅About版本字串变化，证据仍保留原二进制身份。
+Release App SHA-256 `b32f874de9b48896f3a6cfee4d25b76c5d3be639c11b68d052e2c2bcc1602681`; install ZIP SHA-256 `b3b1bf07ce995fa65b883e57d0df7af8e25290ed3aef6ce0d9d9c3e695de0ecc`. From candidate 2 → release, the only change in the 28 product sources is the About version string; the evidence keeps the original binary identity.
 
-## 最短安装使用
+## Shortest install and use
 
-解压安装ZIP，将ModelShelf.app拖入自己的应用程序目录再打开；选左侧Mac目录与右侧目标目录，先查看成员详情，再拖一张卡搬运整个包。当前普通挂载NAS的安全发布兼容缺口仍未关闭，建议仅使用可丢弃合成数据验收；右侧本地目录不能称NAS实测。暂停后未完成大成员从头重传，已发布任务继续时先核对完整目标再清源。
+Unzip the install ZIP, drag ModelShelf.app into your own Applications folder, then open it; pick the Mac folder on the left and the target folder on the right, look at the member details first, then drag a card to move the whole package. The safe publish compatibility gap for a normally mounted NAS is still not closed, so for now it is best to do acceptance only with synthetic data you can throw away; a local folder on the right cannot be called a NAS test. After a pause, a large member that was not finished is sent again from the start; when a published task continues, it first checks the full target and then cleans up the source.
 
-构建：安装Xcode/命令行工具后在项目根执行 `/bin/zsh scripts/build-macos.sh`；源归档 `python3 scripts/package-source.py`；独立解压源码验证 `python3 scripts/verify-delivery.py --run-name <新的标识>`。依赖版本和vendored libsmb2 SHA锁在Dependency.lock.json与Vendor/libsmb2/SOURCE_LOCK.json；不需要重新下载大模型或运行推理。
+Build: after installing Xcode/the command line tools, run `/bin/zsh scripts/build-macos.sh` in the project root; source archive: `python3 scripts/package-source.py`; separate verification from extracted source: `python3 scripts/verify-delivery.py --run-name <new-identifier>`. Dependency versions and the vendored libsmb2 SHA are locked in Dependency.lock.json and Vendor/libsmb2/SOURCE_LOCK.json; there is no need to download large models again or run inference.
 
-## 环境和限制
+## Environment and limits
 
-Apple Silicon Mac，macOS27.3、Swift6.4、Xcode27.1，arm64；最低声明macOS14，未在14真机验证。签名ad-hoc严格验证通过，没有Developer ID或公证，没有改全局安全设置。通用真实NAS身份/profile、实际系统挂载重连、独立NAS删除/恢复和本版真实Trash仍有缺口；不把隔离回环/本地APFS结果替代这些项。无真实10GbE/雷电带宽实测。
+Apple Silicon Mac, macOS 27.3, Swift 6.4, Xcode 27.1, arm64; declared minimum macOS 14, not verified on a real machine running 14. Strict verification of the ad-hoc signature passed; no Developer ID or notarization; global security settings were not changed. General real NAS identity/profile, real system mount reconnect, separate NAS deletion/restore and real Trash in this version still have gaps; isolated loopback/local APFS results are not used in place of these items. No real 10GbE/Thunderbolt bandwidth test.
 
-正式构建20.63秒，初次源码归档独立解压干净构建29.89秒通过。正式安装副本已以显式新合成根启动，主窗及6成员详情实际截图通过；8成员不变、0传输任务。最终归档核验见dist/DELIVERY_CHECK.json；最终源码包只增补报告和证据，132项构建输入与独立构建保持一致。旧连续缩放结果仍按原版本沿用，本轮只补缺失和受修复影响的验收。
+Release build 20.63 seconds; the separate clean build from the extracted first source archive passed in 29.89 seconds. The installed release copy was started with an explicit new synthetic root; real screenshots of the main window and the 6-member details passed; 8 members unchanged, 0 transfer tasks. For the final archive check see dist/DELIVERY_CHECK.json; the final source package only adds reports and evidence, and the 132 build inputs match the separate build. The old continuous resize results are still carried over from the original version; this round only adds acceptance that was missing or affected by the fixes.
 
-正式安装截图：`evidence/ui-a06-a21-0.1.9/21-installed-010-main.jpg`、`22-installed-010-members.jpg`。桌面核验、启动参数和成员身份在同目录 `installed-010-desktop-verification.json`。复制中实际截图仍属对应候选：`15-candidate-source-members-copying.jpg`；恢复目标核验为`19-candidate2-verifying-target.jpg`，不改绑正式二进制。
+Release install screenshots: `evidence/ui-a06-a21-0.1.9/21-installed-010-main.jpg`, `22-installed-010-members.jpg`. The desktop check, launch arguments and member identities are in `installed-010-desktop-verification.json` in the same folder. The real screenshot taken during copying still belongs to its candidate: `15-candidate-source-members-copying.jpg`; the resume target check is `19-candidate2-verifying-target.jpg`; they are not rebound to the release binary.

@@ -1,61 +1,61 @@
-# 0.1.5 UI 静态核对与下一次桌面验收 · 2026-11-15
+# 0.1.5 UI static check and next desktop acceptance · 2026-11-15
 
-**结论：指定布局代码未发现可静态证明的 P0/P1 缺陷，也未发现需要立即修改的卡片尺寸、同类字体或固定控件重叠问题。新版桌面验收仍为 NOT RUN；A05 等既有验收状态不变。**
+**Conclusion: in the specified layout code, no P0/P1 defect that can be proven statically was found, and no problem with card size, fonts of the same kind or overlap of fixed controls that needs an immediate change was found. The new desktop acceptance is still NOT RUN; the status of existing acceptance items such as A05 is unchanged.**
 
-本轮只读核对实际 AppKit 的 `NSView.frame`、字体、滚动区、`NSWindow` 和 `NSAlert` 配置。未启动 App、未读取默认应用配置、未打开 NAS、未操作桌面，也未生成图片代替实际截图。唯一新增内容是本文档，生产代码和安装产物未修改。0.1.1 的历史截图仍属于原二进制，不能转记为 0.1.5 的实测结果。
+This round only read and checked the actual AppKit `NSView.frame`, fonts, scroll areas, and the `NSWindow` and `NSAlert` configuration. The App was not launched, the default app configuration was not read, the NAS was not opened, the desktop was not operated, and no images were generated in place of actual screenshots. The only new content is this document; production code and install products were not changed. The historical 0.1.1 screenshots still belong to the original binary and cannot be recorded as measured results for 0.1.5.
 
-## 当前代码核对
+## Current code check
 
-以下行号对应本次读取的工作区文件。结论描述静态约束，不证明 AppKit 实际文字栅格、弹出菜单尺寸或连续缩放表现。
+The line numbers below match the workspace files read this time. The conclusions describe static constraints and do not prove AppKit's actual text rasterization, pop-up menu sizes or continuous resizing behavior.
 
-| 核对项 | 静态结果 | 代码位置 |
+| Check item | Static result | Code location |
 | --- | --- | --- |
-| 所有模型卡尺寸 | 卡高共用 160 pt，纵向间距 12 pt；常规包、错误包、离线包和接收中占位卡均使用同一个 `CardView`，逐卡统一赋值宽高。左右栏共用同一个宽度计算。 | `Sources/ModelShelf/Views.swift:7-8,132,265-268`；`Sources/ModelShelf/MainWindow.swift:83-87,127-145` |
-| 滚动条与左右同宽 | 两侧模型库和任务区均调用同一滚动配置，显式使用 overlay 滚动条。卡片框位于滚动内容宽度内左右各 4 pt。 | `Sources/ModelShelf/Views.swift:18-24,232,259-268`；`Sources/ModelShelf/MainWindow.swift:48` |
-| 卡片同类字体与起点 | 标题 18 pt 半粗、元数据 13 pt、日期/状态 12 pt；文字均从卡内 x=88 开始。标题两行，长标题/状态有 tooltip；常规内容与接收中内容共用布局。 | `Sources/ModelShelf/Views.swift:12-14,104-118,166-175` |
-| 卡片内部留白 | 图标 x=20；标题顶距 16；菜单右距 16；详情按钮右距 16、底距 12。状态行在详情按钮左侧，二者间隔 12 pt。固定卡高没有随错误文字或长名增长的代码分支。 | `Sources/ModelShelf/Views.swift:163-175` |
-| 任务行 | 行高共用 124 pt、行间距 8 pt；名称、进度文字、进度条、成员/错误文字分行。详情/暂停/取消/改名使用固定槽位，按状态隐藏而不改变同类控件位置。 | `Sources/ModelShelf/Views.swift:15-16`；`Sources/ModelShelf/MainWindow.swift:165-189`；`Sources/ModelShelf/TaskRowView.swift:49-52,64-76` |
-| 任务文字 | 名称 13 pt 半粗，进度和说明 12 pt；进度数字使用等宽数字。0.1.5 成员状态沿用原说明行与 tooltip，没有新增挤占按钮的文本区。 | `Sources/ModelShelf/TaskRowView.swift:15-16,28-38`；`Sources/ModelShelfCore/Models.swift:180-183` |
-| 成员详情 | 标题 20 pt、摘要 13 pt、位置/完整性/表格 12 pt。表头和内容横向均内缩 8 pt；大小列右对齐；表格行高 28 pt；固定大小/日期列总宽 288 pt，其余宽度归路径列，路径列下限 240 pt。 | `Sources/ModelShelf/MemberDetailsView.swift:4-7,22-36,47-66,89,106-114` |
-| 成员窗口四边与操作 | 内容左右各 24 pt；标题顶距 20；底部按钮底距 12；表格独立滚动，按钮固定，表格底与按钮顶保留 16 pt。最小成员窗口宽 720，路径列仍有大于 240 pt 的可用宽度。 | `Sources/ModelShelf/MemberDetailsView.swift:79-92`；`Sources/ModelShelf/MainWindow.swift:351-357` |
-| 0.1.5 恢复选择器 | accessory 为 560×28 pt 原生 `NSPopUpButton`；每项保存完整记录 ID，选中后按完整 ID 恢复。逐项新建 `NSMenuItem` 避免相同标题被合并；完整 ID/路径/状态存于 tooltip。 | `Sources/ModelShelf/MainWindow.swift:264-294` |
+| Size of all model cards | Cards share a height of 160 pt with 12 pt vertical spacing; regular packages, error packages, offline packages and receiving placeholder cards all use the same `CardView`, and width and height are assigned uniformly per card. The left and right columns share the same width calculation. | `Sources/ModelShelf/Views.swift:7-8,132,265-268`; `Sources/ModelShelf/MainWindow.swift:83-87,127-145` |
+| Scroll bars and equal width on left and right | The model libraries and the task area on both sides call the same scroll configuration and explicitly use overlay scroll bars. Card frames sit inside the scroll content width, 4 pt from each side. | `Sources/ModelShelf/Views.swift:18-24,232,259-268`; `Sources/ModelShelf/MainWindow.swift:48` |
+| Card fonts of the same kind and starting point | Title 18 pt semibold, metadata 13 pt, date/status 12 pt; all text starts at x=88 inside the card. Titles have two lines, and long titles/status have a tooltip; regular content and receiving content share the layout. | `Sources/ModelShelf/Views.swift:12-14,104-118,166-175` |
+| Card inner margins | Icon x=20; title top margin 16; menu right margin 16; details button right margin 16, bottom margin 12. The status line is to the left of the details button, with 12 pt between them. There is no code branch where the fixed card height grows with error text or long names. | `Sources/ModelShelf/Views.swift:163-175` |
+| Task rows | Rows share a height of 124 pt with 8 pt row spacing; name, progress text, progress bar and member/error text are on separate lines. Details/pause/cancel/rename use fixed slots and are hidden by state without changing the positions of controls of the same kind. | `Sources/ModelShelf/Views.swift:15-16`; `Sources/ModelShelf/MainWindow.swift:165-189`; `Sources/ModelShelf/TaskRowView.swift:49-52,64-76` |
+| Task text | Name 13 pt semibold, progress and notes 12 pt; progress numbers use monospaced digits. The 0.1.5 member status reuses the original note line and tooltip and adds no text area that squeezes the buttons. | `Sources/ModelShelf/TaskRowView.swift:15-16,28-38`; `Sources/ModelShelfCore/Models.swift:180-183` |
+| Member details | Title 20 pt, summary 13 pt, location/completeness/table 12 pt. Header and content are both inset 8 pt horizontally; the size column is right-aligned; table row height is 28 pt; the fixed size/date columns are 288 pt wide in total, the rest of the width goes to the path column, and the path column has a minimum of 240 pt. | `Sources/ModelShelf/MemberDetailsView.swift:4-7,22-36,47-66,89,106-114` |
+| Member window edges and actions | Content 24 pt from left and right; title top margin 20; bottom buttons bottom margin 12; the table scrolls on its own, the buttons are fixed, and 16 pt is kept between the table bottom and the button top. At the minimum member window width of 720, the path column still has more than 240 pt of usable width. | `Sources/ModelShelf/MemberDetailsView.swift:79-92`; `Sources/ModelShelf/MainWindow.swift:351-357` |
+| 0.1.5 restore picker | The accessory is a native 560×28 pt `NSPopUpButton`; each item stores the full record ID, and after selection it restores by full ID. A new `NSMenuItem` is created for each item so that identical titles are not merged; the full ID/path/status are in the tooltip. | `Sources/ModelShelf/MainWindow.swift:264-294` |
 
-模型卡与任务行不是同一种内容组件，分别采用 160 pt 和 124 pt 高度，源码未要求两者等高。恢复选择器使用原生控件默认字体而未显式套用 `ShelfStyle`；仅凭这一点不能证明它与其他原生对话框存在可见字号不一致，因此不列为缺陷。
+Model cards and task rows are not the same kind of content component; they use heights of 160 pt and 124 pt respectively, and the source does not require them to be the same height. The restore picker uses the native control's default font and does not explicitly apply `ShelfStyle`; that alone cannot prove a visible font size difference from other native dialogs, so it is not listed as a defect.
 
-## 窗口尺寸与边缘口径
+## Window sizes and how edges are measured
 
-`MainWindow.swift:20` 的 1440×960 是**内容区域**；`:24` 的最小 1200×780 是 `window.minSize` 的**窗口外框**。`main.swift:85-99` 的“紧凑窗口”设置外框，“默认窗口大小”调用 `setContentSize`。下一次截图和几何记录必须同时记外框与内容尺寸，不能把默认 960 与最小 780 当作同一高度口径。标题栏实际高度本轮未测。
+The 1440×960 at `MainWindow.swift:20` is the **content area**; the minimum 1200×780 at `:24` is the **window frame** of `window.minSize`. In `main.swift:85-99`, "Compact Window" sets the frame and "Default Window Size" calls `setContentSize`. The next screenshots and geometry records must record both the frame and the content size, and must not treat the default 960 and the minimum 780 as the same height measure. The actual title bar height was not measured this round.
 
-令当前内容宽高为 `W,H`，代码可直接推导：
+Let the current content width and height be `W,H`; the code directly gives:
 
-- 每栏宽度为 `(W - 72) / 2`；overlay 滚动内容同宽时，每张卡宽为 `(W - 88) / 2`。
-- `W=1200` 时卡宽 556；`W=1440` 时卡宽 676；例如 `W=2560` 时卡宽 1236。各尺寸下卡高固定 160、间距固定 12。2560 是公式示例，不是本轮实际窗口测量。
-- 主界面左侧文字/卡片与右侧卡片的外沿都距内容边 28 pt。页头顶距为 20 pt，底部说明框底距为 8 pt；这些为当前明确数值，未把“四边有留白”擅自改成“四边必须等距”。
-- 任务区正文高度为 `min(224, max(144, H × 0.2))`，模型库正文独立滚动。默认内容高 960 时任务区高 192，模型库 panel 高 596，卡片滚动区高 412。
-- 最小窗口宽度下，任务行可用宽 1152；名称框右边界为 760，最左操作按钮 x=772，间隔 12 pt；四个操作槽位之间各保留 8 pt。页头标题也没有与搜索框相交。随着窗口放宽，各文字宽度增加，固定按钮沿右边缘移动。
+- Each column is `(W - 72) / 2` wide; when the overlay scroll content has the same width, each card is `(W - 88) / 2` wide.
+- At `W=1200` the card width is 556; at `W=1440` it is 676; for example at `W=2560` it is 1236. At every size the card height is fixed at 160 and the spacing at 12. 2560 is a formula example, not a window actually measured this round.
+- In the main window, the outer edges of the left text/cards and of the right cards are both 28 pt from the content edge. The header top margin is 20 pt, and the bottom note box's bottom margin is 8 pt; these are the current explicit values, and "there is margin on all four sides" was not turned on our own into "all four sides must be equal".
+- The task area body height is `min(224, max(144, H × 0.2))`, and the model library body scrolls on its own. At the default content height of 960, the task area is 192 high, the model library panel 596, and the card scroll area 412.
+- At the minimum window width, the usable task row width is 1152; the name box's right edge is at 760 and the leftmost action button at x=772, a gap of 12 pt; 8 pt is kept between each of the four action slots. The header title also does not intersect the search field. As the window gets wider, the text widths grow and the fixed buttons move along the right edge.
 
-依据为 `Sources/ModelShelf/MainWindow.swift:66-94`、`Sources/ModelShelf/Views.swift:249-273`、`Sources/ModelShelf/TaskRowView.swift:64-76`。本轮没有证据表明最小/默认/放大窗口发生控件重叠，因此不为已有一致布局新增优化工作。
+Basis: `Sources/ModelShelf/MainWindow.swift:66-94`, `Sources/ModelShelf/Views.swift:249-273`, `Sources/ModelShelf/TaskRowView.swift:64-76`. This round there is no evidence of control overlap in minimum/default/enlarged windows, so no new optimization work is added for the layout that is already consistent.
 
-## 必须由实际桌面补齐的验收
+## Acceptance that must be completed on an actual desktop
 
-以下项目全部为 **NOT RUN**，不能以代码几何计算或历史截图代替。下一次先用可用桌面工具核实准确 0.1.5 安装副本及二进制哈希；通过全新项目合成 `--state`、`--local`、`--remote` 参数启动，三者均显式指定。隔离入口见 `Sources/ModelShelf/main.swift:15-38`。不要打开默认配置实例，以免加载旧 NAS 设置。
+All the items below are **NOT RUN** and cannot be replaced by geometry calculated from code or by historical screenshots. Next time, first use an available desktop tool to confirm the exact 0.1.5 installed copy and binary hash; launch with brand-new synthetic `--state`, `--local` and `--remote` arguments for the project, all three given explicitly. The isolated entry point is at `Sources/ModelShelf/main.swift:15-38`. Do not open an instance with the default configuration, so that old NAS settings are not loaded.
 
-| 待验场景 | 需实际观察/保留的证据 |
+| Scenario to verify | Evidence to actually observe/keep |
 | --- | --- |
-| 主窗口最小 1200×780 外框、默认 1440×960 内容、实际放大及中间尺寸连续拖边 | 记录外框和内容区域；截图核对左右卡同宽同高、标题/搜索/按钮/任务标题/底部说明可见，四边留白和滚动区域没有相互覆盖。 |
-| 不同卡片内容 | 单文件、五分片、目录包、两行长名、缺片错误、离线缓存、接收中占位卡；比较相同字号/文字起点/160 pt 高度，并检查标题末行省略与 tooltip。 |
-| 0.1.5 任务文字与按钮 | 在合成数据的真实复制/校验/暂停/重试/取消/待清理/完成状态观察名称、实际成员字节说明、长路径与长错误；检查省略后 tooltip、固定按钮槽位和说明行可读性。不能伪造进度截图或以 loopback 服务日志代替 App 运行画面。 |
-| 成员详情最小/默认/放大 | 长标题、长相对路径、多成员、空目录相关包；核对三列表头/内容对齐、大小右对齐、日期完整可读、表格滚动、底部操作固定，以及复制选中文本。 |
-| 恢复选择器的真实可读性 | 使用专用合成记录覆盖同名多条、不同完整 ID、长名称/长路径/长状态；打开菜单、选择、取消、键盘上下键/确认、读取完整 tooltip。固定 560 pt 宽是否让关键区分信息隐藏、展开菜单是否在屏幕可用范围内，当前只能列为待观察，尚不能认定为已发生裁切。 |
-| 恢复选择身份与取消 | 对照所选完整 ID 与对应合成记录；确保同名项不会错配。取消后检查队列仍可调度。仅打开/选择/取消不等于已通过实际 Trash 恢复；系统 Trash/TCC 与 NAS 行为继续按各自验收边界单列。 |
-| 306 卡/搜索/滚动与实际窗口交互 | 用项目合成库检查长列表滚动、搜索最后部分记录、清空搜索、刷新、成员详情与各尺寸切换。响应性能只能记录当前实际运行现象，不能由静态代码推断。 |
-| 最终三状态截图与安装身份 | 保留当前安装副本真实主界面、真实传输中、成员详情截图及准确 PID/可执行文件路径/哈希；空白截图、缩略图、旧版本图片和代码生成图均不计本版验收。 |
+| Main window minimum 1200×780 frame, default 1440×960 content, actual enlarged, and continuous edge dragging through intermediate sizes | Record the frame and the content area; use screenshots to check that the left and right cards have the same width and height, that title/search/buttons/task title/bottom note are visible, and that the margins on all four sides and the scroll areas do not cover each other. |
+| Different card content | Single file, five shards, folder package, two-line long name, missing-shard error, offline cache, receiving placeholder card; compare the same font size/text starting point/160 pt height, and check last-line truncation of the title and the tooltip. |
+| 0.1.5 task text and buttons | With synthetic data, in the real copy/verify/pause/retry/cancel/cleanup-pending/completed states, observe the name, the actual member byte notes, long paths and long errors; check the tooltip after truncation, the fixed button slots and the readability of the note line. Progress screenshots must not be faked, and loopback service logs must not replace the App's running screen. |
+| Member details minimum/default/enlarged | Long titles, long relative paths, many members, packages with empty folders; check the alignment of the three column headers/content, right-aligned sizes, complete and readable dates, table scrolling, fixed bottom actions, and copying selected text. |
+| Real readability of the restore picker | Use dedicated synthetic records to cover several items with the same name, different full IDs, long names/long paths/long status; open the menu, select, cancel, use the keyboard up/down keys/confirm, read the full tooltip. Whether the fixed 560 pt width hides key distinguishing information, and whether the open menu stays within the usable screen area, can currently only be listed as to be observed; it cannot yet be concluded that clipping has happened. |
+| Restore picker identity and cancel | Compare the selected full ID with the matching synthetic record; make sure items with the same name are not mismatched. After cancelling, check that the queue can still be scheduled. Only opening/selecting/cancelling does not mean an actual Trash restore has passed; the system Trash/TCC and NAS behavior continue to be listed separately within their own acceptance boundaries. |
+| 306 cards/search/scrolling and actual window interaction | Use the project's synthetic library to check long list scrolling, searching for the last few records, clearing the search, refreshing, member details and switching between sizes. Responsiveness can only be recorded as what actually happens when running, not inferred from static code. |
+| Final three-state screenshots and install identity | Keep screenshots of the current installed copy's real main window, real in-transfer state and member details, plus the exact PID/executable path/hash; blank screenshots, thumbnails, images of old versions and code-generated images do not count toward this version's acceptance. |
 
-恢复选择器可能遇到长文本，是待桌面观察的输入覆盖要求，不是本轮已证实的缺陷。没有因为缺少桌面工具修改生产布局或把 A05 从 BLOCKED 改为 PASS。现有 0.1.5 验收依据继续见 `docs/ACCEPTANCE_0.1.5.md`。
+That the restore picker may meet long text is an input coverage requirement to be observed on the desktop, not a defect confirmed this round. The production layout was not changed because desktop tools were missing, and A05 was not changed from BLOCKED to PASS. The existing 0.1.5 acceptance basis is still in `docs/ACCEPTANCE_0.1.5.md`.
 
-## 本次源文件绑定
+## Source files bound to this check
 
-| 文件 | SHA-256 |
+| File | SHA-256 |
 | --- | --- |
 | `Sources/ModelShelf/Views.swift` | `4d06cfdbb553ca2d3ba729d5147aef1630071b1f691e43e87a7a60b20380827d` |
 | `Sources/ModelShelf/TaskRowView.swift` | `34edc967bd59abcdd0b702ba197a7524a9030c6d51d541e6b6c6b69869500d75` |

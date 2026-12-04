@@ -1,64 +1,64 @@
-# 开发与验证
+# Development and verification
 
-## 架构和决策
+## Architecture and decisions
 
-原目录为空，无适用 AGENTS.md 或既有框架约束；已安装 Xcode/Swift，没有 Go。选择原生 AppKit + Swift Package，利用系统窗口、文件选择、拖拽及废纸篓接口。没有第三方依赖、网络下载或模型推理服务。任务目标和 P0 未改变。
+The original folder was empty, with no applicable AGENTS.md or existing framework constraints; Xcode/Swift were installed, Go was not. We chose native AppKit + Swift Package, using the system's window, file picker, drag and drop and Trash interfaces. There are no third-party dependencies, network downloads or model inference services. The task goal and P0 did not change.
 
-- `Sources/ModelShelf/`：原生窗口、固定卡片、拖拽、搜索、成员详情和操作确认。1440×960 初始内容区域；主窗口最小 1200×780，卡片统一 160 pt、间距 12 pt。0.1.0 的真实窗口证据见 evidence/screenshots.json；0.1.1 使用 ShelfStyle、TaskRowView 和 MemberDetailsView 集中尺寸/字号/布局，实际最小/默认/放大、主窗口拖边、306 卡和 APFS 传输回归通过，见 UI_REFINEMENT.md。
-- `Sources/ModelShelfDesktop/Coordinator.swift`：后台扫描、持久队列、单任务调度、界面快照及操作互斥。未完成任务同时锁定源包和目标包，取消排队任务立即退出可调度状态；按钮用最新任务记录处理旧快照。
-- `Sources/ModelShelfCore/Scanner.swift`：一级目录、普通文件、标准分片与手动添加的清单。递归收集全部普通成员、空目录；解析有界 GGUF v2/v3 元数据和可识别权重索引；输出具体阻止原因。对完整性和推理有效性作明确区分。
-- `Sources/ModelShelfCore/Transfer.swift`：强制复制路径，不用同卷 rename 源包作为成功捷径。4 MiB 缓冲，源读取时生成 SHA-256，独立读目标验证。任务拥有的暂存目录发布为完整目标后才清源。
-- `Sources/ModelShelfCore/Deletion.swift`：系统废纸篓、经确认的永久删除、部分失败记录、暂存/废纸篓恢复。Trash 失败没有永久删除回退。当前系统直接恢复废纸篓被 TCC 阻止，Finder 恢复已实测；真实 SMB 永久删除因卷能力不足停止。
-- `Sources/ModelShelfCore/Store.swift`：本地 JSON 配置与任务日志，临时文件 fsync、原子替换、实际父目录 fsync；只有应用记录允许替换，模型发布不允许覆盖。
-- `Sources/CSafeFS/`：逐级 `openat` + `O_NOFOLLOW`、真实卷/目录身份、独占创建、`renameatx_np(RENAME_EXCL)`、限定成员 unlink。根目录枚举独立打开描述符，避免 dup 共享游标；rename/unlink 后目录同步失败向上返回。
-- `Sources/ModelShelfProbe/`：验收专用可执行程序，复用生产扫描/搬运/删除代码；仅提供明确故障注入入口，不随 App 安装，也不替代真实 UI 操作验收。
+- `Sources/ModelShelf/`: native window, fixed cards, drag and drop, search, member details and action confirmation. 1440×960 initial content area; main window minimum 1200×780, cards uniformly 160 pt with 12 pt spacing. Real window evidence for 0.1.0 is in evidence/screenshots.json; 0.1.1 uses ShelfStyle, TaskRowView and MemberDetailsView to centralize sizes/font sizes/layout, and actual minimum/default/enlarged, main window edge dragging, 306 cards and APFS transfer regression passed, see UI_REFINEMENT.md.
+- `Sources/ModelShelfDesktop/Coordinator.swift`: background scanning, persistent queue, single-task scheduling, interface snapshots and mutual exclusion of operations. An unfinished task locks both the source package and the target package; cancelling a queued task immediately takes it out of the schedulable state; buttons use the latest task record to handle old snapshots.
+- `Sources/ModelShelfCore/Scanner.swift`: top-level folders, regular files, standard shards and manually added manifests. Recursively collects all regular members and empty folders; parses bounded GGUF v2/v3 metadata and recognizable weight indexes; outputs specific blocking reasons. Makes a clear distinction between completeness and inference validity.
+- `Sources/ModelShelfCore/Transfer.swift`: forces the copy path; does not use a same-volume rename of the source package as a shortcut to success. 4 MiB buffer, SHA-256 computed while reading the source, target verified by an independent read. Only after the task-owned staging folder is published as a complete target is the source cleaned up.
+- `Sources/ModelShelfCore/Deletion.swift`: system Trash, confirmed permanent deletion, records of partial failure, staging/Trash restore. A Trash failure has no permanent-delete fallback. Currently, restoring directly from the system Trash is blocked by TCC; restore via Finder was tested for real; real SMB permanent deletion stopped because the volume lacks the capability.
+- `Sources/ModelShelfCore/Store.swift`: local JSON configuration and task log; fsync of the temp file, atomic replace, fsync of the actual parent folder; only app records may be replaced, and model publishing may not overwrite.
+- `Sources/CSafeFS/`: level-by-level `openat` + `O_NOFOLLOW`, real volume/folder identity, exclusive create, `renameatx_np(RENAME_EXCL)`, restricted member unlink. Root folder enumeration opens its own descriptor to avoid a cursor shared through dup; a failed folder sync after rename/unlink is returned upward.
+- `Sources/ModelShelfProbe/`: an executable used only for acceptance; it reuses the production scan/move/delete code, only offers explicit fault-injection entry points, is not installed with the App, and does not replace acceptance through real UI operations.
 
-## 状态和恢复协议
+## State and recovery protocol
 
-`queued → preflight → copying → verifying → publishing → cleaning → completed`；另有 `paused / failed / sourceChanged / cancelled / cleanupPending / temporaryCleanupPending`。
+`queued → preflight → copying → verifying → publishing → cleaning → completed`; plus `paused / failed / sourceChanged / cancelled / cleanupPending / temporaryCleanupPending`.
 
-预检保存全部成员路径、身份、大小、mtime 及目录身份。临时目录为目标根 `.modelshelf-incoming/JOB_UUID/payload`，UUID/token 所属验证失败不接管。完整内容和精确目录清单校验通过后，持久保存发布意图及 payload inode，再以不覆盖 rename 发布。重启时识别 rename 成功但日志尚未写入的间隙；不能只凭同名目标接管。
+Preflight saves all member paths, identities, sizes, mtimes and folder identities. The staging folder is `.modelshelf-incoming/JOB_UUID/payload` under the target root; if the UUID/token ownership check fails, it is not taken over. After the complete content and the exact folder listing pass verification, the publish intent and the payload inode are saved persistently, and then it is published with a no-overwrite rename. On restart, the gap where the rename succeeded but the log was not yet written is recognized; a target with the same name alone is not enough to take over.
 
-清源前重新验证整个正式目标；每成员在删除前还核对目标对应内容和源 hash/身份。源成员先移入源库 `.modelshelf-cleanup/JOB_UUID/member-N`，再核验后 unlink。只删除已知且确实为空的源目录，遇到新增内容保留。部分清理后的日志恢复以真实剩余路径、暂存和完整目标重新判断。
+Before source cleanup, the whole final target is verified again; before each member is deleted, the matching target content and the source hash/identity are also checked. A source member is first moved into the source library's `.modelshelf-cleanup/JOB_UUID/member-N`, checked again, and then unlinked. Only known source folders that are really empty are deleted; if new content appears, it is kept. Log recovery after a partial cleanup decides again from the real remaining paths, the staging folder and the complete target.
 
-复制中暂停在读写边界停止，已校验完整文件可以复用；当前不完整文件重传。发布后取消只停止源清理，不撤销目标。copySeconds 包括真实复制、源 SHA-256 与目标 fsync；verifySeconds 累计全部独立复验（包括恢复及清源前的源/目标重验），不是只记录首次目标 hash。速度仅由新复制字节计算，ETA 不保证稳定。
+Pausing during copy stops at a read/write boundary, and complete files that were verified can be reused; the current incomplete file is sent again. Cancelling after publishing only stops source cleanup and does not undo the target. copySeconds covers real copying, source SHA-256 and target fsync; verifySeconds adds up all independent re-verifications (including the source/target re-verification during recovery and before source cleanup), not just the first target hash. Speed is computed only from newly copied bytes; the ETA is not guaranteed to be stable.
 
-NAS 根除了路径还保存 smbfs 类型、去除用户名的共享来源、挂载点及目录 inode。每个操作重新检查实际挂载；同名普通本地目录不能冒充 NAS。挂载点改名后可以在设置重新选择；只有相同共享、相同库内相对路径和相同目录身份可重绑定任务，恢复仍重新核验真实根及成员。服务器重建文件身份或共享改名时保留两端并拒绝自动接管。实际 SMB 离线、假路径拒绝、换挂载点和取消清理已验证；传输中断连因无法开始安全复制未验。
+Besides the path, the NAS root saves the smbfs type, the share source with the user name removed, the mount point and the folder inode. Every operation re-checks the actual mount; an ordinary local folder with the same name cannot pose as the NAS. After a mount point is renamed, it can be chosen again in Settings; only the same share, the same relative path inside the library and the same folder identity can rebind tasks, and resuming still re-checks the real root and members. When the server rebuilds file identities or the share is renamed, both sides are kept and automatic takeover is refused. Real SMB offline, refusing fake paths, changing the mount point and cancelling cleanup have been verified; disconnect during a transfer was not verified, because a safe copy could not be started.
 
-发布方式按目标卷的能力选择（`SafeRoot.publishStrategy`）。卷声明支持 `VOL_CAP_INT_RENAME_EXCL` 时，整个 payload 目录一次不覆盖改名发布。macOS smbfs 不支持（实测 errno 45），这类卷走“独占建目录发布”：`mkdirat` 独占创建正式包目录（已存在即 EEXIST）→ 把目录身份存入任务的 `claimStamp` 并落盘 → `completeClaimed` 把 payload 里已校验的成员逐个移入 → 整包重新校验后才标记已发布。`completeClaimed` 可重复执行：成员只在暂存或只在正式目标是正常状态，两处都有或都没有则停止。占位身份落盘前退出会留下空目录，按同名冲突处理，不自动接管。能力查询因权限或 I/O 失败时仍然停止，不回退。
+The publish method is chosen by the target volume's capability (`SafeRoot.publishStrategy`). When the volume declares support for `VOL_CAP_INT_RENAME_EXCL`, the whole payload folder is published with one no-overwrite rename. macOS smbfs does not support it (errno 45 measured), and such volumes use "publish by exclusively creating the folder": `mkdirat` exclusively creates the final package folder (EEXIST if it already exists) → the folder identity is stored in the task's `claimStamp` and written to disk → `completeClaimed` moves the verified members in the payload in one by one → only after the whole package is verified again is it marked published. `completeClaimed` can run again: a member that is only in staging or only in the final target is the normal state; if it is in both places or in neither, it stops. Exiting before the claim identity is written to disk leaves an empty folder, which is handled as a name conflict and is not taken over automatically. If the capability query fails because of permissions or I/O, it still stops and does not fall back.
 
-任务自有目录内的改名（`.part` → 成员、源成员 → 清源暂存、payload 成员 → 已占位目录）用 `renameOwned`：有 `RENAME_EXCL` 就用，没有则确认目标名不存在后普通改名。放回用户目录的单个文件用 `renameClaimingFile`：没有 `RENAME_EXCL` 时先 `O_CREAT|O_EXCL` 占位，再替换自己的空占位。
+Renames inside task-owned folders (`.part` → member, source member → source cleanup staging, payload member → claimed folder) use `renameOwned`: it uses `RENAME_EXCL` if available, otherwise it does an ordinary rename after confirming the target name does not exist. Single files put back into the user's folders use `renameClaimingFile`: without `RENAME_EXCL`, it first creates a placeholder with `O_CREAT|O_EXCL`, then replaces its own empty placeholder.
 
-设备号（`st_dev`）只在一次挂载内有效：重启、系统更新、重新插拔、重新连接共享都可能变（macOS 27.0 → 27.2 实际遇到）。所以保存下来的东西（配置、任务、删除记录、缓存）一律不比设备号：库的身份由 `LibraryRoot.identifies` 判断（类型、来源、挂载点、目录 inode，本机磁盘再加卷 UUID），库里的文件由 `Stamp.sameFile`/`sameIdentity` 比 inode、类型、大小、修改时间。外接磁盘的节点名（`/dev/diskNsM`）同样是接上时分配的，有卷 UUID 时可以换成另一个节点名。这条规则成立的前提是扫描器不认库里挂载的别的卷（同一次扫描里比设备号），任务临时目录的递归删除也不进入挂载点。只有同一时刻读到的两个 stamp 可以比设备号；「正在使用」的检查用库根此刻的设备号加 inode。
+The device number (`st_dev`) is only valid within one mount: restarts, system updates, re-plugging and reconnecting a share can all change it (actually seen from macOS 27.0 → 27.2). So nothing saved (configuration, tasks, deletion records, caches) ever compares device numbers: a library's identity is decided by `LibraryRoot.identifies` (type, source, mount point, folder inode, plus the volume UUID for local disks), and files in the library are compared by `Stamp.sameFile`/`sameIdentity` on inode, type, size and modification time. The node name of an external disk (`/dev/diskNsM`) is also assigned when it is connected; when there is a volume UUID, it may change to another node name. This rule holds on the premise that the scanner does not accept other volumes mounted inside the library (compared by device number within the same scan), and that the recursive deletion of a task's staging folder does not go into mount points. Only two stamps read at the same moment may compare device numbers; the "in use" check uses the library root's current device number plus inode.
 
-真实 NAS 上观察到的两个行为已在代码里处理：刚写入的文件改名时修改时间会被重盖（`keepModified` 在最终路径重设并核对）；inode 由路径派生，改名后变化（`Stamp.sameMovedFile` 在 SMB 上只比大小和类型，调用处都紧跟 SHA-256 比对）。
+Two behaviors seen on the real NAS are handled in code: the modification time of a just-written file is overwritten when it is renamed (`keepModified` sets it again at the final path and checks it); the inode is derived from the path and changes after a rename (`Stamp.sameMovedFile` only compares size and type on SMB, and every caller follows it immediately with a SHA-256 comparison).
 
-单元测试用 `SafeRoot.noExclusiveRenamePrefixes`（或环境变量 `MODELSHELF_SIMULATE_NO_EXCL`）让本地 APFS 目录走无 `RENAME_EXCL` 的路径。真实共享的验收用 `scripts/nas-acceptance.py --nas-dir <共享内专用的 ModelShelf-Synthetic-* 目录>`。
+Unit tests use `SafeRoot.noExclusiveRenamePrefixes` (or the environment variable `MODELSHELF_SIMULATE_NO_EXCL`) to make local APFS folders take the path without `RENAME_EXCL`. Acceptance on a real share uses `scripts/nas-acceptance.py --nas-dir <dedicated ModelShelf-Synthetic-* folder inside the share>`.
 
-NAS 侧可保存多个位置：`Configuration.remoteLocations` 是已保存列表，`remote` 是当前显示并接收新搬运的那个；`Coordinator.selectRemote` / `removeRemote` 切换和移除。任务记录自带源和目标根，切换位置不影响已有任务。
+The NAS side can save several locations: `Configuration.remoteLocations` is the saved list, and `remote` is the one currently shown that receives new moves; `Coordinator.selectRemote` / `removeRemote` switch and remove. Task records carry their own source and target roots, so switching locations does not affect existing tasks.
 
-Coordinator 将取消意图先持久化为 temporaryCleanupPending；初始化保留该状态，继续按钮只运行清理。重新选择同一 SMB 根后的绑定规则也用于取消。任务 sourceSide 保存创建时方向，旧日志只在端点匹配时推断，防止更换库后把历史方向倒置。
+Coordinator first persists the cancel intent as temporaryCleanupPending; initialization keeps that state, and the Continue button only runs the cleanup. The binding rules after choosing the same SMB root again also apply to cancelling. A task's sourceSide saves the direction at creation; for old logs it is only inferred when the endpoints match, so that changing libraries does not reverse the historical direction.
 
-应用主线程只负责 UI 与较小的任务记录提交，扫描/哈希/复制/删除在后台。源库应为没有其他程序写入的存量模型；不承诺对抗所有恶意并发外部写入、系统断电或 NAS 不遵守持久化语义。
+The app's main thread only handles the UI and small task record commits; scanning/hashing/copying/deleting happen in the background. The source library should hold existing models that no other program writes to; we do not promise to withstand all malicious concurrent external writes, system power loss, or a NAS that does not honor persistence semantics.
 
-## 构建和普通测试
+## Build and ordinary tests
 
 ```sh
 ./scripts/build-macos.sh
-./scripts/test.sh          # 需要已安装 Xcode（XCTest）；脚本会自动选用
+./scripts/test.sh          # needs Xcode installed (XCTest); the script picks it automatically
 python3 scripts/package-source.py
 python3 scripts/verify-delivery.py --run-name new-check
 ```
 
-verify-delivery 在新的 `.test-data/install-check-<run-name>` / `.test-data/source-install-check-<run-name>` 下解压、校验 SHA 和签名并从源码干净构建，不声称打开了桌面窗口。已有目录拒绝覆盖。0.1.0 实际 Finder 打开见 evidence/ui-installed-final.json；0.1.1 当前验证见 evidence/UI_LAYOUT_STATUS.json。
+verify-delivery unzips, verifies SHA and signature, and does a clean build from source under new `.test-data/install-check-<run-name>` / `.test-data/source-install-check-<run-name>` folders; it does not claim to have opened a desktop window. Existing folders are not overwritten. The actual Finder open for 0.1.0 is in evidence/ui-installed-final.json; the current verification for 0.1.1 is in evidence/UI_LAYOUT_STATUS.json.
 
-本机验证工具链见 `Dependency.lock.json`。build 脚本将所有缓存留在 `.build`，生成 arm64 App、ad-hoc 签名、签名核对与安装 ZIP。Swift 6.4 默认 SwiftBuild 在当前执行沙箱的 dsymutil 阶段失败，所以 release 选择原生 SwiftPM 构建系统及不生成调试符号；编译器提示该构建系统未来会移除，需跟随之后的工具链维护。本版本已真实构建。`--disable-sandbox` 只关闭 SwiftPM 包构建子进程沙箱，不更改系统 Gatekeeper/SIP/TCC。
+The local verification toolchain is in `Dependency.lock.json`. The build script keeps all caches in `.build` and produces the arm64 App, the ad-hoc signature, the signature check and the install ZIP. Swift 6.4's default SwiftBuild fails at the dsymutil stage in the current execution sandbox, so release uses the native SwiftPM build system and does not generate debug symbols; the compiler warns that this build system will be removed in the future, which needs follow-up maintenance with later toolchains. This version was actually built. `--disable-sandbox` only turns off the sandbox for SwiftPM package build subprocesses and does not change the system's Gatekeeper/SIP/TCC.
 
-核心/队列 XCTest 写入项目 `.test-data`，不会操作用户模型。最终 43 个测试、0 失败，覆盖识别、缺片/索引、复制、冲突、损坏、源变化、取消、故障、日志恢复、清源、永久删除范围、安全路径、元数据、队列竞争；少数模拟卷身份测试在名称中明确标 `SIMULATED`。最终日志 evidence/tests-final-ui-v4.log。
+Core/queue XCTests write into the project's `.test-data` and do not touch the user's models. Final: 43 tests, 0 failures, covering recognition, missing shards/indexes, copy, conflicts, corruption, source changes, cancel, faults, log recovery, source cleanup, permanent deletion scope, safe paths, metadata and queue races; the few tests with simulated volume identity are clearly marked `SIMULATED` in their names. Final log: evidence/tests-final-ui-v4.log.
 
-## 可重复夹具和独立验证
+## Repeatable fixtures and independent verification
 
-Python 3.9+，只用标准库。脚本拒绝覆盖已有运行根；`--run-name` 可指定新的唯一名称，不传时使用时间戳。结果保留在 `evidence/<run-name>.json` 和 `.test-data/<run-name>/`；不要靠删除旧证据来重跑。
+Python 3.9+, standard library only. The scripts refuse to overwrite an existing run root; `--run-name` can give a new unique name, and a timestamp is used when it is not given. Results stay in `evidence/<run-name>.json` and `.test-data/<run-name>/`; do not rerun by deleting old evidence.
 
 ```sh
 python3 scripts/make-fixtures.py .test-data/ui-new --large-mib 2048 --cards 300
@@ -66,11 +66,11 @@ python3 scripts/process-acceptance.py --run-name process-new
 python3 scripts/performance-acceptance.py --run-name performance-new --large-file '.test-data/ui-new/local/00-大文件传输夹具/large.bin'
 ```
 
-夹具明确标为合成数据，GGUF 含满足解析所需的最小头部，没有推理有效性。make-fixtures 写出独立 Python SHA-256 清单；默认不生成大文件。performance 只对传入的项目内合成文件运行，基础复制与应用在同一存储上分别计时，包括所有复验耗时和子进程峰值 RSS。缓存会影响数值，不能当网络链路认证。
+The fixtures are clearly marked as synthetic data; GGUF files contain the minimal header needed for parsing and have no inference validity. make-fixtures writes an independent Python SHA-256 manifest; by default it does not create large files. performance only runs on the synthetic files inside the project that are passed in; the baseline copy and the app are timed separately on the same storage, including all re-verification time and the peak RSS of subprocesses. Caching affects the numbers; they cannot be used as certification of a network link.
 
-process 测试在真实子进程复制块后、完整文件后、发布前后日志间隙、发布后、部分清源后分别 `_exit(99)`，再启动新 probe 恢复并独立检查全部内容。故障边界是注入的，进程退出/新进程恢复是真实执行；这不替代桌面应用重开或 UI 暂停按钮测试。
+The process test does `_exit(99)` in a real subprocess after copying a block, after a complete file, in the log gap before and after publishing, after publishing, and after a partial source cleanup, then starts a new probe to recover and independently checks all content. The fault boundaries are injected; the process exit and the recovery in a new process are really executed; this does not replace reopening the desktop app or testing the UI pause button.
 
-真实跨卷可用项目自己的 APFS 镜像。示例镜像名和挂载点必须是新路径：
+Real cross-volume tests can use the project's own APFS image. The example image name and mount point must be new paths:
 
 ```sh
 hdiutil create -size 256m -fs APFS -volname ModelShelfSynthetic -type UDIF .test-data/cross-new.dmg
@@ -80,32 +80,32 @@ python3 scripts/cross-volume-acceptance.py --run-name cross-new --mount .test-da
 hdiutil detach "$PWD/.test-data/cross-new-mounted"
 ```
 
-脚本要求真实不同设备号，且专用挂载点位于项目 `.test-data`；会新建隔离合成目录。当前 macOS 提示 hdiutil 部分选项已弃用但仍正常执行。镜像只是不同 APFS 卷，不能写成真实 SMB 或雷电测试。
+The script requires really different device numbers and a dedicated mount point inside the project's `.test-data`; it creates a new isolated synthetic folder. The current macOS warns that some hdiutil options are deprecated, but they still work. The image is only a different APFS volume and must not be written up as a real SMB or Thunderbolt test.
 
-## 桌面验收入口与实际证据
+## Desktop acceptance entry point and actual evidence
 
 ```sh
 open -n "$PWD/dist/ModelShelf.app" --args --state "$PWD/.test-data/ui-new/state" --local "$PWD/.test-data/ui-new/local" --remote "$PWD/.test-data/ui-new/remote"
 ```
 
-这些参数专用于隔离 QA；窗口会标明合成夹具、本地目录不是 SMB。日常用户直接双击 App。每个状态目录只允许一个实例。实际 UI 测试需要已解锁桌面，通过真实拖拽覆盖目录包、五分片、反向、同侧不动、拖到对侧卡片不嵌套，以及搜索/详情/暂停/数百卡响应。用运行中的窗口截取主界面、传输、详情，不用渲染脚本造图。
+These arguments are only for isolated QA; the window marks synthetic fixtures and that the local folders are not SMB. Everyday users just double-click the App. Each state folder allows only one instance. Actual UI tests need an unlocked desktop and use real drag and drop to cover folder packages, five shards, the reverse direction, no action on the same side, no nesting when dropped on a card on the other side, plus search/details/pause/responsiveness with hundreds of cards. Capture the main window, transfer and details from the running window; do not make images with a rendering script.
 
-已通过上述 APFS UI 操作、305 卡滚动/搜索/刷新、2 GiB 实际复制中取消、暂停重开、发布后和部分清源恢复。`scripts/ui-crash-watch.py` 只监控指定项目 App PID 和专用合成大文件，真实部分文件达到阈值后一次 SIGKILL；最终在写入 88,080,384 字节时退出，重开通过 UI 继续并独立校验，见 evidence/ui-app-crash-final.json。第一次监视脚本用日志进度作阈值而未杀进程的失败记录保留，不计通过。
+The APFS UI operations above, scrolling/search/refresh with 305 cards, cancel during an actual 2 GiB copy, pause and reopen, and recovery after publishing and after partial source cleanup have passed. `scripts/ui-crash-watch.py` only watches the specified project App PID and the dedicated synthetic large file, and sends SIGKILL once when the real partial file reaches the threshold; in the end it exited at 88,080,384 bytes written, and after reopening, continuing through the UI with independent verification passed, see evidence/ui-app-crash-final.json. The failed record from the first watch script, which used log progress as the threshold and did not kill the process, is kept and does not count as a pass.
 
-真实 SMB 必须先由用户在系统登录框完成认证，再在确认 `smbfs` 与准确共享身份的已挂载根下创建新的 `ModelShelf-Synthetic-日期-UUID` 测试子目录。此目录外只读，不操作既有模型；不要卸载正在被其他应用使用的共享来模拟断连。若无法安全进行真实断连，单独记 BLOCKED，模拟结果不能替代。
+Real SMB requires the user to authenticate first in the system login dialog; then, under a mounted root confirmed to be `smbfs` with the exact share identity, create a new `ModelShelf-Synthetic-<date>-UUID` test subfolder. Outside this folder, only read, and do not operate on existing models; do not unmount a share that another app is using to simulate a disconnect. If a real disconnect cannot be done safely, record it separately as BLOCKED; simulated results cannot replace it.
 
-## 当前限制
+## Current limits
 
-见 `docs/ACCEPTANCE.md`。应用直接从系统废纸篓恢复受 TCC 限制，界面给出原路径由用户在访达放回。
+See `docs/ACCEPTANCE.md`. Restoring directly from the system Trash in the app is limited by TCC; the interface shows the original path so that the user can put it back in Finder.
 
-## 提交前清理私人信息
+## Removing private information before committing
 
-测试和交付脚本写出的日志、证据里有本机的绝对路径。提交前运行：
+Logs and evidence written by the test and delivery scripts contain absolute local paths. Before committing, run:
 
 ```sh
-NAS_HOST=<NAS 主机名> NAS_USER=<SMB 账号> python3 scripts/scrub-private.py
+NAS_HOST=<NAS host name> NAS_USER=<SMB account> python3 scripts/scrub-private.py
 ```
 
-它把登录名换成 `user`，把 NAS 主机名和 SMB 账号换成 `my-nas`、`user`；本机时区名和 ISO 时间末尾的时区偏移、每个用户独有的临时目录编号、挂载清单里其他应用的名字、处理器型号也一并替换。这些值都在运行时从本机读取，脚本里不写任何私人信息。`Vendor/` 不动。截图里的路径不会被处理，所以证据截图不入库。
+It replaces the login name with `user`, and the NAS host name and SMB account with `my-nas` and `user`; it also replaces the local time zone name and the time zone offset at the end of ISO times, the per-user temp folder number, the names of other apps in the mount list, and the processor model. All these values are read from the local machine at run time; the script contains no private information. `Vendor/` is left alone. Paths in screenshots are not processed, so evidence screenshots are not committed.
 
-提交时用 `TZ=UTC git commit …`，提交时间就不带本地时区。
+When committing, use `TZ=UTC git commit …`, so the commit time has no local time zone.

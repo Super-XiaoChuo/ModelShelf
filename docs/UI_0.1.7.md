@@ -1,31 +1,31 @@
-# UI 0.1.7 · 合成数据专项
+# UI 0.1.7 · synthetic data round
 
-**本轮三点优化已实现并通过实际 AppKit 渲染检查；完整产品尚未完成。**
+**This round's three improvements are implemented and passed actual AppKit rendering checks; the complete product is not finished yet.**
 
-1. 库标题区由136pt收紧至108pt；拖拽提示临时复用容量行，不改变卡列表位置。主面板起点从80pt上移到72pt。
-2. 任务区域按内容分配：无任务48pt、一个任务124pt，多任务在受限区域内滚动。主窗页脚与详情操作按钮距底均20pt。详情按实际换行计算高度，字号与列对齐保持。
-3. 暂停/重启提示使用次要文字色，失败和源变化使用红色，发布/清理待处理使用橙色。完整原因保留。实际图验证的是灰色暂停；失败和橙色分支本轮仅静态审查，未声称动态验收。
+1. The library header area was tightened from 136pt to 108pt; the drag hint temporarily reuses the capacity line and does not change the position of the card list. The main panel start moved up from 80pt to 72pt.
+2. The task area is sized by content: 48pt with no tasks, 124pt with one task, and several tasks scroll inside a limited area. The main window footer and the details action buttons are both 20pt from the bottom. Details compute their height from the actual line wrapping; font size and column alignment stay the same.
+3. Pause/restart hints use the secondary text color, failure and source change use red, and pending publish/cleanup uses orange. The full reason is kept. What the actual images verify is the grey pause; the failure and orange branches were only statically reviewed this round, with no claim of dynamic acceptance.
 
-所有模型卡保持160pt高度、12pt间距；标题18pt、元信息13pt、日期/状态12pt，文字相对左起点88pt。任务行仍124pt，卡片与任务属于不同组件。四个产品UI文件经独立源码审查与六图目视核对，未发现新的重叠、错位或截字；滚动区末尾部分卡片属于正常裁切。
+All model cards keep 160pt height and 12pt spacing; title 18pt, meta info 13pt, date/status 12pt, text starting 88pt from the left. Task rows are still 124pt; cards and tasks are different components. The four product UI files went through an independent source review and a visual check of the six images, and no new overlap, misalignment or clipped text was found; the cards partly cut off at the end of the scroll area are normal clipping.
 
-|档位|主窗内容尺寸|同档全部模型卡|模型列表可见高度|详情内容尺寸|详情表起点/高度|
+|Size|Main window content size|All model cards at this size|Visible height of the model list|Details content size|Details table start / height|
 |---|---|---|---|---|---|
-|最小|1200×748|556×160|288|720×528|170 / 290|
-|默认|1440×960|676×160|500|800×680|170 / 442|
-|放大|1728×962|820×160|502|1100×800|158 / 574|
+|Minimum|1200×748|556×160|288|720×528|170 / 290|
+|Default|1440×960|676×160|500|800×680|170 / 442|
+|Enlarged|1728×962|820×160|502|1100×800|158 / 574|
 
-全部单位为pt。最小外框分别为1200×780、720×560。当前屏幕可用外框1728×994，AppKit会收缩1100pt内容高度的请求，因此放大主窗明确按实际可用区域采集；不能写成1800×1100。默认模型列表从0.1.6的412pt增加到500pt；详情表上移56pt，放大详情因路径由两行变一行再上移12pt。
+All units are pt. The minimum frames are 1200×780 and 720×560 respectively. The screen's currently available frame is 1728×994, and AppKit shrinks a request for 1100pt of content height, so the enlarged main window was captured explicitly at the actually available area; it must not be written as 1800×1100. The default model list grew from 412pt in 0.1.6 to 500pt; the details table moved up 56pt, and enlarged details moved up another 12pt because the path went from two lines to one.
 
-## 实际运行与证据
+## Actual run and evidence
 
-- `evidence/ui-0.1.7/` 保存主交付六张 `*-appkit-view.png`、对应 `*-layout.json`、原始 `ui-evidence.json`、哈希与汇总 `summary.json`。
-- 主运行307张卡：305个真实扫描源包、1个已有目标包、1个来自实际暂停任务的接收占位卡。Probe实际复制六成员171bytes并在发布前退出99，App读取journal后显示已暂停，未发布、未清源。配置复用journal根ID，因此方向和暂停占位准确。
-- 主运行18,789项几何/字体/图像检查，0失败。`empty/`为无任务三档补证：306卡、18,681项，0失败。两组是不同布局场景，不相加冒充完整产品测试数量。
-- 原始合成源与已有目标文件前后哈希一致；两侧均本地APFS，未连接真实NAS、系统共享或网络服务，未操作已有模型。
-- 实际App执行文件SHA-256：`0e82bdace440e462fa4ff35027fd2e448d6d126404db41b8f4fd7ee5e791405a`。真实Probe SHA和路径见summary。构建日志 `evidence/ui-0.1.7-build-screen-fit.log`。
-- 相比0.1.6源码ZIP，119个核心/桌面协调器/Probe/C后端/依赖文件字节一致；未重跑SMB mock或协议suite。
-- 初始默认沙箱启动退出-6，无图；随后两次1800×1100请求被系统收缩，严格尺寸检查失败。原始失败全部保留，run ID见summary.excluded_runs，未计PASS。
+- `evidence/ui-0.1.7/` holds the six main deliverable `*-appkit-view.png` images, the matching `*-layout.json`, the raw `ui-evidence.json`, hashes and the summary `summary.json`.
+- The main run had 307 cards: 305 really scanned source packages, 1 existing target package, and 1 receiving placeholder card from an actually paused task. The Probe actually copied six members, 171 bytes, and exited 99 before publishing; the App read the journal and showed paused, not published, source not cleaned up. The configuration reuses the journal's root ID, so the direction and the paused placeholder are accurate.
+- The main run had 18,789 geometry/font/image checks, 0 failures. `empty/` is the additional evidence for the three sizes with no tasks: 306 cards, 18,681 checks, 0 failures. The two sets are different layout scenarios and are not added up to pose as a full product test count.
+- The original synthetic source and the existing target files have the same hashes before and after; both sides are local APFS; no real NAS, system share or network service was connected, and no existing models were operated on.
+- Actual App executable SHA-256: `0e82bdace440e462fa4ff35027fd2e448d6d126404db41b8f4fd7ee5e791405a`. The real Probe SHA and path are in the summary. Build log `evidence/ui-0.1.7-build-screen-fit.log`.
+- Compared with the 0.1.6 source ZIP, 119 core/desktop coordinator/Probe/C backend/dependency files are byte-identical; the SMB mock or protocol suite was not rerun.
+- The initial launch in the default sandbox exited with -6 and gave no images; then two 1800×1100 requests were shrunk by the system and the strict size check failed. All the original failures are kept; their run IDs are in summary.excluded_runs, and they were not counted as PASS.
 
-图片来自实际.app的NSView缓存与实际窗口背景合成，**不是桌面合成器屏幕截图或鼠标拖拽录像**。真实连续拖边、拖拽搬运、长标题详情的屏幕观察及所有任务状态动态展示本轮未验证。仅A05/A21的布局子项得到新证据，不能将完整A05/A06/A21/A23改PASS。
+The images are composited from the actual .app's NSView cache and the actual window background; they **are not desktop compositor screenshots or mouse drag recordings**. Real continuous edge dragging, moving by drag and drop, on-screen observation of details with long titles, and the dynamic display of all task states were not verified this round. Only the layout sub-items of A05/A21 got new evidence; the full A05/A06/A21/A23 cannot be changed to PASS.
 
-复现：`/bin/zsh scripts/build-macos.sh`，随后 `python3 scripts/ui-appkit-evidence.py`；空任务用 `--mode empty`。脚本必须在拥有GUI会话的Mac运行，只创建项目内新ui-v017合成根，拒绝默认配置。构建脚本禁网络依赖解析。签名ad-hoc，未公证。
+To reproduce: `/bin/zsh scripts/build-macos.sh`, then `python3 scripts/ui-appkit-evidence.py`; for no tasks use `--mode empty`. The script must run on a Mac with a GUI session, only creates a new ui-v017 synthetic root inside the project, and refuses the default configuration. The build script disables network dependency resolution. Signing is ad-hoc, not notarized.

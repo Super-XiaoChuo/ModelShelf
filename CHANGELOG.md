@@ -1,429 +1,430 @@
-# 变更记录
+# Changelog
 
 ## 0.10.2 · 2026-12-04
 
-- 设备号的问题统一解决。设备号是 macOS 挂载磁盘时临时分配的：重启、系统更新、重新插拔磁盘、重新连接共享都可能变。现在保存下来的东西（设置、任务、删除记录、缓存）都不再拿设备号作比较：
-  - 库是不是原来那个：本机磁盘比卷 UUID，NAS 比共享地址（0.10.1 起）。外接磁盘换个顺序插上，除了设备号，磁盘节点名（`/dev/disk4s1` 这类）也会变；有 UUID 时一个节点名可以换成另一个，换成别的来源仍然不认。
-  - 库里的文件是不是原来那个：比文件编号、类型、大小和修改时间，删除前照旧校验 SHA-256。
-  - 为此扫描时不认库里挂载的别的磁盘或共享：这样的文件夹列为一个不能搬的模型，写明「这里挂载了另一个磁盘或共享」，也不进去扫描。
-  - 结果：0.10.1 的已知限制没有了。重启前没做完的搬运，重启后设备号变了也能接着做完；重启前删除到废纸篓的模型也能放回。
-  - 原来 NAS 一侧用 `ignoreDevice: isSMB` 单独处理，现在是同一条规则，这个参数删掉了。
-- 「正在被哪个程序使用」用库此刻的设备号加文件编号去找，不用扫描时记下的设备号：NAS 重新连接后、重新扫描完成前，正在用的模型也能认出来，不会被搬走或删除。
-- 任务临时目录里如果挂载了别的磁盘，清理时不进去删，保留。
-- `Stamp` 的相等比较也不含设备号；扫描判断文件夹类型时也不读挂载进来的卷。
-- 改动经过独立评审，评审意见都已处理（见 `docs/NEXT_SESSION.md`）。
+- Device number problems are now solved in one go. macOS assigns device numbers temporarily when it mounts a disk: a restart, a system update, unplugging and plugging a disk back in, or reconnecting a share can all change them. Now nothing that is saved (settings, tasks, deletion records, caches) compares device numbers any more:
+  - Whether a library is the same one as before: a disk in this Mac is compared by volume UUID, the NAS by share address (since 0.10.1). When external disks are plugged in in a different order, the disk node name (like `/dev/disk4s1`) changes as well as the device number; when there is a UUID, one node name may be replaced by another, but a change to a different source is still not accepted.
+  - Whether a file in the library is the same one as before: compared by file number, type, size and modification time; SHA-256 is still verified before deleting, as before.
+  - For this, scanning does not accept other disks or shares mounted inside the library: such a folder is listed as a model that cannot be moved, with the note "Another disk or share is mounted here", and it is not scanned inside.
+  - Result: the known limit of 0.10.1 is gone. A move that was not finished before a restart can be finished after the restart even though the device number changed; a model deleted to the Trash before a restart can also be restored.
+  - The NAS side used to be handled separately with `ignoreDevice: isSMB`; now it is the same rule, and this parameter has been removed.
+- "Which program is using it" is looked up with the library's current device number plus the file number, not the device number recorded at scan time: after the NAS reconnects and before the rescan finishes, a model in use can still be recognized and will not be moved or deleted.
+- If another disk is mounted inside a task's staging folder, cleanup does not go in to delete it; it is kept.
+- Equality comparison of `Stamp` no longer includes the device number either; scanning does not read mounted volumes when deciding a folder's type either.
+- The changes went through a separate review, and all review comments have been addressed (see `docs/NEXT_SESSION.md`).
+- The repository is now in English: commit messages (rewritten), documents, the changelog, script comments and the plugin. Only `README.zh-CN.md` stays in Chinese; the app itself is still bilingual. The install notes in the zip are now `INSTALL.txt`. Plugin version 0.10.2 (its README and one error message changed).
 
 ## 0.10.1 · 2026-12-04
 
-- 修复：系统更新（如 macOS 27.0 → 27.2）或重启后，Mac 一栏可能变灰，显示「未连接或库身份已变化」，其实文件夹没变。macOS 在开机挂载磁盘时分配设备号，系统更新后同一块磁盘可能换了号，而应用把设备号当作库身份的一部分。
-  - 现在对本机磁盘记下卷的 UUID（重启不变），用它代替设备号核对；以前保存的库没有 UUID，按磁盘、挂载点、文件系统和文件夹编号核对，通过后补记 UUID。
-  - 卷 UUID 不同仍然算作另一块磁盘，不会认错。NAS（SMB）一侧本来就不比设备号，不受影响。
-  - 已知限制：重启前没做完的任务里记着各个文件当时的设备号；重启后设备号变了，继续时会因此停下（如「源变化」）。这些检查在动手之前进行，停下时不会删除文件。
+- Fix: after a system update (such as macOS 27.0 → 27.2) or a restart, the Mac column could turn gray and show "Not connected, or the library identity has changed", when in fact the folder had not changed. macOS assigns device numbers when it mounts disks at startup; after a system update the same disk may get a different number, and the app treated the device number as part of the library identity.
+  - Now, for disks in this Mac, the volume UUID is recorded (it does not change across restarts) and used instead of the device number for the check; libraries saved earlier have no UUID, so they are checked by disk, mount point, file system and folder number, and the UUID is recorded once the check passes.
+  - A different volume UUID still counts as a different disk, so it is not mistaken for the same one. The NAS (SMB) side never compared device numbers, so it is not affected.
+  - Known limit: tasks not finished before a restart recorded each file's device number at the time; after a restart the device number changes, so continuing will stop because of it (for example "source changed"). These checks happen before anything is touched, so no files are deleted when it stops.
 
 ## 0.10.0 · 2026-11-28
 
-- 新增：搬回 Mac 时可以在 NAS 上留一份。设置 →「NAS 副本」：删除 / NAS 空间充裕时保留（默认，剩余不少于 20% 且不少于 100 GB）/ 总是保留。
-  - 两边是同一份时，卡片显示「NAS 也有」「Mac 上也有」，详情里写明哪天核对过。
-  - 再把它放回 NAS 不复制：先完整读一遍 NAS 上那份、和记录的 SHA-256 比对，再核对并删除 Mac 上的。没删之前可以取消，放回原处。
-  - NAS 一栏上方显示「N 个与 Mac 重复 · X GB」，可以删除 NAS 上的这些副本（先核对 Mac 上那份完好）。
-  - 两边的修改时间变了、大小没变时，详情里可以「核对两边」，一致就重新算作同一份。
-  - AI 工具把这样的模型搬到 NAS 时，确认面板写明不会复制。
-- 新增：模型更新检查和升级建议（默认关闭）。设置 →「模型更新」：关闭 / 每天 / 每周，或在「更新」窗口里立即检查。
-  - 认出从 Hugging Face 下载的模型（靠 `hf download --local-dir` 留下的下载记录，和模型卡里写着的仓库名），检查同一仓库的新提交、同仓库的新版本文件，以及同作者名字上更新的版本（标明是推测）。
-  - 按这台 Mac 的 GPU 可用内存、近 30/90 天的使用情况（只算应用开着的日子）和剩余空间分为建议升级 / 可以考虑 / 暂不需要，写明理由，附带下载命令（带 `--revision` 和具体文件）。不自动下载。
-  - 工具栏「更新 N」、卡片「有新版本」、菜单栏菜单项、详情里的来源和「设置来源…」。
-  - 只访问 huggingface.co，只发送模型卡里写着的仓库名、提交号和由仓库名得出的搜索词，不发送文件夹名、路径和本机信息。使用记录存在本机。
-  - AI 工具：`modelshelf advice`、`modelshelf source`，MCP 工具 `model_advice`、`set_model_source`，插件命令 `/modelshelf:upgrades`。
-- 设计、规则和评审记录见 `docs/UPDATES_AND_COPIES.md`。
+- New: when bringing a model back to the Mac, a copy can stay on the NAS. Settings → "NAS copies": Delete it / Keep while the NAS has room (default, at least 20% and at least 100 GB left) / Always keep.
+  - When both sides hold the same copy, the card shows "also on the NAS" / "also on the Mac", and details state on which day it was checked.
+  - Putting it back on the NAS again does not copy: it first reads the whole copy on the NAS and compares it with the recorded SHA-256, then checks and deletes the one on the Mac. Until that delete you can cancel, and it goes back to where it was.
+  - Above the NAS column it shows "N also on the Mac · X GB", and you can delete these copies on the NAS (after first checking that the one on the Mac is intact).
+  - When the modification times on the two sides change but the sizes do not, you can "Check Both Sides" in details; if they match, they count as the same copy again.
+  - When an AI tool moves such a model to the NAS, the confirmation panel states that nothing will be copied.
+- New: model update check and upgrade advice (off by default). Settings → "Model updates": Off / Daily / Weekly, or Check Now in the "Updates" window.
+  - Recognizes models downloaded from Hugging Face (from the download record left by `hf download --local-dir`, and the repository name written in the model card), and checks for new commits in the same repository, new version files in the same repository, and newer versions under the same author's name (marked as a guess).
+  - Based on this Mac's available GPU memory, usage over the last 30/90 days (only counting days the app was open) and free space, it sorts them into upgrade / worth a look / not now, gives the reasons, and adds a download command (with `--revision` and the exact files). It does not download automatically.
+  - "Updates N" in the toolbar, "newer version available" on cards, a menu bar menu item, the source in details and "Set Source…".
+  - It only contacts huggingface.co, and only sends the repository names written in model cards, commit IDs and search words derived from repository names; it does not send folder names, paths or information about this Mac. Usage records are kept on this Mac.
+  - AI tools: `modelshelf advice`, `modelshelf source`, the MCP tools `model_advice`, `set_model_source`, the plugin command `/modelshelf:upgrades`.
+- For the design, rules and review records see `docs/UPDATES_AND_COPIES.md`.
 
 ## 0.9.0 · 2026-11-28
 
-- 新增：AI 工具可以使用 ModelShelf。Claude Code 等能查到模型在 Mac 还是 NAS 上，代码要用的模型在 NAS 上时让 ModelShelf 取回到原路径，空间不够时经用户同意把模型搬到 NAS。所有搬运仍由应用完成，和手动拖动同样的检查和校验；任务行标「来自 Claude Code」。设计和细节见 `docs/AI_INTEGRATION.md`。
-  - 应用里的本机控制接口：当前用户的 Unix socket（0600，核对对方用户），不开网络端口。
-  - `modelshelf` 命令（在 `ModelShelf.app/Contents/Helpers/`）：`status`、`list`、`where`、`ensure`、`move`、`wait`、`jobs`、`cancel`、`space` 等；应用没在运行时在后台打开它；`modelshelf mcp` 是 MCP 服务。
-  - Claude Code 插件（应用里自带一份）：skill 讲什么时候取回、下载前先查、不自己搬文件；Bash 执行前，命令要读的模型在 NAS 上时拦一次并给出取回命令，下载已有的模型前请用户确认；执行失败的输出里出现 NAS 上的模型路径时提醒 Claude。
-  - 设置窗口新增「AI 工具」：关闭 / 只能查看 / 可以搬回 Mac（默认）/ 两边都可以；安装命令行；复制插件安装命令。搬到 NAS 每次都要在应用里弹出的面板上点允许，2 分钟没回应算拒绝。
-  - AI 发起的取回会保留 Mac 上至少 max(30 GB, 10%) 的空间；目的地已有同名时直接报出来，不建任务。
-- 散放的分片组、手动登记的文件搬到另一侧后路径会变，现在记下来源，按原路径也能找到。
-- 应用可以用 `--background` 在后台启动（不显示窗口，不自动重连 NAS）。
+- New: AI tools can use ModelShelf. Claude Code and others can find out whether a model is on the Mac or on the NAS; when a model the code needs is on the NAS, they have ModelShelf bring it back to its original path; when space runs short, with the user's consent, they move models to the NAS. All moves are still done by the app, with the same checks and verification as a manual drag; the task row is marked "from Claude Code". For the design and details see `docs/AI_INTEGRATION.md`.
+  - A local control interface in the app: a Unix socket for the current user (0600, the peer user is checked); no network port is opened.
+  - The `modelshelf` command (in `ModelShelf.app/Contents/Helpers/`): `status`, `list`, `where`, `ensure`, `move`, `wait`, `jobs`, `cancel`, `space` and more; when the app is not running, it opens the app in the background; `modelshelf mcp` is the MCP server.
+  - Claude Code plugin (a copy ships inside the app): the skill explains when to bring models back, to check before downloading, and not to move files itself; before Bash runs, if a model the command will read is on the NAS, it blocks once and gives the command to bring it back; before downloading a model that already exists, it asks the user to confirm; if a NAS model path shows up in the output of a failed command, it reminds Claude.
+  - New "AI tools" in the Settings window: Off / Look only / Bring back (default) / Both ways; install the command line tool; copy the plugin install commands. Every move to the NAS needs a click on Allow in a panel that pops up in the app; no answer within 2 minutes counts as a refusal.
+  - A bring-back started by AI keeps at least max(30 GB, 10%) free on the Mac; if the destination already has something with the same name, it reports that directly and does not create a task.
+- Loose shard groups and manually added files change path after moving to the other side; now their origin is recorded, so they can still be found by their original path.
+- The app can be started in the background with `--background` (no window, no automatic NAS reconnect).
 
 ## 0.8.11 · 2026-11-25
 
-- 任务行的速度改为最近 10 秒的速度。以前显示的是从开始复制到现在的平均值，开头慢上一两分钟，之后网速早已恢复，显示的速度和剩余时间还要很久才跟上。
-- 复制时把每个文件的耗时写进系统日志：等源文件、写入、等哈希、落盘、改名各用了多久，只记大小和秒数，不记文件名。以后再遇到变慢，可以用 `log show --info --predicate 'subsystem == "local.modelshelf.app"'` 查是哪一段慢。
-- 英文 README 补上开发记录的链接，和中文版一致。
+- The speed in the task row is now the speed over the last 10 seconds. It used to show the average since copying started; if the first minute or two was slow, the shown speed and remaining time took a long time to catch up, long after the network speed had recovered.
+- During copy, the time taken for each file is written to the system log: how long waiting for the source file, writing, waiting for the hash, syncing to disk and renaming each took; only sizes and seconds are recorded, not file names. If it gets slow again, `log show --info --predicate 'subsystem == "local.modelshelf.app"'` shows which part was slow.
+- The English README now has the link to the development notes, matching the Chinese version.
 
 ## 0.8.10 · 2026-11-24
 
-- 修正：网页前端里常见的 `manifest.json` 被当成了模型标志，一个放着网页、视频和代码的项目文件夹会被拆成十来个“模型”。现在 `manifest.json` 只有和权重文件或带权重的部件文件夹（transformer、vae 等）放在一起时才算。Core ML 的 `.mlpackage`、`.mlmodelc` 按名字认作一个模型，不会被拆开。
-- 选择文件夹时，如果选的是整个共享或整个磁盘的最上层，先提醒：里面的每个文件夹都会被当成模型摆上架子，建议在里面新建一个只放模型的文件夹。选择窗口里现在可以直接新建文件夹。
-- 新选的文件夹扫描完后，如果大部分（至少 3 项）看起来不是模型，提醒一次。这些项目照常显示、照常能搬。
-- README 和安装说明写明 NAS 侧要选只放模型的文件夹。
+- Fix: a `manifest.json`, common in web front ends, was taken as a model marker, so a project folder holding web pages, videos and code would be split into a dozen or so "models". Now `manifest.json` only counts when it sits together with weight files or with component folders that hold weights (transformer, vae and so on). Core ML `.mlpackage` and `.mlmodelc` are recognized as one model by name and are not split.
+- When choosing a folder, if the choice is the top level of a whole share or a whole disk, it warns first: every folder inside will be put on the shelf as a model, and it suggests creating a folder inside that holds only models. You can now create a new folder directly in the chooser.
+- After a newly chosen folder is scanned, if most items (at least 3) do not look like models, it warns once. These items are still shown and can still be moved as usual.
+- The README and install instructions state that on the NAS side you should choose a folder that holds only models.
 
 ## 0.8.9 · 2026-11-23
 
-- 修正：鼠标停在模型上时，模型会浮起来，但“移到 NAS / 移到 Mac”、文件列表、更多这几个按钮仍按浮起前的位置判断点击，所以点按钮的上半部分没有反应，点按钮下方的空白反而会触发。现在按模型实际画出来的位置判断，按下时的缩小和动画中的位置也算在内。
-- README 首页加了两段动图：拖到 NAS、点按钮搬回 Mac（英文界面，占位模型）。
+- Fix: when the mouse rested on a model, the model floated up, but the "Move to NAS / Move to Mac", file list and more buttons still judged clicks by the position before floating, so clicking the top half of a button did nothing, and clicking the empty space below a button triggered it instead. Now clicks are judged by where the model is actually drawn, including the shrink on press and positions during animation.
+- The README front page has two animated images: dragging to the NAS, and clicking a button to bring a model back to the Mac (English interface, placeholder models).
 
 ## 0.8.8 · 2026-11-23
 
-- 准备公开仓库：首页 README 改为英文，中文版移到 `README.zh-CN.md`，两者都按第一次见到这个项目的人重写。
-- 许可改为 PolyForm Noncommercial 1.0.0：个人和非商业用途免费，商业使用需要作者授权。随附的 libsmb2 仍为 LGPL。
-- 隐私：界面上显示路径的地方（任务行、提示框、设置、位置标签和文件详情）都把主目录写成 `~`，截图或录屏不会带出登录名。测试和变更记录里的真实软件名、模型名换成虚构的名字。
-- 测试记录（`evidence/`）和早期实验（`experiments/`）只留在本机，不再进入仓库和源码包；历史提交里也一并去掉。
-- 修正：用测试夹具参数启动时，窗口底部被换成中文的“合成夹具 · 本地目录”，英文界面也不翻译。现在和正常使用一样显示“校验通过后才删除原文件”。
-- 修正：搬完的瞬间，如果架子在同一刻被重画了两次，原位的虚影会跑到最左边再淡出。现在在原位淡出。
+- Preparing to make the repository public: the front page README is now in English, the Chinese version moved to `README.zh-CN.md`, and both were rewritten for someone seeing this project for the first time.
+- License changed to PolyForm Noncommercial 1.0.0: free for personal and noncommercial use; commercial use needs the author's permission. The bundled libsmb2 is still LGPL.
+- Privacy: everywhere the interface shows a path (task rows, tooltips, Settings, location tabs and file details), the home folder is written as `~`, so screenshots or screen recordings do not reveal the login name. Real software names and model names in tests and the changelog were replaced with made-up names.
+- Test records (`evidence/`) and early experiments (`experiments/`) stay only on this Mac and no longer go into the repository or the source package; they have also been removed from past commits.
+- Fix: when started with the test fixture arguments, the bottom of the window was replaced with "Synthetic fixture · local folder" in Chinese, untranslated even in the English interface. Now it shows "Originals are deleted only after verification", the same as in normal use.
+- Fix: at the moment a move finished, if the shelf was redrawn twice at the same moment, the ghost in the original place would jump to the far left before fading out. Now it fades out in place.
 
 ## 0.8.7 · 2026-11-17
 
-- 状态页“运行中的模型”分成三栏对齐：模型名、在用它的程序（左对齐）、该程序的内存（右对齐，等宽数字）。猜测的程序名后标“（可能）”。
-- 收紧“可能载入”的猜测：一个程序正开着别的系列的模型时，不再把上一个程序退出后留在缓存里的模型算到它头上（例如图像程序退出后，它的模型不再显示成另一个视频程序在用）。以模型系列命名的程序只认自己系列的模型。同系列的仍然算（LoRA 归到开着同系列底模的程序）。
+- "Running models" on the status page is split into three aligned columns: model name, the program using it (left-aligned), that program's memory (right-aligned, tabular digits). A guessed program name is followed by "(maybe)".
+- Tighter guessing for "maybe loaded": when a program has a model of another family open, a model left in the cache after an earlier program quit is no longer attributed to it (for example, after an image program quits, its model no longer shows as being used by another video program). A program named after a model family only claims models of its own family. Models of the same family still count (a LoRA goes to the program that has the base model of the same family open).
 
 ## 0.8.6 · 2026-11-17
 
-- 程序名统一写成你认识的名字：应用名或 Python 环境名，不再出现 python3.12 这类解释器名。卡片角标、状态页、“正在使用，不能移动”的提示都一样。
-- 文字精简：状态页每行只写“程序名 内存”，猜测的前面加“可能”；只有程序的一行只写内存。卡片角标“可能已载入 某程序”改为“可能 某程序”。
+- Program names are now always written in a form you recognize: the app name or the Python environment name; interpreter names like python3.12 no longer appear. The same goes for card badges, the status page and the "In use, cannot move" message.
+- Shorter text: each row on the status page only says "program name memory", with "maybe" in front of guesses; a program-only row only shows memory. The card badge "Maybe loaded SomeApp" became "Maybe SomeApp".
 
 ## 0.8.5 · 2026-11-17
 
-- 状态页“运行中的模型”改为一个程序一行。此前同一个程序载入的底模和 LoRA 各占一行，每行都写着这个程序的全部内存，看起来像同一个模型被检测到两次、各占 80 GB。现在这一行以最大的那个模型为名，后面标“+1”，说明里写程序名、内存（只出现一次）和其余模型的名字。
-- 同一个程序不再既作为模型的使用者、又作为“只有程序”的一行重复出现（此前按名字比对，同一个程序的解释器名和应用名被当成两个程序），现在按进程比对，名称统一用应用名。
-- 猜测“可能载入了某个模型”的程序时，名字和模型同一系列的程序优先（例如名字带同一系列词的视频程序，优先于内存更大的其他程序）。一行里确定在用的模型排在前面，只是猜测的写“可能含”。
-- 模型库本身的检测没有重复：只读扫描了两边的库，每个模型各出现一次。
+- "Running models" on the status page now has one row per program. Before, the base model and the LoRA loaded by the same program each took a row, and each row showed that program's full memory, so it looked as if the same model had been detected twice at 80 GB each. Now the row is named after the largest model and followed by "+1", and the description gives the program name, the memory (only once) and the names of the other models.
+- The same program no longer appears twice, both as a model's user and as a "program only" row (before, matching was by name, and the interpreter name and the app name of the same program were treated as two programs); now matching is by process, and the name is always the app name.
+- When guessing which program "may have loaded a model", programs whose name is in the same family as the model come first (for example, a video program whose name has the same family word comes before another program with more memory). Within a row, models known to be in use come first; mere guesses are written as "maybe includes".
+- Detection in the model library itself has no duplicates: a read-only scan of both libraries showed each model exactly once.
 
 ## 0.8.4 · 2026-11-17
 
-- 搬运的整个过程按“拔出 → 虚影 → 插入”重排：
-  - 按住模型往外拖的那一下，“咔”一声弹出，槽口迸出星星；原位只留一个浮着的虚线轮廓。
-  - 放到另一层后，原位的虚影一直浮在那里；另一层在它将来要站的位置出现一个同样浮着的虚影，上面显示复制进度，下面的架子开着凹槽。位置不在可见范围时会自动滚过去。
-  - 到 100%、校验并删除原文件之后，原位的虚影消失；目标的虚影变成实心，向下压进卡槽，“咔”一声，迸出星星和流星。
-  - 没放到另一层，或在确认对话框里取消：模型落回原来的槽。
-- 修正 0.8.2/0.8.3 的三处不对：拖动时轮廓上还显示着按钮；搬运过程中原位会反复误播“插回”的动画和星星；完成的瞬间原位会闪回一张实心卡带再被抽走。
-- 进度只显示在目标的虚影上；原位的虚影不再显示进度。用按钮或菜单开始搬运（没有拖动）时，弹出的动画和声音在开始搬运时播放。
-- 合成夹具上用 3 GB 的合成模型来回各搬一次，连拍截图逐帧确认了上述过程。单元测试 176 项全过。
+- The whole move process was reordered as "pull out → ghost → insert":
+  - The moment you hold a model and drag it out, it pops out with a "click" and stars burst from the slot; only a floating dashed outline is left in the original place.
+  - After dropping it on the other shelf, the ghost in the original place keeps floating there; on the other shelf, an equally floating ghost appears where the model will stand, showing the copy progress, with the shelf below opening a groove. If the position is out of view, it scrolls there automatically.
+  - At 100%, after verification and deleting the original files, the ghost in the original place disappears; the target ghost turns solid, presses down into the slot with a "click", and stars and shooting stars burst out.
+  - If it is not dropped on the other shelf, or is cancelled in the confirmation dialog: the model drops back into its original slot.
+- Fixed three things that were wrong in 0.8.2/0.8.3: the outline still showed buttons while dragging; during a move, the original place would repeatedly play the "insert back" animation and stars by mistake; at the moment of finishing, the original place would flash back to a solid cartridge before being pulled away.
+- Progress is only shown on the target ghost; the ghost in the original place no longer shows progress. When a move is started with a button or menu (no drag), the pop-out animation and sound play when the move starts.
+- On synthetic fixtures, a 3 GB synthetic model was moved once each way, and burst screenshots confirmed the process above frame by frame. All 176 unit tests pass.
 
 ## 0.8.3 · 2026-11-17
 
-- 插拔时有小星星和小流星从槽口迸出来：拖起模型时少量几颗；开始搬运、模型被抽走时一簇；插进目标凹槽卡住的那一下最多，星星向上向两边飞散、下坠淡出，流星带着尾巴向两侧划出去。系统开了“减弱动态效果”时不出现。
-- 修正：每次搬完后整排模型会变灰、显示“离线”约一秒再恢复，看着像断线。现在重新读取同一个文件夹时保持原样显示，读完直接更新；换了文件夹或 NAS 位置时仍先显示“扫描中”。
-- 合成夹具上连拍截图确认了三处星星、流星，以及搬完后不再变灰、切换 NAS 位置内容正确。单元测试 176 项全过。
+- Small stars and small shooting stars burst from the slot when plugging and unplugging: a few when picking a model up; a cluster when a move starts and the model is pulled away; the most at the moment it locks into the target groove, with stars flying up and to the sides, falling and fading, and shooting stars streaking out to both sides with tails. They do not appear when the system has "Reduce motion" turned on.
+- Fix: after every move, the whole row of models turned gray and showed "Offline" for about a second before coming back, which looked like a disconnect. Now, when rereading the same folder, the display stays as it is and is updated directly once reading finishes; when the folder or NAS location changes, it still shows "Scanning" first.
+- On synthetic fixtures, burst screenshots confirmed the stars and shooting stars in all three places, that nothing turns gray after a move, and that switching NAS location shows the correct content. All 176 unit tests pass.
 
 ## 0.8.2 · 2026-11-17
 
-- 插拔动画：开始搬运时，模型先往槽里压一下再弹出来，停在架子上方；另一层的架子上开出一个凹槽等它。搬完后，原来那张向上抽走，新的一张从上方压进凹槽，略微过冲后卡住，架子跟着一震，接缝处亮一下。取消或失败时，模型落回自己的槽。书架皮肤同样适用。
-- 插拔音效：拔出是两声轻的“嗒”，插入是一声实的“咔”，同时触控板有一下震感。声音由程序合成，不带音频文件。设置里新增“插拔音效”开关和“试听”。
-- 系统开了“减弱动态效果”时不播动画，只保留声音。
-- 合成夹具上连拍截图确认了凹槽、抽走、压入和接缝亮光的画面；声音和震感无法在测试里听到、摸到。单元测试 176 项全过。
+- Plug animation: when a move starts, the model first presses down into the slot, then pops out and stays above the shelf; a groove opens on the other shelf to wait for it. After the move, the old one is pulled away upward, and the new one presses down into the groove from above, overshoots slightly and locks in; the shelf shakes with it and the seam lights up. On cancel or failure, the model drops back into its own slot. The Books skin works the same way.
+- Plug sounds: pulling out is two light "tick" sounds, inserting is one solid "click", with a tap felt on the trackpad at the same time. The sounds are synthesized by the program; there are no audio files. Settings has a new "Slot sounds" switch and "Listen".
+- When the system has "Reduce motion" turned on, no animation plays; only the sound stays.
+- On synthetic fixtures, burst screenshots confirmed the groove, pull-away, press-in and seam light; the sound and the haptic feel cannot be heard or felt in a test. All 176 unit tests pass.
 
 ## 0.8.1 · 2026-11-17
 
-- 排序菜单增加“使用中优先”：正在被程序使用的模型排最前，其次是可能已被载入的，其余按名称。用的是应用已有的使用状态，不增加检查次数。
-- 单元测试 176 项全过。
+- The sort menu has "In use first": models being used by a program come first, then those that may have been loaded, the rest by name. It uses the usage state the app already has and does not add more checks.
+- All 176 unit tests pass.
 
 ## 0.8.0 · 2026-11-17
 
-- 排序菜单：按名称、按大小、按日期之外，增加“按类型”和“倒序”。大小默认从大到小，日期默认从新到旧，勾上“倒序”就反过来。
-- 只看某一类：排序菜单下半部分列出两层里出现的类别和各自数量，选一个就只显示这一类，按钮上会显示当前类别；选“全部”恢复。类别取模型所在的第一层文件夹（image、video、speech…），放在顶层的按格式（MLX、GGUF、safetensors…）。筛选不记忆，重新打开时显示全部。
-- 单个 safetensors 文件的卡片标签显示为“safetensors”。
-- 合成夹具上截图确认。单元测试 176 项全过。
+- Sort menu: besides by name, by size and by date, there is now "By type" and "Reversed". Size defaults to largest first, date to newest first; tick "Reversed" to flip it.
+- Show only one kind: the lower half of the sort menu lists the categories that appear on the two shelves and how many each has; pick one to show only that kind, and the button shows the current category; pick "All" to go back. The category is the first-level folder the model is in (image, video, speech…); models at the top level are grouped by format (MLX, GGUF, safetensors…). The filter is not remembered; everything is shown when reopened.
+- The card label of a single safetensors file shows "safetensors".
+- Confirmed with screenshots on synthetic fixtures. All 176 unit tests pass.
 
 ## 0.7.9 · 2026-11-17
 
-- 搬出再搬回，路径不变：单个文件的模型（如 `image/loras/x.safetensors`）搬过去仍是同一位置的单个文件，不再被包进同名文件夹。发布时不覆盖已有文件；同名仍算冲突，可改名后搬运，改名后仍在原来的子文件夹里。
-- 发布中断后的核对同样适用于单个文件：网络卷上文件改名后身份可能变化，核对时比较大小和类型，再由 SHA-256 决定。
-- 分类文件夹里的模型全部搬走后，只剩隐藏文件（下载缓存、.DS_Store）的空文件夹不再显示成一张卡片；文件夹本身保留在磁盘上。
-- 仍有的限制：散放的多文件组（如顶层的一组 GGUF 分片）搬过去后仍放在一个以组名命名的文件夹里。0.7.8 及以前已经被包进同名文件夹的单个文件，不会自动还原。
-- 新增 4 项单元测试（来回搬运后目录树逐文件一致、无独占改名的卷、同名冲突与改名、发布中断后恢复），共 176 项全过。真实 NAS（SSD 共享的合成目录）上：单个文件和模型目录各搬出搬回一次，SHA-256 与路径完全一致；单个文件发布后中断，再恢复完成。
+- Moved out and back, the path stays the same: a single-file model (such as `image/loras/x.safetensors`) is still a single file in the same place after moving, and is no longer wrapped in a folder of the same name. Publish does not overwrite existing files; the same name still counts as a conflict; you can rename and then move, and after renaming it stays in the original subfolder.
+- Checking after an interrupted publish works for single files too: on a network volume a file's identity may change after a rename, so the check compares size and type, and then SHA-256 decides.
+- After all models in a category folder have been moved away, an empty folder holding only hidden files (download cache, .DS_Store) no longer shows as a card; the folder itself stays on disk.
+- Remaining limits: a loose multi-file group (such as a set of GGUF shards at the top level) is still placed in a folder named after the group after moving. Single files that were already wrapped in a same-name folder by 0.7.8 and earlier are not reverted automatically.
+- 4 new unit tests (folder tree identical file by file after moving back and forth, a volume without exclusive rename, same-name conflict and rename, resume after an interrupted publish); all 176 pass. On a real NAS (a synthetic folder on the SSD share): a single file and a model folder were each moved out and back once, with SHA-256 and paths exactly the same; a single file was interrupted after publish, then resumed to completion.
 
 ## 0.7.8 · 2026-11-17
 
-- 修正：模型库里用来分类的文件夹（如 `image/`、`video/`、`image/loras/`）以前被整个当成一个模型。现在会进入这类文件夹，把里面的每个模型单独识别，最多三层。
-- 判断办法：有 `config.json`、`model_index.json`、`manifest.json` 等文件，或带配置的 `transformer/`、`vae/` 等部件目录的，是一个模型；只放着几个不同权重文件的文件夹（一个模型的各个部件）是一个模型；`loras`、`checkpoints` 这类文件夹里的每个权重文件各算一个；只有一个提交哈希子目录的下载目录算一个；都不是的，仍按整个文件夹处理。
-- 搬运时保持原来的子文件夹：`image/loras/x` 搬到另一边仍在 `image/loras/x`，缺少的文件夹会自动建立；同一位置同名仍然算冲突，不覆盖不合并。分类文件夹本身不会被删除。
-- 卡片提示里显示模型所在的子文件夹。单个 safetensors 文件的类型显示为“safetensors”。
-- 已知限制（原有行为）：单个权重文件搬过去后会放在同名文件夹里。直连 SMB 的扫描仍只看第一层。
-- 新增 4 项单元测试，共 172 项全过；真实 Mac 模型库只读扫描，由 5 个文件夹改为识别出 11 个模型。
+- Fix: folders used for categories in the model library (such as `image/`, `video/`, `image/loras/`) used to be treated as one whole model. Now it goes into such folders and recognizes each model inside separately, up to three levels deep.
+- How it decides: a folder with files such as `config.json`, `model_index.json`, `manifest.json`, or with component folders such as `transformer/`, `vae/` that have a config, is one model; a folder holding only a few different weight files (the parts of one model) is one model; in folders like `loras` and `checkpoints`, each weight file counts as one; a download folder with only one commit-hash subfolder counts as one; anything else is still handled as one whole folder.
+- Moves keep the original subfolders: `image/loras/x` moved to the other side is still at `image/loras/x`, and missing folders are created automatically; the same name in the same place still counts as a conflict, with no overwrite and no merge. Category folders themselves are never deleted.
+- The card tooltip shows the subfolder the model is in. The type of a single safetensors file is shown as "safetensors".
+- Known limits (existing behavior): a single weight file is placed in a folder of the same name after moving. Direct SMB scanning still only looks at the first level.
+- 4 new unit tests; all 172 pass; a read-only scan of the real Mac model library now finds 11 models instead of 5 folders.
 
 ## 0.7.7 · 2026-11-16
 
-- 两层标题栏的数量、容量条和“可用 X / Y”都放到最右边并上下对齐。Mac 一层的“添加”“文件夹”两个按钮挪到路径后面。
-- 合成夹具上截图确认。单元测试 168 项全过。
+- The count, capacity bar and "X free / Y" in the title bars of both shelves are all moved to the far right and aligned vertically. The "Add" and "Folder" buttons on the Mac shelf moved to after the path.
+- Confirmed with screenshots on synthetic fixtures. All 168 unit tests pass.
 
 ## 0.7.6 · 2026-11-16
 
-- Mac 和 NAS 两层标题栏里的“可用 X / Y”和容量条上下对齐：NAS 一层虽然没有按钮，仍保留同样的位置；容量文字用固定宽度，容量条的起点不再随文字长短变化。
-- 合成夹具上截图确认。单元测试 168 项全过。
+- "X free / Y" and the capacity bar in the Mac and NAS shelf title bars are aligned vertically: although the NAS shelf has no buttons, it keeps the same position; the capacity text has a fixed width, so the start of the capacity bar no longer moves with the text length.
+- Confirmed with screenshots on synthetic fixtures. All 168 unit tests pass.
 
 ## 0.7.5 · 2026-11-16
 
-- NAS 一层的标题栏改成位置标签：每个保存的 NAS 位置（不同的 NAS，或同一台上的不同文件夹）是一个标签，点一下就切换，当前的那个有底色；最后的“+”添加新位置。原来的“位置”下拉按钮取消。
-- 标签用文件夹名；两个位置文件夹同名时加上共享名，仍然相同再加上服务器名。鼠标停在标签上显示完整路径、剩余空间和上次看到的模型数。在非当前标签上点右键可以移除该位置（设置里也能移除）。
-- NAS 一层去掉“添加”和“文件夹”两个按钮，路径不再单独显示（在标签的提示里）。Mac 一层不变。
-- 合成夹具上实测：三个位置的标签显示、点击切换、提示内容。右键移除没有实测。单元测试 168 项全过。
+- The NAS shelf's title bar became location tabs: each saved NAS location (a different NAS, or a different folder on the same one) is a tab; click to switch; the current one has a background color; the "+" at the end adds a new location. The old "Location" pop-up button is gone.
+- Tabs use the folder name; when two location folders have the same name, the share name is added, and if they are still the same, the server name. Resting the mouse on a tab shows the full path, free space and the number of models last seen. Right-click a tab that is not current to remove that location (it can also be removed in Settings).
+- The NAS shelf drops the "Add" and "Folder" buttons, and the path is no longer shown separately (it is in the tab's tooltip). The Mac shelf is unchanged.
+- Tested on synthetic fixtures: tab display for three locations, click to switch, tooltip content. Right-click removal was not tested. All 168 unit tests pass.
 
 ## 0.7.4 · 2026-11-16
 
-- 默认配色（设置里底色选“跟随系统”时）换成用户选定的“晴空蓝”，并按要求比方案稿再浅一档：浅色是很淡的蓝底配浅灰蓝的架子；深色是深蓝底配比底色亮的蓝灰架子，不再是上亮下黑的一道缝。
-- 架子的投影调淡；卡带皮肤下架子下沿的加深减弱。
-- 雾灰、雾蓝、石墨、墨绿、深海五个底色没有改动。
-- 合成夹具上实测浅色和深色两种外观。单元测试 168 项全过。
+- The default color scheme (when the background in Settings is "System") is now the "Clear Sky Blue" the user picked, and, as asked, one step lighter than the draft: light mode is a very pale blue background with light gray-blue shelves; dark mode is a dark blue background with blue-gray shelves brighter than the background, no longer a gap that is bright on top and black below.
+- The shelf shadow is lighter; the darkening along the lower edge of the shelf in the Cartridges skin is reduced.
+- The five backgrounds Fog, Mist, Graphite, Forest and Ocean are unchanged.
+- Tested both light and dark appearances on synthetic fixtures. All 168 unit tests pass.
 
 ## 0.7.3 · 2026-11-16
 
-- 菜单栏的读数前面换成小图标，不再写 `CPU`、`MEM` 这些字：带笑脸的芯片（CPU）、内存条（内存）、地球（网络）、带笑脸的显示器（Mac 可用空间）、带指示灯的硬盘盒（NAS 可用空间）、带播放三角的卡带（使用中的模型数）、小卡车（搬运进度）。
-- 图标是应用自己画的模板图，随菜单栏深浅自动变色。点开菜单后，每一行前面也有同样的图标，方便对照。
-- 实测：六项全开时菜单栏的实际显示；小卡车和卡带图标单独放大渲染后检查。单元测试 168 项全过。
+- The menu bar readings now have small icons in front instead of words like `CPU`, `MEM`: a chip with a smiley face (CPU), a memory stick (memory), a globe (network), a display with a smiley face (Mac free space), a drive enclosure with an indicator light (NAS free space), a cartridge with a play triangle (number of models in use), a small truck (move progress).
+- The icons are template images drawn by the app itself and change color automatically with the menu bar's light or dark look. When the menu is opened, each row also has the same icon in front, for easy matching.
+- Tested: what the menu bar actually shows with all six turned on; the small truck and cartridge icons were also rendered enlarged and checked separately. All 168 unit tests pass.
 
 ## 0.7.2 · 2026-11-16
 
-- 卡带皮肤的封面从 4 种增加到 16 种：点阵、柱条、同心环、斜纹、波浪、马赛克、三角、日出、远山、横带、气泡、折线、鱼鳞、十字、放射线、叠圆。配色仍是原来的蓝色系。
-- 封面不再按模型种类固定（种类仍写在卡带顶部）。每层从左到右分配图案，保证任意连续 11 个模型的图案互不相同；同一个模型的图案取决于它的名字和它在这一层的位置，排序或增减模型后可能换成另一种。
-- 合成夹具上实测：35 个模型的一层，滑动查看两屏，相邻封面没有重复。单元测试 168 项全过。
+- The Cartridges skin covers went from 4 kinds to 16: dots, bars, concentric rings, diagonal stripes, waves, mosaic, triangles, sunrise, distant mountains, horizontal bands, bubbles, zigzag, fish scales, crosses, rays, stacked circles. The colors are still the original blue family.
+- Covers are no longer fixed by model kind (the kind is still written at the top of the cartridge). Each shelf assigns patterns from left to right, making sure that any 11 consecutive models have different patterns; a model's pattern depends on its name and its position on the shelf, so it may change after sorting or adding/removing models.
+- Tested on synthetic fixtures: a shelf with 35 models, scrolled through two screens, no repeated covers next to each other. All 168 unit tests pass.
 
 ## 0.7.1 · 2026-11-16
 
-- 书架底下的横条不再跟着模型一起滑动：它固定贯穿整层、两端一直延伸到窗口边缘，左右滑动（包括滑到头的回弹）时只有模型在移动，看起来是一条很长的架子露出了一段。两种皮肤相同。
-- 合成夹具上实测：30 个模型滑到最左、中间、最右，横条始终完整。单元测试 168 项全过。
+- The bar under the shelf no longer scrolls along with the models: it stays fixed across the whole shelf, both ends extending to the window edges; when scrolling left and right (including the bounce at the ends), only the models move, so it looks like a section of one very long shelf. Same in both skins.
+- Tested on synthetic fixtures: 30 models scrolled to the far left, the middle and the far right; the bar is always whole. All 168 unit tests pass.
 
 ## 0.7.0 · 2026-11-16
 
-- 书架改为左右滑动：每层只有一排，模型多了向右排开，用触控板左右滑或鼠标滚轮都能横向移动（两种皮肤相同）。滑动时停在指针下的模块会正确更新悬停状态。
-- 菜单栏统一用英文简写：`CPU`、`MEM`、`NET`、`MAC`、`NAS`、`USE`，搬运时是 `MOVE`；设置里对应的六个开关也用同样的简写，鼠标停留显示含义。主窗口左上角的状态按钮同样是 `CPU … MEM …`。
-- 新增语言切换：设置 → 外观 → 语言，可选中文或 English；第一次打开时跟随系统语言。切换后应用自动重新打开；有任务在进行时不重开，下次打开生效。
-- 英文覆盖主窗口、卡片、任务行、设置、状态页、菜单栏、常见弹窗和任务状态。模型种类和扫描发现的问题（例如“缺少分片 2/5”）在显示时翻译。少见的故障说明（传输引擎和删除恢复内部的错误原因）仍是中文。
-- 合成夹具上实测：30 个模型的横向滑动（滚轮和触控板）、英文主窗口 / 设置 / 状态页、从设置切回中文后自动重开。单元测试 168 项全过。
+- The shelves now scroll left and right: each shelf has only one row; when there are more models they extend to the right, and you can move sideways with a trackpad swipe or the mouse wheel (same in both skins). While scrolling, the module under the pointer updates its hover state correctly.
+- The menu bar now uses short English abbreviations throughout: `CPU`, `MEM`, `NET`, `MAC`, `NAS`, `USE`, and `MOVE` during a move; the six matching switches in Settings use the same abbreviations, with the meaning shown on hover. The status button at the top left of the main window is likewise `CPU … MEM …`.
+- New language switch: Settings → Appearance → Language, choose Chinese or English; on first launch it follows the system language. After switching, the app reopens automatically; if a task is running it does not reopen, and the change takes effect the next time it opens.
+- English covers the main window, cards, task rows, Settings, the status page, the menu bar, common dialogs and task states. Model kinds and problems found by scanning (such as "Missing part 2/5") are translated when shown. Rare fault messages (error reasons inside the transfer engine and delete/restore) are still in Chinese.
+- Tested on synthetic fixtures: sideways scrolling of 30 models (wheel and trackpad), the English main window / Settings / status page, and the automatic reopen after switching back to Chinese in Settings. All 168 unit tests pass.
 
 ## 0.6.8 · 2026-11-16
 
-- 主界面文字精简，生硬的叫法换成日常说法。只改文字，搬运、校验和删除的行为没有变化。
-- 改名：“登记”→“添加”，“目录”→“文件夹”，“模型包”→“模型”，“成员”→“文件”，“发布”→“入库”，“清源 / 清理源”→“删除原文件”，“预检”→“检查”，“仪表页”→“状态页”，任务区的“清理”→“清空”。
-- 书架标题栏：路径里的个人目录缩写成 `~`；数量写成“6 个 · 67.1 MB”；容量写成“可用 X / Y”，不再显示文件系统类型；搜索框只写“搜索”。
-- 卡片状态缩短：“可移动”“离线”“X 使用中”“同名任务进行中”。
-- 任务行：去掉“已复制”“已清理 0/N”等固定字样，完成后只显示大小和用时；按钮改为“继续”“重试”“取消”“核对结果”。任务区标题改为“任务”，去掉右侧的说明小字和底部的长说明。
-- 删除、移动、改名、连接 NAS、恢复等弹窗的说明各缩成一两句；删除确认仍然列出模型名、文件数、大小和路径。
-- 重启后任务上的提示改成一句话，例如“上次退出时没搬完，点‘继续’接着搬”。
-- 少见的故障提示（例如入库结果无法确认时的说明）这次没有全部改写，仍有“发布”“源”等旧叫法。
-- 合成夹具上实测：主界面、拖动提示、“可能正在使用”确认框、搬运完成后的任务行。单元测试 168 项全过。
+- Main interface text was simplified; stiff terms were replaced with everyday words. Only text changed; moving, verification and deletion behave the same.
+- Renames: "Register" → "Add", "Directory" → "Folder", "Model package" → "Model", "Member" → "File", "Publish" → "Place", "Clean source / Source cleanup" → "Deleting originals", "Preflight" → "Check", "Dashboard" → "Status", "Clean" in the task area → "Clear".
+- Shelf title bar: the personal folder in paths is shortened to `~`; the count is written as "6 models · 67.1 MB"; capacity is written as "X free / Y", no longer showing the file system type; the search field only says "Search".
+- Card states shortened: "Ready", "Offline", "X in use", "Same-name task running".
+- Task rows: fixed words like "Copied" and "Cleaned 0/N" removed; when done, only size and time taken are shown; buttons are now "Continue", "Retry", "Cancel", "Check Result". The task area title is now "Tasks", with the small explanation on the right and the long explanation at the bottom removed.
+- The explanations in the delete, move, rename, connect NAS, restore and other dialogs were each cut to one or two sentences; the delete confirmation still lists the model name, file count, size and path.
+- After a restart, the note on a task is now one sentence, for example "The move was not finished when the app quit. Click 'Continue' to resume."
+- Rarer fault messages (such as the explanation when it cannot be confirmed whether a model was placed) were not all rewritten this time and still use old terms such as "publish" and "source".
+- Tested on synthetic fixtures: the main interface, the drag hint, the "may be in use" confirmation, the task row after a move finished. All 168 unit tests pass.
 
 ## 0.6.7 · 2026-11-16
 
-- 状态页“运行中的模型”现在也列出正在运行的推理程序：加载了推理库、占用 1 GB 以上内存的程序，即使它用的模型不在本模型库里（应用认不出是哪个模型）也会列出程序名，后面是内存占用和 GPU 占比。实心橙点表示模型库里的模型，空心圆表示只知道程序。
-- 状态页打开期间，这份列表每 10 秒更新一次；离开状态页后不再检查。
-- 在本机实测：列出了当时在跑的两个程序及其内存和 GPU 占比。单元测试 168 项全过。
+- "Running models" on the status page now also lists running inference programs: a program that has loaded an inference library and uses more than 1 GB of memory is listed by program name even if the model it uses is not in this model library (the app cannot tell which model it is), followed by memory use and GPU share. A solid orange dot means a model in the model library; a hollow circle means only the program is known.
+- While the status page is open, this list updates every 10 seconds; after leaving the status page it stops checking.
+- Tested on this Mac: it listed the two programs running at the time with their memory and GPU share. All 168 unit tests pass.
 
 ## 0.6.6 · 2026-11-16
 
-- 状态页的 GPU 一行下面列出正在用 GPU 的程序和各自的占比（最多三个，占比 2% 以上才列）。数据来自系统对每个程序累计 GPU 时间的记录，两次采样相减得到，不需要管理员权限；只在状态页打开时采样。
-- 程序名尽量用人能认出的：应用包里的进程显示应用名；Python 进程显示它所在的环境名（例如 `.venvs/某环境` 显示“某环境”），认不出时显示进程名。
-- 各程序的占比是它占用 GPU 的时间比例，加起来不一定等于上面的总占用率。GPU 功耗没有做：不用管理员权限拿不到公开的数据。
-- 在本机实测：总占用 100% 时列出的第一位是当时正在出图的程序，和用系统命令独立算出的结果一致。单元测试 168 项全过（新增 2 项）。
+- Under the GPU row on the status page, the programs using the GPU and each one's share are listed (at most three, only those at 2% or more). The data comes from the system's record of each program's accumulated GPU time, taking the difference between two samples; no administrator rights are needed; it samples only while the status page is open.
+- Program names are made recognizable where possible: processes inside an app bundle show the app name; Python processes show the name of the environment they are in (for example `.venvs/some-env` shows "some-env"); when it cannot tell, the process name is shown.
+- Each program's share is its share of GPU time; they do not necessarily add up to the total usage above. GPU power is not done: without administrator rights there is no public data to get.
+- Tested on this Mac: when total usage was 100%, the first one listed was the program generating images at the time, matching the result calculated separately with a system command. All 168 unit tests pass (2 new).
 
-## 仓库整理 · 2026-11-16
+## Repository cleanup · 2026-11-16
 
-- 加许可文件（libsmb2 仍为 LGPL）。
-- 证据截图全部从仓库移除；日志和证据里的本机登录名、NAS 主机名换成占位（`scripts/scrub-private.py`）。应用本身没有改动，版本仍是 0.6.5。
+- Added license files (libsmb2 is still LGPL).
+- All evidence screenshots removed from the repository; this Mac's login name and the NAS host name in logs and evidence replaced with placeholders (`scripts/scrub-private.py`). The app itself did not change; the version is still 0.6.5.
 
 ## 0.6.5 · 2026-11-16
 
-- 新增“可能已载入内存”的检测，补上原来“使用中”检测看不到的情况：基于 PyTorch 的程序（例如 ComfyUI）把权重读进内存后就关掉文件，没有进程再占着它。
-  - 做法：不需要管理员权限，也不读文件内容。同时满足两点才提示——模型的大文件有八成以上还在系统的文件缓存里（最近被整个读过）；有一个正在运行、占用 1 GB 以上内存、并且加载了推理库（PyTorch、MLX、llama、ONNX Runtime 等）的程序。多个程序符合时，安装位置离模型最近的排在前面。
-  - 表现：书脊顶上显示“可能已载入 …”；移动前弹出确认（可以仍然移动），删除确认框里加一行提醒；状态页“运行中的模型”里列出，写明“可能在 …”。它只是提醒，不像“使用中”那样禁止操作。
-  - 应用自己搬到 Mac 的文件，搬完后会把它从文件缓存里清掉，免得看起来像被别的程序读过。
-  - 检查时机和“使用中”相同（启动扫描、刷新、鼠标停在模块上、进入状态页），不做定时轮询。
-- 局限：这是推断，不是确证。文件缓存只说明“最近被读过或写过”，所以刚下载完的模型、或者程序已经卸载了模型但还开着，都可能被提示；程序退出后不再提示。归到哪个程序名下也只是最可能的一个。只看 Mac 这一侧。
-- 验证：在本机一个真实运行的模型程序上只读核对——它的 4 个模型文件被认出（缓存 99–100%），同机其他模型库为 0%；一个 88% 的文件当时的门槛是 90% 没认出，之后门槛改为 80%，改后没有再对它核对。界面流程（书脊提示、移动确认、搬回后不再提示）在合成夹具上用一个模拟程序确认。删除确认框的提醒和状态页的那一行没有截图看过。
-- 单元测试 166 项全过（新增 2 项）。
+- New detection of "maybe loaded into memory", covering a case the existing "in use" detection cannot see: PyTorch-based programs (such as ComfyUI) close the file after reading the weights into memory, and no process holds it any more.
+  - How: no administrator rights needed, and file contents are not read. It shows a note only when both are true: more than 80% of the model's large files are still in the system file cache (the whole thing was read recently); and there is a running program that uses more than 1 GB of memory and has loaded an inference library (PyTorch, MLX, llama, ONNX Runtime and so on). When several programs match, the one installed closest to the model comes first.
+  - What you see: the top of the spine shows "Maybe loaded …"; a confirmation pops up before moving (you can still move); a reminder line is added to the delete confirmation; it is listed under "Running models" on the status page, saying "maybe in …". It is only a reminder and does not block operations the way "in use" does.
+  - Files the app itself moved to the Mac are dropped from the file cache after the move, so they do not look as if another program had read them.
+  - Checks happen at the same times as "in use" (startup scan, refresh, mouse resting on a module, entering the status page); there is no timed polling.
+- Limits: this is an inference, not proof. The file cache only says "read or written recently", so a model that was just downloaded, or a program that has unloaded the model but is still open, may trigger the note; after the program quits, the note goes away. Which program it is attributed to is also only the most likely one. Only the Mac side is checked.
+- Verification: a read-only check on a real model program running on this Mac: its 4 model files were recognized (cache 99–100%), other model libraries on the same Mac were at 0%; one file at 88% was not recognized because the threshold was 90% at the time; the threshold was later changed to 80%, and that file was not checked again after the change. The interface flow (spine note, move confirmation, no note after bringing it back) was confirmed on synthetic fixtures with a simulated program. The reminder in the delete confirmation and the row on the status page were not looked at in screenshots.
+- All 166 unit tests pass (2 new).
 
 ## 0.6.4 · 2026-11-16
 
-- 设置新增“NAS 上删除的文件”：**直接删除**（默认）或**留在 NAS 回收站**。
-  - 背景：NAS 开了回收站时，经 SMB 删除的文件会被 NAS 自己移进共享顶层的 `#recycle`。应用删除的模型、搬回 Mac 后清掉的 NAS 原文件、取消任务清掉的暂存，之前都留在那里继续占空间。
-  - 直接删除：每次删除、搬运完成或取消后，把 `#recycle` 里对应本模型库的 `.modelshelf-cleanup`、`.modelshelf-incoming` 清掉。这两个目录只有应用自己写入，回收站里的其他内容不动。以前留下的同类残留也会在这时一并清掉。
-  - 留在 NAS 回收站：不做清理。文件在回收站的 `.modelshelf-cleanup/…/member-N` 下，名字不是原文件名。
-  - NAS 没开回收站时两种选择没有区别。删除确认框的文字随设置变化。
-- 真实 NAS（SSD 共享的专用合成目录）回归：引擎 26 项全过（`evidence/nas-064-fast.json`）。在应用里对真实 NAS 各做了一次两种设置下的删除：直接删除后回收站里没有应用的残留，同目录下回收站的其他文件还在；留在回收站时残留保留。搬运完成和取消后的清理走同一段代码，没有在真实 NAS 上单独看过。
-- 已知：回收站里可能留下被删模型包的空目录壳（NAS 回收空目录产生的），不占空间，没有处理。
-- 单元测试 164 项全过（新增 2 项）。
+- New setting "Files deleted on the NAS": **Delete outright** (default) or **Keep in NAS recycle bin**.
+  - Background: when the NAS has a recycle bin turned on, files deleted over SMB are moved by the NAS itself into `#recycle` at the top of the share. Models deleted by the app, original NAS files cleaned up after bringing models back to the Mac, and staging cleaned up by cancelling a task all used to stay there, still taking space.
+  - Delete outright: after each delete, finished move or cancel, the `.modelshelf-cleanup` and `.modelshelf-incoming` in `#recycle` that belong to this model library are removed. Only the app itself writes these two folders; other contents of the recycle bin are not touched. Leftovers of the same kind from before are also removed at that time.
+  - Keep in NAS recycle bin: no cleanup. The files are under `.modelshelf-cleanup/…/member-N` in the recycle bin, and their names are not the original file names.
+  - When the NAS has no recycle bin, the two choices make no difference. The text in the delete confirmation changes with the setting.
+- Real NAS (a dedicated synthetic folder on the SSD share) regression: all 26 engine items pass (`evidence/nas-064-fast.json`). In the app, one delete on the real NAS under each setting: after Delete outright, no app leftovers in the recycle bin, and other files in the recycle bin of the same folder are still there; with Keep in recycle bin, the leftovers stay. Cleanup after a finished move and after cancel use the same code, and were not looked at separately on the real NAS.
+- Known: empty folder shells of deleted model packages may be left in the recycle bin (created by the NAS recycling empty folders); they take no space and are not handled.
+- All 164 unit tests pass (2 new).
 
 ## 0.6.3 · 2026-11-16
 
-- 设置页按状态页的极简样式重做：沿用主窗口的底色和点阵，去掉卡片、图标和成段的说明；每节一个小标题，每项一行，名称在左、开关或选项在右，节与节之间一条细线。
-  - 位置：每个位置一行，名称后面是路径，当前 NAS 位置前有橙点。
-  - “空闲时显示状态页”合并成一个选项（不显示 / 1、3、5、10、30 分钟后）；开场动画的开关和“预览”移到“外观”。
-  - 菜单栏显示内容改为可点的文字，橙点表示已选。
-  - 原来的说明文字改为鼠标停在该项名称上时的提示。
+- The Settings page was redone in the minimal style of the status page: it uses the main window's background color and dot grid, and drops cards, icons and paragraphs of explanation; each section has a small heading, each item one row, name on the left and switch or choice on the right, with a thin line between sections.
+  - Locations: one row per location, the name followed by the path; the current NAS location has an orange dot in front.
+  - "Show status page when idle" merged into one option (Never / After 1, 3, 5, 10, 30 min); the opening animation switch and "Preview" moved to "Appearance".
+  - The menu bar display items are now clickable text; an orange dot means selected.
+  - The old explanation text is now a tooltip shown when the mouse rests on the item's name.
 
 ## 0.6.2 · 2026-11-16
 
-- 状态页再精简：每行只留名称、数字和细线，去掉说明小字和右上角的提示；底部去掉“模型”一栏，“存储”改为只显示两侧的可用空间。
-- 状态页新增“运行中的模型”一节：列出当前被其他程序打开的模型和占用它的程序、内存；点一行回到书架并指出那个模型。没有时显示“无”。
+- Status page simplified further: each row keeps only name, numbers and a thin line, with the small explanation text and the hint at the top right removed; at the bottom the "Models" column is removed, and "Storage" now only shows free space on both sides.
+- New "Running models" section on the status page: lists the models currently opened by other programs, and the programs holding them with their memory; click a row to go back to the shelf and point to that model. When there are none it shows "None".
 
 ## 0.6.1 · 2026-11-16
 
-- 状态页重做成极简样式：沿用主窗口的底色和点阵，不再用深色面板、圆环和饼图。CPU、内存、GPU、网络各一行，左边是大号数字和一行说明，右边是最近两分钟的一条细线，线尾的橙点是当前值。下方三栏文字：存储（Mac 和 NAS 的可用空间加一条细比例线）、模型（两侧数量和大小、最大的一个）、使用中（模型名、占用它的程序和内存，点“显示”回到书架）。
-- 进入和返回的方式不变。
+- The status page was redone in a minimal style: it uses the main window's background color and dot grid; no more dark panel, rings and pie charts. CPU, memory, GPU and network each get one row: on the left a large number and a line of explanation, on the right a thin line for the last two minutes, with an orange dot at its end for the current value. Below are three columns of text: Storage (free space on the Mac and NAS plus a thin ratio line), Models (count and size on both sides, the largest one), In use (model name, the program holding it and its memory; click "Show" to go back to the shelf).
+- The way in and the way back are unchanged.
 
 ## 0.6.0 · 2026-11-16
 
-- **开场动画**：书架皮肤是一本布面书从书脊翻开，卡带皮肤是纸箱撕开胶带、盖板翻开；随后书或卡带一个个落到架子上。点一下或按任意键跳过；系统开启“减弱动态效果”时不播；设置里可以关掉，也可以点“预览”重看。
-- **仪表页**：整窗显示这台 Mac 和模型库的状态。CPU（环形表和每核柱）、内存构成（圆环）、GPU 占用和开机时长、网络上下行曲线、Mac 和 NAS 的空间占比（饼图）、模型构成和最大的几个、使用中的模型（哪个程序、占多少内存）、CPU 和内存的两分钟曲线。从顶栏的 CPU/内存读数进入，点任意空白处或按任意键回到书架。
-  - 空闲一段时间后自动显示（默认 3 分钟，可在设置里改或关掉）；有任务在搬运时不切换。
-  - “使用中的模型”每行可以点“在书架上显示”，回到书架并让那个模块跳一下。
-  - 数据每 2 秒读一次。温度和风扇不显示。
-- **菜单栏项目**：显示在设置里勾选的内容（CPU、内存、网络速度、Mac 可用空间、NAS 可用空间、使用中的模型数），有搬运任务时加上进度；点开是当前读数和“打开书架 / 打开仪表页 / 设置 / 退出”。
-  - 设置里可以关掉菜单栏项目，也可以选择关闭窗口后是否继续在菜单栏运行（默认继续）。继续运行时，退出用 ⌘Q 或菜单栏里的“退出”。
-- 搬运完成而应用不在前台时发一条系统通知（第一次会请求通知权限）。
-- 单元测试 162 项全过（新增 1 项：系统读数）。界面记录和没有确认到的项目见 `evidence/ui-0.6.0/README.md`。传输代码未改，真实 NAS 回归本版没有重跑。
+- **Opening animation**: in the Books skin, a cloth-bound book opens from its spine; in the Cartridges skin, a cardboard box has its tape torn and its flaps opened; then the books or cartridges drop onto the shelves one by one. Click or press any key to skip; it does not play when the system has "Reduce motion" turned on; it can be turned off in Settings, and you can click "Preview" to watch it again.
+- **Dashboard**: the whole window shows the state of this Mac and the model library. CPU (ring gauge and per-core bars), memory breakdown (ring), GPU usage and uptime, network up/down curves, Mac and NAS space usage (pie charts), model breakdown and the largest few, models in use (which program, how much memory), two-minute CPU and memory curves. Enter from the CPU/memory readings in the top bar; click any empty space or press any key to go back to the shelf.
+  - It shows automatically after a period of idle time (3 minutes by default, can be changed or turned off in Settings); it does not switch while a task is moving.
+  - Each row in "Models in use" has "Show on Shelf", which goes back to the shelf and makes that module jump.
+  - Data is read every 2 seconds. Temperature and fans are not shown.
+- **Menu bar item**: shows what is ticked in Settings (CPU, memory, network speed, Mac free space, NAS free space, number of models in use), adding progress when there is a move task; opening it shows the current readings and "Open Shelves / Open Dashboard / Settings / Quit".
+  - In Settings you can turn off the menu bar item, and choose whether it keeps running in the menu bar after the window is closed (keeps running by default). When it keeps running, quit with ⌘Q or with "Quit" in the menu bar.
+- When a move finishes and the app is not in front, a system notification is sent (the first time it asks for notification permission).
+- All 162 unit tests pass (1 new: system readings). Interface records and items not confirmed are in `evidence/ui-0.6.0/README.md`. Transfer code was not changed; the real NAS regression was not rerun for this version.
 
 ## 0.5.4 · 2026-11-16
 
-- 任务区右侧新增“清理”按钮：一键清除已完成和已取消的任务记录。进行中、暂停和等待处理的任务保留；只删记录，不动模型文件。没有可清理的记录时按钮不显示。
-- 单元测试 161 项全过（新增 1 项：删除任务记录）。本地夹具上点按钮确认：记录文件被删除、列表清空。
+- New "Clean" button on the right of the task area: clears the records of finished and cancelled tasks in one click. Running, paused and waiting tasks are kept; only records are deleted, model files are not touched. The button is hidden when there are no records to clean.
+- All 161 unit tests pass (1 new: deleting task records). Clicking the button on local fixtures confirmed: the record file was deleted and the list emptied.
 
 ## 0.5.3 · 2026-11-16
 
-- 书架皮肤：最窄的书脊从 40 加宽到 60，小模型的名字、类型和大小更容易看清；最厚仍是 140。
+- Books skin: the narrowest spine widened from 40 to 60, so the name, type and size of small models are easier to read; the thickest is still 140.
 
 ## 0.5.2 · 2026-11-16
 
-- 两种皮肤换成以淡蓝为主的配色。书脊从八种颜色里按名字取一种：淡蓝、钢蓝、藏青、雾蓝、灰绿、米白等；卡带外壳按类型分为淡蓝（GGUF）、钢蓝（分片）、青灰（MLX）、浅蓝灰（文件夹）。封面图案也收进同一个蓝色系，部分配米色。卡槽不再是纯黑。
-- 进度、悬停描边仍用橙色，和蓝色形成对比。
+- Both skins switched to color schemes based mainly on light blue. Spines take one of eight colors by name: light blue, steel blue, navy, mist blue, gray-green, off-white and so on; cartridge shells are colored by type: light blue (GGUF), steel blue (shards), blue-gray (MLX), pale blue-gray (folder). Cover patterns were also brought into the same blue family, some with beige. Slots are no longer pure black.
+- Progress and hover outlines still use orange, to contrast with the blue.
 
 ## 0.5.1 · 2026-11-16
 
-- 书架皮肤：所有书一样高，不再高高低低；厚度仍随模型大小变化。
-- 动画（两种皮肤都有）：鼠标移上去时模块带回弹地浮起、阴影加深，并有一道光从左到右划过；按下时轻微缩小；正在搬走的模块在架子上方缓慢上下浮动。系统开启“减弱动态效果”时不播放。
-- 单元测试 160 项全过。记录见 `evidence/ui-0.5.0/README.md` 末尾。
+- Books skin: all books are the same height, no longer uneven; thickness still varies with model size.
+- Animation (both skins): when the mouse moves over a module, it floats up with a bounce, the shadow deepens, and a light sweeps from left to right; on press it shrinks slightly; a module being moved away bobs slowly above the shelf. It does not play when the system has "Reduce motion" turned on.
+- All 160 unit tests pass. Records are at the end of `evidence/ui-0.5.0/README.md`.
 
 ## 0.5.0 · 2026-11-16
 
-- **两种可切换的皮肤**（设置 → 外观 → 皮肤，切换后立即生效）：
-  - **书架**（默认）：每个模型包是一本书脊，越大越厚（约 100 GB 封顶），名字沿书脊竖排，厚的书脊排两行。使用中或出错的书带状态色书签，缺文件的是灰色斜纹。搬运中的书被抬起，左缘显示进度。
-  - **卡带**：原来的模块改成卡带外形，有切角、防滑纹和金属触点，插在层板的卡槽里。外壳颜色按类型区分，贴纸仍是按名字算出的图案。搬运中的卡带被拔出一截。
-- 悬停按钮不再挡住拖动：从按钮位置按下并拖动同样能移动模型包，单击仍然执行按钮。
-- 书架皮肤下中文名字是整体旋转 90° 的，不是逐字竖排。
-- 单元测试 160 项全过。界面记录见 `evidence/ui-0.5.0/README.md`。传输代码未改，真实 NAS 回归本版没有重跑。
+- **Two switchable skins** (Settings → Appearance → Skin, takes effect immediately after switching):
+  - **Books** (default): each model package is a book spine, thicker the larger it is (capped at about 100 GB); the name runs vertically along the spine, and thick spines have two lines. Books in use or with errors have a status-colored bookmark; those with missing files have gray diagonal stripes. A book being moved is lifted, with progress shown along its left edge.
+  - **Cartridges**: the old modules become cartridge-shaped, with cut corners, grip ridges and metal contacts, plugged into slots in the shelf board. Shell colors differ by type; the sticker is still the pattern computed from the name. A cartridge being moved is pulled partly out.
+- Hover buttons no longer block dragging: pressing on a button and dragging moves the model package just the same; a single click still runs the button.
+- In the Books skin, Chinese names are rotated 90° as a whole, not stacked character by character.
+- All 160 unit tests pass. Interface records are in `evidence/ui-0.5.0/README.md`. Transfer code was not changed; the real NAS regression was not rerun for this version.
 
 ## 0.4.2 · 2026-11-16
 
-- “使用中”不再每 4 秒检查。改为在这些时候检查：启动和每次扫描完成后、点右上角刷新按钮时、鼠标移到模块上时（两次之间至少隔 8 秒）、点移动或删除的那一刻。
+- "In use" is no longer checked every 4 seconds. Instead it is checked at these times: at startup and after every scan finishes, when clicking the refresh button at the top right, when the mouse moves onto a module (at least 8 seconds apart), and at the moment you click move or delete.
 
 ## 0.4.1 · 2026-11-16
 
-- **使用中检测**：模型文件被本机其他程序打开或映射进内存时（例如正在加载它的推理程序），模块显示“某程序 使用中”、亮橙灯，不能拖动、移动或删除。每 4 秒在后台复查一次，程序放开文件后自动恢复。点移动或删除的那一刻还会再查一遍。全机检查一次约 0.09 秒。
-  - 只能看到当前用户自己的进程；别的电脑通过 NAS 在用的模型检测不到。
-  - 移动开始以后才被别的程序打开的情况不会中途拦下。
-- **扫描跳过 NAS 的系统目录**：`#recycle`、`@eaDir`、`#snapshot`、`.Trashes` 等不再被当成模型包。此前把共享根目录选作模型库时，回收站会被整个扫一遍，又慢又多出一个假模块。
-- 扫描期间状态显示“扫描中”，不再显示“未连接”。
-- 单元测试 160 项全过（新增 4 项：打开、映射、其他进程、耗时）。界面记录见 `evidence/ui-0.4.0/README.md` 末尾。真实 NAS 引擎回归本版没有重跑（传输代码未改）。
+- **In-use detection**: when a model file is opened or mapped into memory by another program on this Mac (for example an inference program loading it), the module shows "SomeApp in use" with an orange light, and cannot be dragged, moved or deleted. It is rechecked in the background every 4 seconds, and goes back to normal automatically once the program lets go of the file. It is checked once more at the moment you click move or delete. One whole-machine check takes about 0.09 seconds.
+  - It can only see the current user's own processes; models in use by other computers through the NAS cannot be detected.
+  - A file opened by another program after the move has started is not stopped midway.
+- **Scanning skips NAS system folders**: `#recycle`, `@eaDir`, `#snapshot`, `.Trashes` and so on are no longer treated as model packages. Before, when the share root was chosen as the model library, the whole recycle bin was scanned, which was slow and added a fake module.
+- During a scan the status shows "Scanning", no longer "Offline".
+- All 160 unit tests pass (4 new: open, map, other processes, timing). Interface records are at the end of `evidence/ui-0.4.0/README.md`. The real NAS engine regression was not rerun for this version (transfer code not changed).
 
 ## 0.4.0 · 2026-11-16
 
-### 界面改成“模块架”
+### Interface changed to a "module rack"
 
-- 每个模型包是一块可以拿起来的模块，上层是 Mac，下层是 NAS，模块立在层板上。把模块拖到另一层就是移动。
-- 模块封面由模型名算出，同一个模型永远是同一张图。类型决定图案：单文件 GGUF 是同心圆，分片是柱条，MLX 是点阵，普通文件夹是斜纹。
-- 模块右上角的小灯表示状态：绿色可移动，橙色传输中，黄色暂停或待处理，红色缺分片或失败，灰色离线。传输中的模块封面上显示进度；目标层出现虚线框的“正在接收”空槽。
-- 鼠标停在模块上才出现成员详情、菜单、移到三个按钮；右键也能打开菜单。
-- 包多的一层自动多占高度；每层各自换行、各自滚动。
-- 设置里新增“底色”：跟随系统、雾灰、雾蓝、石墨、墨绿、深海。强调色改为橙色。
-- 有任务在跑时只保留 1 条已完成的历史记录，把高度留给模块架。
+- Each model package is a module you can pick up; the upper shelf is the Mac, the lower shelf is the NAS, and modules stand on the shelf boards. Dragging a module to the other shelf moves it.
+- A module's cover is computed from the model name; the same model always gets the same image. The type decides the pattern: a single-file GGUF is concentric circles, shards are bars, MLX is dots, a plain folder is diagonal stripes.
+- The small light at the top right of a module shows its state: green ready to move, orange transferring, yellow paused or waiting, red missing shards or failed, gray offline. A transferring module shows progress on its cover; the target shelf shows a dashed "Receiving" empty slot.
+- The member details, menu and move-to buttons only appear when the mouse rests on a module; right-click also opens the menu.
+- A shelf with many packages automatically takes more height; each shelf wraps and scrolls on its own.
+- New "Background" in Settings: System, Fog, Mist, Graphite, Forest, Ocean. The accent color is now orange.
+- While a task is running, only 1 finished history record is kept, leaving the height to the module rack.
 
-传输引擎、任务行、设置里的位置管理、成员详情和各类确认框都没有改。
+The transfer engine, task rows, location management in Settings, member details and the various confirmation dialogs were not changed.
 
-### 验证
+### Verification
 
-- 单元测试 156 项全过。
-- 新界面在真实 NAS 上重做了首次配置、双向拖动、按钮移动、暂停继续、永久删除，目标哈希核对一致；其余见 `evidence/ui-0.4.0/README.md`。
-- 真实 NAS 引擎回归 26 项全过（`evidence/nas-040-fast.json`）。在这之前的一遍有 3 项失败（`evidence/nas-040-first-run.json`）：第一个大文件上传在校验读回时 NAS 返回了一次 “Bad file descriptor”，任务按设计失败、源保留、未发布，另两项失败是它留下的暂存目录。引擎代码本版未改，原因未查明，见 `docs/NEXT_SESSION.md`。
+- All 156 unit tests pass.
+- With the new interface, on a real NAS: first setup, two-way drag, button move, pause and continue, and permanent delete were redone, and target hash checks matched; for the rest see `evidence/ui-0.4.0/README.md`.
+- Real NAS engine regression: all 26 items pass (`evidence/nas-040-fast.json`). The run before that had 3 failures (`evidence/nas-040-first-run.json`): during the readback verification of the first large file upload, the NAS returned "Bad file descriptor" once; the task failed as designed, source kept, not published; the other two failures were the staging folder it left behind. Engine code was not changed in this version; the cause has not been found, see `docs/NEXT_SESSION.md`.
 
 ## 0.3.1 · 2026-11-16
 
-### 传输引擎（独立代码审查后修复）
+### Transfer engine (fixes after a separate code review)
 
-- 快速复核模式下，源文件只有在“本次运行亲自哈希过”时才允许凭大小和修改时间清理。重启后恢复的任务、上次遗留在清理暂存里的成员，一律重新做 SHA-256。此前这两种情况在 NAS 作为源时只比对了大小和类型。
-- 清理暂存里的源成员在不做哈希时，修改时间必须与记录完全一致，否则改为哈希。
-- 并行预读遇到“没读满但也没到文件末尾”的情况会继续读，不再当成文件结束；复制完成后核对读到的字节数等于源文件大小。
-- 校验读回时如果关不掉本机读缓存，直接报错，不再静默从缓存读。
-- 新增单元测试：恢复已发布任务时源被等长改写（修改时间不变）会被拦下。共 156 项全过。
+- In quick recheck mode, a source file may be cleaned up based on size and modification time only if "this run hashed it itself". Tasks resumed after a restart, and members left in the cleanup staging from last time, are always SHA-256 hashed again. Before, in these two cases with the NAS as source, only size and type were compared.
+- When a source member in cleanup staging is not hashed, its modification time must match the record exactly; otherwise it is hashed.
+- When parallel read-ahead hits "a short read that is not at end of file", it keeps reading instead of treating it as end of file; after copying, it checks that the bytes read equal the source file size.
+- If the local read cache cannot be turned off during readback verification, it reports an error directly instead of silently reading from the cache.
+- New unit test: when resuming a published task, a source rewritten with the same length (modification time unchanged) is stopped. All 156 pass.
 
-### 界面
+### Interface
 
-- 应用有了自己的图标（程序坞、访达、确认框）。`scripts/make-icon.swift` 可重新生成。
-- 同名冲突时，目标侧已有的包不再被标成“失败”，也不再多出一张同名的“正在接收”卡片；它保持自己的状态并注明暂不可操作。
-- 任务计数区分“进行中”和“待处理”（失败或暂停的任务不算进行中）。
-- 任务行的主按钮（暂停、继续 / 重试）改为实心强调色，深色模式下此前对比度太低。
-- 0 字节显示为“0 bytes”，不再是“Zero KB”。
-- 有任务在跑时点“查看待恢复记录”会给出提示，此前没有任何反应。
-- 对侧未连接时，卡片上的“移到…”按钮禁用。
+- The app has its own icon (Dock, Finder, confirmation dialogs). `scripts/make-icon.swift` can regenerate it.
+- On a same-name conflict, the existing package on the target side is no longer marked "Failed", and no extra same-name "Receiving" card appears; it keeps its own state and notes that it cannot be operated on for now.
+- The task count separates "running" and "waiting" (failed or paused tasks do not count as running).
+- The main button of a task row (pause, continue / retry) is now a solid accent color; before, the contrast in dark mode was too low.
+- 0 bytes is shown as "0 bytes", no longer "Zero KB".
+- Clicking "View Restorable Deletions" while a task is running now gives a message; before, nothing happened.
+- When the other side is not connected, the "Move to…" button on cards is disabled.
 
-### 验证
+### Verification
 
-- 真实 NAS 引擎回归两种模式各 26 项全过（`evidence/nas-031-fast.json`、`nas-031-strict.json`）。
-- 补做了排序、同名冲突改名、界面取消、换挂载点、假目录的界面验收，见 `evidence/ui-0.3.1/README.md`。
+- Real NAS engine regression: all 26 items pass in each of the two modes (`evidence/nas-031-fast.json`, `nas-031-strict.json`).
+- Added interface acceptance for sorting, renaming on a same-name conflict, cancelling from the interface, a changed mount point and a fake folder; see `evidence/ui-0.3.1/README.md`.
 
 ## 0.3.0 · 2026-11-15
 
-### 界面重做
+### Interface redone
 
-- 卡片式双栏：每个模型包一张卡片（类型图标、两行名称、大小/文件数/时间、状态标签、“移到 NAS / 移到 Mac”按钮、更多菜单）。面板顶部显示连接状态、路径和容量条。
-- 底部任务区：每个任务显示五个阶段（预检、复制、校验、发布、清源）、进度、速度和剩余时间；已结束的任务收成一行。
-- 独立的设置窗口：模型库位置（多个 NAS 位置的添加、切换、移除）、校验强度、待恢复记录。
-- 支持浅色和深色；搜索框、排序、空状态引导、拖入时目标面板高亮并预告将执行的移动、卡片菜单里“在访达中显示”。
-- 共享挂载或卸载后面板自动更新连接状态，不用手动刷新。
+- Card-style two columns: one card per model package (type icon, two-line name, size/file count/time, status label, "Move to NAS / Move to Mac" button, more menu). The top of each panel shows connection state, path and a capacity bar.
+- Task area at the bottom: each task shows five stages (preflight, copy, verify, publish, source cleanup), progress, speed and remaining time; finished tasks collapse to one line.
+- A separate Settings window: model library locations (add, switch and remove several NAS locations), verification strength, restorable deletions.
+- Light and dark modes; search field, sorting, empty-state guidance, the target panel highlights while dragging in and previews the move that will happen, "Show in Finder" in the card menu.
+- After a share is mounted or unmounted, the panel updates its connection state automatically, with no manual refresh.
 
-### 传输提速
+### Faster transfers
 
-- 复制改为并行预读管线：两个读线程按 4 MiB 分块预读，哈希和写入同时进行。
-- 校验读回绕过本机缓存。此前刚写到 NAS 的文件读回时由 macOS 从本机内存返回，等于没有真正读 NAS 上的内容；现在是真实读回。
-- 去掉重复哈希：旧流程在发布前后把目标哈希 3 遍、源多哈希 2 遍。现在目标完整读回哈希 1 遍；清源前确认两侧大小和修改时间与校验时记录的一致，不一致就重新哈希。设置里可以改回“清源前再各完整哈希一遍”。
-- 断点续传时，已通过校验的成员不再重复哈希。
-- 实测（`evidence/perf-0.3.0.json`）：本地 4 GiB 整包 9.5 秒 → 2.9 秒；真实 NAS 1 GiB 下载 8.1 → 6.0 秒，上传 14.3 → 12.5 秒。上传的复制阶段已接近链路上限（当时约 170 MiB/s），剩下的时间是一次必须的读回校验。
+- Copying now uses a parallel read-ahead pipeline: two reader threads read ahead in 4 MiB blocks, with hashing and writing at the same time.
+- Readback verification bypasses the local cache. Before, when a file just written to the NAS was read back, macOS returned it from local memory, which meant the content on the NAS was never really read; now it is a real readback.
+- Duplicate hashing removed: the old flow hashed the target 3 times and the source 2 extra times around publish. Now the target is fully read back and hashed once; before source cleanup, it confirms that size and modification time on both sides match what was recorded at verification, and if not, it hashes again. Settings can switch back to "hash both sides fully once more before source cleanup".
+- When resuming, members that already passed verification are not hashed again.
+- Measured (`evidence/perf-0.3.0.json`): local 4 GiB whole package 9.5 seconds → 2.9 seconds; real NAS 1 GiB download 8.1 → 6.0 seconds, upload 14.3 → 12.5 seconds. The upload's copy stage is already close to the link limit (about 170 MiB/s at the time); the rest of the time is one required readback verification.
 
-### 验证
+### Verification
 
-- `scripts/nas-acceptance.py` 扩到 26 项，新增：等长内容损坏、复制后源被修改、源包新增文件、上传中取消、空间不足、写入失败后重试。默认模式和严格模式在真实 NAS 上各 26 项全过。
-- 新界面在真实 NAS 上完成界面验收，记录见 `evidence/ui-0.3.0/README.md`。
-- 单元测试 155 项全过（新增快速复核 5 项）。
+- `scripts/nas-acceptance.py` extended to 26 items, adding: same-length content damage, source changed after copy, a new file added to the source package, cancel during upload, out of space, retry after a write failure. Default mode and strict mode each pass all 26 on a real NAS.
+- The new interface passed interface acceptance on a real NAS; records in `evidence/ui-0.3.0/README.md`.
+- All 155 unit tests pass (5 new for quick recheck).
 
-### 移除
+### Removed
 
-- 旧界面的自检截图工具（`--ui-evidence`、`--ui-input-evidence`、`scripts/ui-appkit-evidence.py`）随旧界面删除。0.1.x 文档里提到它们的地方是历史记录。
+- The old interface's self-check screenshot tools (`--ui-evidence`, `--ui-input-evidence`, `scripts/ui-appkit-evidence.py`) were deleted along with the old interface. Places in the 0.1.x docs that mention them are historical records.
 
 ## 0.2.0 · 2026-11-15
 
-### 真实挂载 NAS 可以搬运和删除了
+### Moving and deleting on a really mounted NAS now works
 
-- 不支持不覆盖改名的卷（macOS 挂载的 SMB 共享）改用“独占建目录发布”，不再在复制前停止。细节见 `docs/PROJECT_SPEC.md`。
-- NAS 永久删除不再被同一能力门禁拦住。
-- 在真实共享上实测发现并修复两处问题：
-  - 刚写入的文件改名时会被服务器重新盖修改时间。现在文件落到最终路径后重设并核对修改时间。
-  - 该共享的 inode 由路径派生，改名后会变，清源和删除在暂存后误报“源变化”。SMB 上暂存后的比对改为大小、类型加 SHA-256。
-- 实测结果：`evidence/nas-ssd-02.json`（SSD 共享，发布版构建）和 `evidence/nas-run-03.json`（HDD 共享），各 20 项全过（双向搬运 5 个包、缺片拒绝、同名冲突、发布中途退出恢复、发布后退出恢复、清源部分失败重试、暂停续传、NAS 永久删除）。执行方式是生产代码经 `ModelShelfProbe`，不是界面拖拽。
+- Volumes that do not support no-overwrite rename (SMB shares mounted by macOS) now use "exclusive-mkdir publish" instead of stopping before copy. Details in `docs/PROJECT_SPEC.md`.
+- NAS permanent delete is no longer blocked by the same capability gate.
+- Real tests on a share found and fixed two problems:
+  - A file just written had its modification time reset by the server when renamed. Now, after a file lands at its final path, the modification time is set again and checked.
+  - That share derives inodes from paths, so they change after a rename, and source cleanup and delete wrongly reported "source changed" after staging. On SMB, the comparison after staging is now size and type plus SHA-256.
+- Results: `evidence/nas-ssd-02.json` (SSD share, release build) and `evidence/nas-run-03.json` (HDD share), all 20 items pass in each (two-way move of 5 packages, missing shard refused, same-name conflict, resume after quitting mid-publish, resume after quitting after publish, retry after partial source cleanup failure, pause and resume transfer, NAS permanent delete). They were run with production code through `ModelShelfProbe`, not by dragging in the interface.
 
-### NAS 多位置
+### Multiple NAS locations
 
-- NAS 侧可以保存多个位置（例如 SSD 和 HDD 上的目录）。NAS 面板下方“切换位置”可切换、添加、移除；新搬运进入当前显示的位置，已有任务保持创建时的位置。
-- 移除位置只删除应用里保存的设置，不动 NAS 上的文件。
+- The NAS side can save several locations (for example folders on the SSD and on the HDD). "Switch Location" below the NAS panel switches, adds and removes them; new moves go into the location currently shown, and existing tasks keep the location they were created with.
+- Removing a location only deletes the setting saved in the app; files on the NAS are not touched.
 
-### 其他
+### Other
 
-- `scripts/test.sh` 在系统默认工具链是 Command Line Tools 时，自动改用已安装的 Xcode（只影响本次运行）。
-- 新增 `scripts/nas-acceptance.py`：真实挂载 SMB 的可重复验收，结果由 Python 独立哈希核对。
-- 单元测试 150 项全过（新增独占建目录发布 11 项、NAS 多位置 3 项）。
+- `scripts/test.sh`: when the system's default toolchain is the Command Line Tools, it switches to the installed Xcode automatically (only for that run).
+- New `scripts/nas-acceptance.py`: repeatable acceptance on a really mounted SMB share, with results checked by independent hashing in Python.
+- All 150 unit tests pass (11 new for exclusive-mkdir publish, 3 for multiple NAS locations).
 
-### 界面验收和断连
+### Interface acceptance and disconnects
 
-- 在真实 NAS（SSD 共享）上用安装包里的应用完成界面验收：首次启动选目录、双向鼠标拖拽、传输中卸载共享、换挂载点、假目录、重开恢复、NAS 永久删除、本地废纸篓、多位置切换。记录见 `evidence/ui-0.2.0/README.md`。
-- 修复：连接中断后服务器仍锁着未写完的暂存文件，续传时删不掉（EBUSY）导致任务再次失败。现在删不掉就移到暂存区的 `stale/` 下，重新复制。
-- NAS 面板标题显示当前位置的目录名和序号（例如“ui-lib-a · 位置 1/2”），切换菜单显示目录名，完整路径在悬停提示里。
-- 新增 `scripts/ui-drive.swift`：用真实鼠标事件点击和拖拽窗口，供界面验收使用（需要辅助功能权限）。
+- Interface acceptance was done on a real NAS (SSD share) with the app from the install package: choosing folders on first launch, two-way mouse drag, unmounting the share during a transfer, a changed mount point, a fake folder, resume after reopening, NAS permanent delete, the local Trash, switching between several locations. Records in `evidence/ui-0.2.0/README.md`.
+- Fix: after a connection drop, the server still locked an unfinished staging file, so it could not be deleted when resuming (EBUSY) and the task failed again. Now, if it cannot be deleted, it is moved to `stale/` in the staging area and copied again.
+- The NAS panel title shows the current location's folder name and number (for example "ui-lib-a · location 1/2"); the switch menu shows folder names, and the full path is in the hover tooltip.
+- New `scripts/ui-drive.swift`: clicks and drags in the window with real mouse events, for interface acceptance (needs Accessibility permission).
 
-### 性能
+### Performance
 
-- 复制和校验时哈希直接读缓冲区，不再多拷贝一次。调试版构建里这次拷贝让上传慢了约一倍；发布版影响很小。
-- SSD 共享、发布版、512 MiB、无线链路：应用复制阶段 28.4 秒，同环境基础顺序复制 24.1 秒；差距来自源 SHA-256 和逐文件落盘同步。独立的目标校验另用 14.3 秒。见 `evidence/nas-ssd-02.json`。有线/万兆链路未测。
+- During copy and verification, hashing reads the buffer directly instead of making an extra copy. In debug builds this copy made uploads about twice as slow; in release builds the effect is small.
+- SSD share, release build, 512 MiB, wireless link: the app's copy stage 28.4 seconds, a baseline sequential copy in the same environment 24.1 seconds; the gap comes from the source SHA-256 and per-file sync to disk. The separate target verification takes another 14.3 seconds. See `evidence/nas-ssd-02.json`. Wired/10-gigabit links not tested.
 
-## 0.1.10 及更早
+## 0.1.10 and earlier
 
-见 `docs/ACCEPTANCE_0.1.*.md`、`docs/DELIVERY_0.1.*.md`、`docs/WORK_STATUS.md`（历史，不再更新）。
+See `docs/ACCEPTANCE_0.1.*.md`, `docs/DELIVERY_0.1.*.md`, `docs/WORK_STATUS.md` (historical, no longer updated).

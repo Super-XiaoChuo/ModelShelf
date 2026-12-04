@@ -1,35 +1,35 @@
-# 0.1.6 任务状态与布局续作
+# 0.1.6 task status and layout follow-up
 
-本轮修改实际 AppKit 视图 `Sources/ModelShelf/TaskRowView.swift` 和
-`Sources/ModelShelf/MainWindow.swift`。未修改 SwiftUI 界面；项目主界面并非 SwiftUI。
+This round changes the real AppKit views `Sources/ModelShelf/TaskRowView.swift` and
+`Sources/ModelShelf/MainWindow.swift`. The SwiftUI interface was not changed; the project's main interface is not SwiftUI.
 
-## 已修正的界面行为
+## Interface behavior that was fixed
 
-- 发布结果未知，以及直接 SMB 日志中已提交但尚未确认的发布意图，仅提供“核对发布结果”和“详情”。改名、取消入口隐藏；改名对话框入口另有状态保护。判定与 Coordinator 的只读恢复入口一致，普通本地任务的发布意图不单独标为只读核对。
-- 核对正在进行时主操作禁用，显示“正在核对…”。真正处于发布请求中的任务显示“正在发布…”，不把发布中误称为已开始核对。
-- 目标已发布、源清理待处理时，主操作显示“继续清理源”；清理运行中显示“暂停清理”。说明明确已发布目标与剩余源均保留，继续时先核对目标、校验通过后才清源；目标后来损坏时，不根据旧发布状态宣称它现在仍完整。完整错误原因仍可由 tooltip 和详情读取。
-- 临时数据待清理时明确显示“清理临时文件”，不同时显示含混的取消入口。
-- 新的直接 SMB 后端没有报告总容量时，容量行显示“总容量未提供”，不把未知值显示为 0 字节。
+- When the publish result is unknown, and for a publish intent in the direct SMB log that was committed but not yet confirmed, only "Check Publish Result" and "Details" are offered. The rename and cancel entries are hidden; the entry to the rename dialog has its own state guard as well. The decision matches the Coordinator's read-only resume entry; the publish intent of a normal local task is not marked as a read-only check on its own.
+- While a check is running, the main action is disabled and shows "Checking…". A task that really is in a publish request shows "Publishing…"; publishing is not wrongly called a check that has already started.
+- When the target has been published and source cleanup is pending, the main action shows "Continue Source Cleanup"; while cleanup is running it shows "Pause Cleanup". The explanation states clearly that both the published target and the remaining source are kept; on continue, the target is checked first, and the source is cleaned up only after verification passes; if the target was damaged later, it does not claim that the target is still complete now based on the old publish state. The full error reason can still be read from the tooltip and details.
+- When temporary data is waiting to be cleaned up, "Clean Temporary Files" is shown clearly, and an unclear cancel entry is not shown at the same time.
+- When the new direct SMB backend does not report total capacity, the capacity row shows "Total capacity not provided" and does not show the unknown value as 0 bytes.
 
-## 布局与文字一致性
+## Layout and text consistency
 
-保留已确认的共享布局常量：模型卡 160 pt、任务行 124 pt；同类卡片沿用完全相同的 frame 分配。任务标题为 13 pt，进度与说明为 12 pt，按钮为 13 pt；主按钮固定在原 112 pt 槽位。隐藏状态专用动作不使同类文字、进度条或按钮跳到新的位置。
+The confirmed shared layout constants are kept: model card 160 pt, task row 124 pt; cards of the same kind use exactly the same frame allocation. Task titles are 13 pt, progress and explanations 12 pt, buttons 13 pt; the main button stays fixed in the original 112 pt slot. Hiding state-specific actions does not make text, progress bars or buttons of the same kind jump to a new position.
 
-主窗口最小外框 1200×780，默认内容 1440×960。静态检查未发现此前四边布局的新缺陷，因此没有修改主窗口留白、两栏比例、模型卡尺寸或成员详情样式。实际拖边、文本栅格和屏幕截图仍需要独立观察，不由这些源码结论替代。
+The main window's minimum outer frame is 1200×780, default content 1440×960. A static check found no new defects in the earlier layout on all four edges, so the main window margins, the two-column ratio, the model card size and the member details style were not changed. Real edge dragging, text rasterization and screenshots still need separate observation and are not replaced by these source-code conclusions.
 
-## 验证边界
+## Verification limits
 
-初次视图改动的实际 `swift build --target ModelShelf` 通过，保留日志：
-`evidence/ui-task-actions-build-20261115-final.log`。
-该构建使用项目内 `.build-smb-bridge-audit` 缓存，不读取默认应用配置、不连接 NAS。
-此后补齐了与 Coordinator 相同的未知发布判定，以及“不根据旧发布状态断言目标当前完整”的文字修正。下列哈希是修正后的源码；最终候选必须以父任务统一 release 构建及其证据为准，不能把前述较早构建日志当作最终源码验证。
+The real `swift build --target ModelShelf` for the first view change passed; the log is kept:
+`evidence/ui-task-actions-build-20261115-final.log`.
+That build used the `.build-smb-bridge-audit` cache inside the project, did not read the default app configuration, and did not connect to a NAS.
+After that, the same unknown-publish decision as the Coordinator was added, as well as the text fix "do not assert that the target is complete now based on the old publish state". The hashes below are for the fixed source; the final candidate must rely on the parent task's unified release build and its evidence, and the earlier build log above must not be taken as verification of the final source.
 
-本文件不将编译通过算作实际桌面操作、截图或 A05 验收通过。父任务另行采集实际 AppKit 窗口布局证据；其结果、准确二进制身份以及屏幕/离屏来源应以该次记录为准。
+This file does not count a successful compile as real desktop operation, screenshots or A05 acceptance passing. The parent task collects real AppKit window layout evidence separately; for its results, the exact binary identity and whether it was on screen or off screen, that record is what counts.
 
-本轮 UI 文件 SHA-256：
+SHA-256 of the UI files in this round:
 
-| 文件 | SHA-256 |
+| File | SHA-256 |
 | --- | --- |
 | `Sources/ModelShelf/TaskRowView.swift` | `f25d800ae5520a6feaf3264a613ca52a6ca959aab169cfaaddf795c2f4141696` |
 | `Sources/ModelShelf/MainWindow.swift` | `f25deabf9cc7d3be6640c8c03e4d2f1e5f9a196c62b401e402ef6e2e3f4bbeff` |
-| `Sources/ModelShelf/Views.swift`（本轮未改） | `4d06cfdbb553ca2d3ba729d5147aef1630071b1f691e43e87a7a60b20380827d` |
+| `Sources/ModelShelf/Views.swift` (not changed in this round) | `4d06cfdbb553ca2d3ba729d5147aef1630071b1f691e43e87a7a60b20380827d` |

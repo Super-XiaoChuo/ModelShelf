@@ -1,34 +1,34 @@
-# 0.1.8 逐项验收
+# 0.1.8 item-by-item acceptance
 
-**尚未完成：14 PASS / 3 FAIL / 6 BLOCKED。** 本轮已补五分片双向原生鼠标搬运与文件核验；发现0.1.8详情表头在缩放后字号/字重变化，A05据实改为FAIL。字体已修复于独立0.1.9-dev候选，三档AppKit渲染通过，真实鼠标复验仍BLOCKED，不能改写旧0.1.8为PASS。核心结果沿用原版本证据，并非本轮重跑。
+**Not finished yet: 14 PASS / 3 FAIL / 6 BLOCKED.** This round added the five-shard two-way native mouse move and the file check; it found that the 0.1.8 details table header changes font size/weight after resizing, so A05 was changed to FAIL to match the facts. The font has been fixed in a separate 0.1.9-dev candidate and AppKit rendering at three sizes passed; the real mouse recheck is still BLOCKED, and the old 0.1.8 must not be rewritten as PASS. Core results carry over the original version's evidence and were not rerun in this round.
 
-|编号|状态|证据与范围|
+|ID|Status|Evidence and scope|
 |---|---|---|
-|A01|BLOCKED|0.1.8 arm64构建/签名/安装解压已有证据；本轮显式隔离参数启动的实际主窗口和详情已可见并保存截图。普通双击启动流程本轮未复验；后续原生窗口控制再次cgWindowNotFound。|
-|A02|BLOCKED|沿用原版本证据范围；本轮未重跑。新配置/真实新进程重连/GUID更换拒绝通过；实际挂载SMB根重开、系统挂载点变更未测。|
-|A03|PASS|沿用原版本证据范围；本轮未重跑。真实SMB单GGUF、五分片、MLX完整目录和普通包双向通过，含空目录/附属文件；APFS其他识别边界沿用原证据。|
-|A04|PASS|沿用原版本证据范围；本轮未重跑。真实最小有效GGUF缺片阻断、零发布；索引缺失/越界的完整覆盖沿用0.1.4。|
-|A05|FAIL|0.1.8实际306卡默认/紧凑布局稳定，详情一次鼠标800→850pt；但表头12pt半粗变11pt常规。已于独立候选修复，尚未原生复验。连续双轴缩放/新版传输中状态仍未覆盖。见UI_MOUSE_0.1.8_RESUMED.md。|
-|A06|BLOCKED|0.1.8五分片标题起点双向真实鼠标搬运PASS；两completed/published任务各cleaned5，逐片hash/size/mtime一致，无嵌套，311无关成员不变。MLX目录往返及独立同侧/缺片/其余起点未完成，工具再次无法找到窗口。|
-|A07|PASS|沿用原版本证据范围；本轮未重跑。本版真实SMB协议双向复制、hash、无重复嵌套通过；同一Mac回环不冒充不同物理设备，跨APFS卷仍引用0.1.4证据。|
-|A08|FAIL|沿用原版本证据范围；本轮未重跑。生产SMB后端/身份/恢复已接入，20个真实隔离回环场景PASS。仅modelshelf-isolated-v3身份profile资格化；普通挂载NAS的ENOTSUP与通用NAS兼容性缺口仍未关闭。|
-|A09|PASS|沿用原版本证据范围；本轮未重跑。历史范围保留，本版未重跑完整项目：沿用明确标注的0.1.4证据，本轮未重跑该完整验收。空间不足、注入I/O、实际文件权限失败；逐项核对源和目标状态。|
-|A10|PASS|沿用原版本证据范围；本轮未重跑。真实SMB发布前保持inode/size/mtime不变篡改临时成员，SHA-256拦截，源完整、零发布。|
-|A11|PASS|沿用原版本证据范围；本轮未重跑。复制期间源同inode/size/mtime内容变化触发sourceChanged、零发布；清理时源内容变化保留两端。其余APFS额外文件/链接边界沿用旧证据。|
-|A12|PASS|沿用原版本证据范围；本轮未重跑。两个独立生产进程实际竞争同一目标，仅一方完成，另一方明确拒绝且源保留；预存冲突也不覆盖不合并。|
-|A13|PASS|沿用原版本证据范围；本轮未重跑。历史范围保留，本版未重跑完整项目：新增第二成员中断测试：首个完成成员重新哈希后复用，未完成成员从零重传。真实Probe退出99/新进程恢复后在发布前暂停，源完整；GUI暂停和成功清源沿用0.1.4历史范围。|
-|A14|PASS|沿用原版本证据范围；本轮未重跑。发布前取消仅清任务临时数据；UNKNOWN取消拒绝、无重发。完整复制中断连取消矩阵未全量复验，旧APFS证据保留。|
-|A15|BLOCKED|沿用原版本证据范围；本轮未重跑。真实socket断连、延迟提交、同端口服务重启、新GUID/身份能力失效已验证；实际挂载更名/假目录及真实NAS断连未测。|
-|A16|PASS|沿用原版本证据范围；本轮未重跑。真实进程在发布后日志前退出87，新的Coordinator/Probe只读核对到cleanupPending，再明确继续清源，无重复发布。|
-|A17|PASS|沿用原版本证据范围；本轮未重跑。真实SMB清理拒绝、已删1成员后进程退出恢复通过；同长度目标损坏/源变化均停止继续清源。|
-|A18|FAIL|沿用原版本证据范围；本轮未重跑。direct-SMB独立手动删除/恢复未接入并明确禁用，防虚拟路径进入POSIX。NAS永久删除和系统Trash/TCC缺口仍FAIL。|
-|A19|PASS|沿用原版本证据范围；本轮未重跑。历史范围保留，本版未重跑完整项目：沿用明确标注的0.1.4证据，本轮未重跑该完整验收。中文/空格路径、重叠根、外链接、共享缓存和索引越界阻止危险操作。|
-|A20|PASS|沿用原版本证据范围；本轮未重跑。真实FS空间、成员大小/mtime读取通过，未知总容量显示未提供；新SMB路径修改时间保留有限制。旧APFS日期/搜索PASS范围保留。|
-|A21|BLOCKED|0.1.8实际306卡及五分片鼠标往返已补；完整持续交互和大文件响应未验。|
-|A22|PASS|沿用原版本证据范围；本轮未重跑。真实journal/newprocess/Coordinator重启、UNKNOWN及逐成员删除意图通过。没有读取默认配置或将密码写入任务日志。|
-|A23|BLOCKED|0.1.8修复构建/安装包和源码交付与真实鼠标验收分开；窗口/NAS等缺口保留。|
-|B01|NOT TESTED|沿用原版本证据范围；本轮未重跑。历史范围保留，本版未重跑完整项目：沿用明确标注的0.1.4证据，本轮未重跑该完整验收。无真实10GbE链路实测|
-|B02|NOT TESTED|沿用原版本证据范围；本轮未重跑。历史范围保留，本版未重跑完整项目：沿用明确标注的0.1.4证据，本轮未重跑该完整验收。无真实雷电链路/卷实测|
-|B03|NOT TESTED|沿用原版本证据范围；本轮未重跑。历史范围保留，本版未重跑完整项目：沿用明确标注的0.1.4证据，本轮未重跑该完整验收。NFS及其他挂载协议未测试|
+|A01|BLOCKED|0.1.8 arm64 build/signature/install extraction already have evidence; in this round, the real main window and details started with explicit isolation arguments were visible and screenshots were saved. The normal double-click launch flow was not rechecked in this round; later native window control hit cgWindowNotFound again.|
+|A02|BLOCKED|Carries over the original version's evidence scope; not rerun in this round. New configuration / real new-process reconnect / refusal on GUID change passed; reopening a really mounted SMB root and system mount point changes were not tested.|
+|A03|PASS|Carries over the original version's evidence scope; not rerun in this round. Real SMB single GGUF, five shards, full MLX folder and normal package passed in both directions, including empty folders/side files; other APFS detection edge cases carry over the original evidence.|
+|A04|PASS|Carries over the original version's evidence scope; not rerun in this round. A real minimal valid GGUF with a missing shard was blocked, zero publish; full coverage of a missing/out-of-bounds index carries over 0.1.4.|
+|A05|FAIL|0.1.8 real 306 cards, default/compact layout stable, details resized once by mouse 800→850pt; but the table header changed from 12pt semibold to 11pt regular. Fixed in a separate candidate, not yet rechecked natively. Continuous two-axis resizing / in-transfer states of the new version are still not covered. See UI_MOUSE_0.1.8_RESUMED.md.|
+|A06|BLOCKED|0.1.8 five shards, real mouse move in both directions starting from the title PASS; two completed/published tasks, each cleaned5, per-shard hash/size/mtime match, no nesting, 311 unrelated members unchanged. MLX folder round trip and separate same-side / missing-shard / other starting points not finished; the tool again could not find the window.|
+|A07|PASS|Carries over the original version's evidence scope; not rerun in this round. This version's real SMB protocol two-way copy, hash, no duplicate nesting passed; a loopback on the same Mac does not pass itself off as different physical devices; cross-APFS-volume still cites 0.1.4 evidence.|
+|A08|FAIL|Carries over the original version's evidence scope; not rerun in this round. The production SMB backend/identity/resume are wired in, 20 real isolated loopback scenarios PASS. Only the modelshelf-isolated-v3 identity profile is qualified; the ENOTSUP on a normally mounted NAS and the general NAS compatibility gap are still not closed.|
+|A09|PASS|Carries over the original version's evidence scope; not rerun in this round. Historical scope kept; this version did not rerun the full item: carries over the clearly labeled 0.1.4 evidence; this full acceptance was not rerun in this round. Out of space, injected I/O, real file permission failures; source and target states checked item by item.|
+|A10|PASS|Carries over the original version's evidence scope; not rerun in this round. Before a real SMB publish, a staging member was tampered with while keeping inode/size/mtime unchanged; SHA-256 caught it, source intact, zero publish.|
+|A11|PASS|Carries over the original version's evidence scope; not rerun in this round. A source content change with the same inode/size/mtime during copying triggered sourceChanged, zero publish; a source content change during cleanup kept both sides. Other APFS extra-file/link edge cases carry over the old evidence.|
+|A12|PASS|Carries over the original version's evidence scope; not rerun in this round. Two separate production processes really competed for the same target; only one finished, the other was clearly refused and its source kept; a pre-existing conflict is also neither overwritten nor merged.|
+|A13|PASS|Carries over the original version's evidence scope; not rerun in this round. Historical scope kept; this version did not rerun the full item: added a test interrupting the second member: the first finished member is reused after rehashing, the unfinished member is sent again from zero. Real Probe exit 99 / resume in a new process, then pause before publish, source intact; GUI pause and successful source cleanup carry over the 0.1.4 historical scope.|
+|A14|PASS|Carries over the original version's evidence scope; not rerun in this round. Cancel before publish only cleans up the task's temporary data; cancel on UNKNOWN is refused, no resend. The full matrix of disconnect/cancel during copying was not fully rechecked; old APFS evidence kept.|
+|A15|BLOCKED|Carries over the original version's evidence scope; not rerun in this round. Real socket disconnect, delayed commit, service restart on the same port, new GUID / identity capability loss verified; real mount rename / fake folder and real NAS disconnect not tested.|
+|A16|PASS|Carries over the original version's evidence scope; not rerun in this round. The real process exited 87 after publish but before the log entry; a new Coordinator/Probe did a read-only check, reached cleanupPending, then explicitly continued source cleanup; no duplicate publish.|
+|A17|PASS|Carries over the original version's evidence scope; not rerun in this round. Real SMB cleanup refusal, and resume after the process exited with 1 member already deleted, passed; same-length target damage / source change both stop further source cleanup.|
+|A18|FAIL|Carries over the original version's evidence scope; not rerun in this round. direct-SMB separate manual delete/restore is not wired in and is explicitly disabled, to keep virtual paths out of POSIX. NAS permanent delete and the system Trash/TCC gap are still FAIL.|
+|A19|PASS|Carries over the original version's evidence scope; not rerun in this round. Historical scope kept; this version did not rerun the full item: carries over the clearly labeled 0.1.4 evidence; this full acceptance was not rerun in this round. Chinese/space paths, overlapping roots, outward links, shared caches and out-of-bounds index block dangerous operations.|
+|A20|PASS|Carries over the original version's evidence scope; not rerun in this round. Real FS space, member size/mtime reading passed; unknown total capacity shows not provided; the new SMB path has limits on keeping modification times. Old APFS date/search PASS scope kept.|
+|A21|BLOCKED|0.1.8 real 306 cards and five-shard mouse round trip added; full sustained interaction and large-file responsiveness not verified.|
+|A22|PASS|Carries over the original version's evidence scope; not rerun in this round. Real journal/newprocess/Coordinator restart, UNKNOWN and per-member delete intent passed. The default configuration was not read and no password was written to the task log.|
+|A23|BLOCKED|The 0.1.8 fix build/install package and source delivery are kept separate from real mouse acceptance; window/NAS and other gaps remain.|
+|B01|NOT TESTED|Carries over the original version's evidence scope; not rerun in this round. Historical scope kept; this version did not rerun the full item: carries over the clearly labeled 0.1.4 evidence; this full acceptance was not rerun in this round. No real 10GbE link test|
+|B02|NOT TESTED|Carries over the original version's evidence scope; not rerun in this round. Historical scope kept; this version did not rerun the full item: carries over the clearly labeled 0.1.4 evidence; this full acceptance was not rerun in this round. No real Thunderbolt link/volume test|
+|B03|NOT TESTED|Carries over the original version's evidence scope; not rerun in this round. Historical scope kept; this version did not rerun the full item: carries over the clearly labeled 0.1.4 evidence; this full acceptance was not rerun in this round. NFS and other mount protocols not tested|
 
-当前鼠标范围见 [UI_MOUSE_0.1.8.md](UI_MOUSE_0.1.8.md)，旧完整证据版本边界见 [ACCEPTANCE_0.1.7.md](ACCEPTANCE_0.1.7.md)。
+For the current mouse scope see [UI_MOUSE_0.1.8.md](UI_MOUSE_0.1.8.md); for the version limits of the old full evidence see [ACCEPTANCE_0.1.7.md](ACCEPTANCE_0.1.7.md).

@@ -1,38 +1,38 @@
-# 候选 API harness v1 交接 · 2026-11-15
+# Candidate API harness v1 hand-over · 2026-11-15
 
-生产 ModelShelf 仍为 **0.1.5，尚未完成：14 PASS / 2 FAIL / 7 BLOCKED**。新增交付是独立离线候选工具，不接入 App，不启动服务器或访问任何 SMB 目标。
+Production ModelShelf is still **0.1.5, not yet complete: 14 PASS / 2 FAIL / 7 BLOCKED**. The new delivery is a standalone offline candidate tool. It is not connected to the app, and it does not start a server or access any SMB target.
 
-## 新证据
+## New evidence
 
-| 检查 | 最终结果 | 证据 |
+| Check | Final result | Evidence |
 |---|---|---|
-| 真实 libsmb2 C API 编译链接 | PASS，当前工作树 55 C + 38 headers；非固定提交运行证明 | `evidence/candidate-api-v1/build-20261115T024929Z-266e531f5c144a19bbeb716e6983b4e2-summary.json` |
-| 二进制离线命令行门禁 | 10/10 PASS；无 SMB API 执行 | 同一 build summary 和 raw `.log` |
-| 新输入/源码锁边界测试 | 17/17 PASS，0 失败、0 错误 | `evidence/candidate-api-v1/offline-vz9zpp8u/report.json` 和 `tests.log` |
-| 实际本地依赖及工具源码锁 | PASS，93 个依赖文件及 probe/builder SHA 匹配 | 同目录 `offline-check.json`；`experiments/smb_candidate_api_v1/source-lock.json` |
-| 精确验收与观测 schema | 16 项真实协议场景已定义；JSON 解析通过；Draft meta-schema 自动验证未执行 | `experiments/smb_candidate_api_v1/ACCEPTANCE.md`、三个 `*.schema.json` |
-| 真实协议执行 | **NOT RUN，0 项** | 无真实 observation，不产生虚假通过文件 |
-| 0.1.5 新桌面验收 | **NOT RUN**；当前会话没有可用桌面控制工具 | 已静态确认隔离启动参数；未启动 App 或读取默认配置 |
+| Real libsmb2 C API compile and link | PASS, current working tree 55 C + 38 headers; not a run proof for the pinned commit | `evidence/candidate-api-v1/build-20261115T024929Z-266e531f5c144a19bbeb716e6983b4e2-summary.json` |
+| Binary offline command-line gate | 10/10 PASS; no SMB API executed | Same build summary and raw `.log` |
+| New input/source-lock boundary tests | 17/17 PASS, 0 failures, 0 errors | `evidence/candidate-api-v1/offline-vz9zpp8u/report.json` and `tests.log` |
+| Actual local dependencies and tool source lock | PASS, 93 dependency files and the probe/builder SHA match | `offline-check.json` in the same folder; `experiments/smb_candidate_api_v1/source-lock.json` |
+| Exact acceptance and observation schema | 16 real-protocol scenarios defined; JSON parses; automatic Draft meta-schema validation not run | `experiments/smb_candidate_api_v1/ACCEPTANCE.md`, three `*.schema.json` |
+| Real protocol run | **NOT RUN, 0 items** | No real observation; no false pass files are produced |
+| New 0.1.5 desktop acceptance | **NOT RUN**; the current session has no desktop control tool | Isolated launch arguments checked statically; the app was not started and the default configuration was not read |
 
-17 项输入/锁测试和 10 项 C 命令行测试分别记录。它们不与旧的 27 项内存模型测试相加，也不替代真实 NAS 测试。原构建/测试失败完整保留：SDK 元数据未归入依赖边界导致首轮构建拒绝；深层 JSON 被当前 Python 接受导致首轮单测失败；修复后运行通过。最终构建还移除了 HOME 覆盖，绑定新的工具源码锁，之前结果保持历史身份。
+The 17 input/lock tests and the 10 C command-line tests are recorded separately. They are not added to the old 27 in-memory model tests, and they do not replace real NAS tests. The original build/test failures are kept in full: SDK metadata was not inside the dependency boundary, so the first build was refused; the current Python accepted deeply nested JSON, so the first unit test run failed; after the fixes the runs passed. The final build also removed the HOME override and is bound to the new tool source lock; earlier results keep their historical identity.
 
-## 源码版本和接口发现
+## Source version and interface findings
 
-本轮获转交的连接器摘要核对了指定提交 `d23682238913fb822bdc6229639d9f570a5bc5d1`。本机这次不重复失败 Git 读取、不 fetch，读取获准的现有工作树并记录准确哈希。它可验证当前代码，但不能据此声称固定提交已在本机编译运行。
+The connector summary handed over in this round checked the specified commit `d23682238913fb822bdc6229639d9f570a5bc5d1`. This time this Mac did not repeat the failed Git read and did not fetch; it read the existing working tree it was allowed to read and recorded the exact hash. This verifies the current code, but it cannot be used to claim that the pinned commit was compiled and run on this Mac.
 
-当前工作树确认 Swift moveItem → Context.rename → smb2_rename_async，以及 ReplaceIfExists=0。SET_INFO 成功后 CLOSE 仍可能报错；最终 CLOSE 分配失败还可能触发 callback 后再返回负值。未来适配器必须保持提交歧义、原始分阶段错误和一次完成保护。当前只链接了真实包装函数，命令行不可达该调用；没有虚构一个已经可运行的协议客户端。
+The current working tree confirms Swift moveItem → Context.rename → smb2_rename_async, and ReplaceIfExists=0. After SET_INFO succeeds, CLOSE can still report an error; an allocation failure in the final CLOSE can also trigger the callback and then return a negative value. A future adapter must keep commit ambiguity, the original per-stage errors and the complete-once guard. For now only the real wrapper function is linked, and the command line cannot reach that call; no already-working protocol client was made up.
 
-## 最小后续条件
+## Minimum conditions for next steps
 
-1. 能与指定固定源码精确绑定的客户端构建和依赖；现有工作树哈希只是独立来源。
-2. 明确获准且已验证的可写 loopback SMB runner，具备 WRITE/SET_INFO、完整枚举与读回。现有只读夹具和系统 smbd 均未启动；未安装其他服务。
-3. 可靠对象/服务器/共享连续性、真实提交与错误阶段观测适配器；若真实 API 缺少这些能力，明确 UNKNOWN，不能制造 mock 回执、历史代次或依靠相同 hash/nonce。
-4. 随后实际执行 R01–R16，保留源及暂存、原始错误、晚提交观测和重试计数。空目录冲突必须证明原对象身份连续且仍为空；任何歧义均不清源、不盲目重发。
+1. A client build and dependencies that can be bound exactly to the specified pinned source; the existing working-tree hash is only an independent source.
+2. An explicitly approved and verified writable loopback SMB runner, with WRITE/SET_INFO, full enumeration and read-back. Neither the existing read-only fixture nor the system smbd was started; no other service was installed.
+3. An adapter that reliably observes object/server/share continuity, real commits and error stages; if the real API lacks these abilities, state UNKNOWN clearly; do not make up mock receipts or historical generations, and do not rely on an identical hash/nonce.
+4. Then actually run R01–R16, keeping the source and staging, the original errors, late-commit observations and retry counts. An empty-folder conflict must prove that the original object's identity is continuous and that it is still empty; on any ambiguity, do not clean the source and do not blindly resend.
 
-A08 FAIL、A15 BLOCKED、A18 FAIL 保持。即使未来 loopback 通过，也仍需真实 NAS 双向搬运和系统 Trash/TCC 验收。0.1.5 的 UI、安装打开、截图与性能缺口见 `ACCEPTANCE_0.1.5.md`，本次未改状态。
+A08 FAIL, A15 BLOCKED and A18 FAIL stay. Even if loopback passes in future, real NAS moves in both directions and system Trash/TCC acceptance are still needed. For the 0.1.5 gaps in UI, install and open, screenshots and performance, see `ACCEPTANCE_0.1.5.md`; their status was not changed this time.
 
-## 使用与文件
+## Use and files
 
-入口 `experiments/smb_candidate_api_v1/offline_check.py` 默认离线；`--execute` 永远拒绝。运行和重建说明见同目录 `README.md`。交付索引在 `evidence/candidate-api-v1/DELIVERY.json`；独立 ZIP 在 `dist/ModelShelf-SMB-Candidate-API-v1-20261115.zip`。原 0.1.5 安装 ZIP、源码 ZIP、根 README、全部生产输入和旧实验包保持。
+The entry point `experiments/smb_candidate_api_v1/offline_check.py` is offline by default; `--execute` is always refused. For how to run and rebuild, see `README.md` in the same folder. The delivery index is in `evidence/candidate-api-v1/DELIVERY.json`; the standalone ZIP is in `dist/ModelShelf-SMB-Candidate-API-v1-20261115.zip`. The original 0.1.5 install ZIP, source ZIP, root README, all production inputs and the old experiment packages are kept.
 
-本轮不读取账户凭据/私密配置，不修改 SMB 仓库、系统权限或生产 App，不连接真实 NAS/模型、不删除源、不写 GitHub。这里只完成离线工具及其验证，未完成产品验收。
+This round did not read account credentials/private configuration, did not change the SMB repository, system permissions or the production app, did not connect to a real NAS/models, did not delete sources and did not write to GitHub. Only the offline tool and its verification are done here; product acceptance is not done.

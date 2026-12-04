@@ -1,205 +1,205 @@
-# 让 AI 工具使用 ModelShelf（0.9.0 起，0.10.0 加升级建议）
+# Letting AI tools use ModelShelf (since 0.9.0; upgrade advice added in 0.10.0)
 
-目标：Claude Code 等 AI 编程工具能查到有哪些模型、各在哪；代码要用的模型在 NAS 上时把它搬回 Mac；需要腾空间时（经用户同意）把模型搬到 NAS。
+Goal: AI coding tools such as Claude Code can find out which models there are and where each one is; when a model the code needs is on the NAS, bring it back to the Mac; when space needs to be freed, move models to the NAS (with the user's consent).
 
-## 原则
+## Principles
 
-1. **只由 ModelShelf 搬。** 应用是唯一能动模型的进程。外部工具只发请求，由正在运行的应用按和手动拖动完全相同的规则执行：校验通过才删原文件，正在用的不让搬，中断后能接着完成，任务出现在任务列表里（标「来自 Claude Code」）。
-2. **只在本机。** 通信走当前用户的 Unix socket，不开网络端口。
-3. **权限分级，搬走要确认。** AI 默认能查询和取回；把模型从 Mac 搬走必须用户在应用里点允许。没有删除、改位置、改设置的接口；唯一能写的是「模型来源」备注（0.10.0，不改文件、不改设置，见下）。
-4. **不往模型库里写东西。** 不留标记文件。代码里的模型路径之所以一直有效，是因为搬出去再搬回来位置不变；少数会换位置的情况靠「来源记录」找回（见下）。
-5. **威胁模型。** 权限级别存在用户自己的 `config.json` 里，同一用户的任何程序都能改；它防的是 AI 的误操作，不防本机恶意程序（那些程序本来就能直接动文件）。真正挡住“从 Mac 移走”的是应用里的确认面板。
+1. **Only ModelShelf moves.** The app is the only process that can touch models. External tools only send requests, and the running app carries them out by exactly the same rules as a manual drag: originals are deleted only after verification passes, models in use cannot be moved, an interrupted move can be finished later, and the task appears in the task list (marked "from Claude Code").
+2. **Local only.** Communication goes through the current user's Unix socket; no network port is opened.
+3. **Graded permissions, and moving away needs confirmation.** By default AI can look up and bring back; moving a model off the Mac needs the user to click Allow in the app. There is no interface for deleting, changing locations or changing settings; the only thing it can write is the "model source" note (0.10.0; it changes no files and no settings, see below).
+4. **Nothing is written into the model library.** No marker files are left. Model paths in code keep working because a model returns to the same location after being moved out and back; the few cases where the location changes are found again through "origin records" (see below).
+5. **Threat model.** The permission level is stored in the user's own `config.json`, and any program of the same user can change it; it guards against AI mistakes, not against malicious programs on this Mac (those programs can touch the files directly anyway). What really stops "moving off the Mac" is the confirmation panel in the app.
 
-## 组成
+## Parts
 
-| 部分 | 位置 | 作用 |
+| Part | Location | Role |
 | --- | --- | --- |
-| 协议 | target `ModelShelfControl`（只依赖 Foundation） | 请求/回复格式、socket 路径与读写、路径比较、钩子索引格式 |
-| 控制接口 | `ModelShelfDesktop/ControlServer.swift` | 监听 socket，核对对方用户，交给 ControlService |
-| 请求处理 | `ModelShelfDesktop/ControlService.swift`、`ModelLocator.swift` | 权限、查找、取回、搬到 NAS 的确认、空间下限、写钩子索引 |
-| 命令行 `modelshelf` | target `ModelShelfCLIKit` + `ModelShelfCLI`，打包为 `ModelShelf.app/Contents/Helpers/modelshelf` | 人和 AI 在终端里用；同一个程序也提供 MCP 服务和 Claude Code 钩子 |
-| 确认面板 | `ModelShelf/ApprovalPanels.swift` | AI 要把模型搬到 NAS 时请用户确认 |
-| Claude Code 插件 | `integrations/claude-code/`；仓库根目录和应用内 `Contents/Resources/ClaudeCode` 各有一份 marketplace 清单 | skill + Bash 钩子 + MCP 配置 + 转交脚本 |
-| 设置 | 设置窗口「AI 工具」一节 | 权限级别、安装命令行、复制插件安装命令 |
+| Protocol | target `ModelShelfControl` (depends only on Foundation) | request/reply format, socket path and reading/writing, path comparison, hook index format |
+| Control interface | `ModelShelfDesktop/ControlServer.swift` | listens on the socket, checks the peer user, hands over to ControlService |
+| Request handling | `ModelShelfDesktop/ControlService.swift`, `ModelLocator.swift` | permissions, lookup, bringing back, confirmation for moving to the NAS, space floor, writing the hook index |
+| Command line `modelshelf` | target `ModelShelfCLIKit` + `ModelShelfCLI`, packaged as `ModelShelf.app/Contents/Helpers/modelshelf` | used by people and AI in a terminal; the same program also provides the MCP server and the Claude Code hooks |
+| Confirmation panel | `ModelShelf/ApprovalPanels.swift` | asks the user to confirm when AI wants to move a model to the NAS |
+| Claude Code plugin | `integrations/claude-code/`; the repository root and `Contents/Resources/ClaudeCode` inside the app each have a marketplace manifest | skill + Bash hooks + MCP config + forwarding script |
+| Settings | "AI tools" section of the Settings window | permission level, installing the command line, copying the plugin install commands |
 
-命令行不能放在 `Contents/MacOS/modelshelf`：APFS 默认不区分大小写，会和主程序 `ModelShelf` 是同一个文件。打包时先单独签 `Contents/Helpers/modelshelf`，再签整个应用。
+The command line cannot be placed at `Contents/MacOS/modelshelf`: APFS is case-insensitive by default, so it would be the same file as the main program `ModelShelf`. When packaging, `Contents/Helpers/modelshelf` is signed separately first, then the whole app.
 
-## socket 与协议
+## Socket and protocol
 
-- 路径：`<配置目录>/control.sock`；路径超过 100 字节时改用系统给当前用户的临时目录（`confstr(_CS_DARWIN_USER_TEMP_DIR)`，不用 `$TMPDIR`）下的 `modelshelf-<配置目录 SHA-256 前 16 位>.sock`。测试实例用 `--state` 指定别的配置目录，各有各的 socket。
-- 安全：应用拿到实例锁之后才绑定；socket 文件 0600；每个连接用 `getpeereid` 核对是当前用户；客户端也核对应用是当前用户。
-- 生命周期：启动时如果已有 socket 文件，连不上就当作上次留下的删掉重建，是别的文件就不碰；退出和换语言重启时先关接口再释放锁，只删除 inode 与自己绑定时一致的 socket 文件。
-- 格式：一个连接一问一答。客户端发一行 JSON（≤ 64 KB），应用回一行 JSON。读请求超时 5 秒；只连接不发请求（探测应用在不在）的连接直接关闭。整个进程忽略 SIGPIPE，对方中途断开不会让应用退出。
-- 请求：`{"v":1, "op":"…", "client":"Claude Code", "cwd":"…", …参数}`；版本不一致回 `bad_request`。
-- 回复：成功 `{"ok":true, …}`；失败 `{"ok":false, "code":"…", "error":"给人看的说明", "hint":"下一步怎么做"}`。文字跟随应用的界面语言。
-- 每个请求（操作、客户端、结果代码）记入系统日志（`subsystem == "local.modelshelf.app"`，类别 `control`），不记路径。
+- Path: `<settings folder>/control.sock`; when the path is longer than 100 bytes, `modelshelf-<first 16 characters of the SHA-256 of the settings folder>.sock` in the temporary folder the system gives the current user (`confstr(_CS_DARWIN_USER_TEMP_DIR)`, not `$TMPDIR`) is used instead. Test instances use `--state` to pick another settings folder, and each has its own socket.
+- Security: the app binds only after it has the instance lock; the socket file is 0600; every connection is checked with `getpeereid` to be the current user; the client also checks that the app is the current user.
+- Lifetime: at launch, if a socket file already exists and cannot be connected to, it is treated as left over from last time, deleted and recreated; if it is some other file, it is not touched. On quit and on restart for a language change, the interface is closed first and then the lock is released; only a socket file whose inode matches the one the app bound is deleted.
+- Format: one question and one answer per connection. The client sends one line of JSON (≤ 64 KB), and the app answers with one line of JSON. Reading the request times out after 5 seconds; a connection that only connects without sending a request (probing whether the app is there) is closed right away. The whole process ignores SIGPIPE, so a peer that disconnects halfway does not make the app quit.
+- Request: `{"v":1, "op":"…", "client":"Claude Code", "cwd":"…", …parameters}`; a version mismatch gets `bad_request`.
+- Reply: success `{"ok":true, …}`; failure `{"ok":false, "code":"…", "error":"explanation for people", "hint":"what to do next"}`. The text follows the app's interface language.
+- Every request (operation, client, result code) is written to the system log (`subsystem == "local.modelshelf.app"`, category `control`); paths are not logged.
 
-### 操作
+### Operations
 
-| op | 参数 | 最低权限 | 说明 |
+| op | Parameters | Lowest permission | Notes |
 | --- | --- | --- | --- |
-| `status` | — | 任何（含关闭） | 版本、权限、两侧文件夹与空间、当前及其他 NAS 位置、是否读完 |
-| `list` | `side?`、`query?` | 查看 | 两侧模型 |
-| `where` | `query` | 查看 | 匹配到的模型及所在 |
-| `ensure` | `paths`（路径或名字，最多 50 个） | 取回 | 每项：`local` 已在 Mac / `started` 开始取回 / `moving` 已在取回 / `failed`（带代码） |
-| `move` | `query`、`to` | 取回（到 Mac）/ 全部（到 NAS） | 到 Mac 等同 `ensure`；到 NAS 返回待确认的请求 |
-| `request` | `id` | 查看 | 搬到 NAS 的确认结果：`pending` / `allowed`（带任务）/ `denied` / `expired` / `failed` |
-| `jobs` | `all?` | 查看 | 进行中的任务和最近 10 个已结束的 |
-| `job` | `id`（前 8 位即可） | 查看 | 单个任务；AI 发起的任务被用户清除记录后，应用仍记得最近的结果 |
-| `cancel` | `id` | 取回 | 只能取消 AI 发起、还没放到目的地的任务 |
-| `space` | — | 查看 | 两侧剩余空间，以及没在用、没被载入的 Mac 模型（从大到小） |
-| `advice` | `query?`、`refresh?` | 查看 | 0.10.0：这台 Mac 的硬件、每个模型的来源、上次检查的发现、使用摘要和升级建议；`refresh` 先开始一次检查（没打开定期检查时回 `updates_off`，仍附带本机已知的信息） |
-| `set_source` | `query`、`repo` | 取回 | 0.10.0：记下模型来自哪个 Hugging Face 仓库；应用会核对（有下载记录时查提交在不在这个仓库，没有时比对文件），对不上的标「未核实」，不给原地更新命令 |
+| `status` | — | any (including off) | version, permission, folders and space on both sides, the current and other NAS locations, whether reading has finished |
+| `list` | `side?`, `query?` | look | models on both sides |
+| `where` | `query` | look | matching models and where they are |
+| `ensure` | `paths` (paths or names, at most 50) | bring back | for each item: `local` already on the Mac / `started` bringing back started / `moving` already being brought back / `failed` (with a code) |
+| `move` | `query`, `to` | bring back (to the Mac) / all (to the NAS) | to the Mac is the same as `ensure`; to the NAS returns a request waiting for confirmation |
+| `request` | `id` | look | the result of confirming a move to the NAS: `pending` / `allowed` (with a task) / `denied` / `expired` / `failed` |
+| `jobs` | `all?` | look | tasks in progress and the last 10 that ended |
+| `job` | `id` (the first 8 characters are enough) | look | a single task; after the user clears the record of a task that AI started, the app still remembers the latest result |
+| `cancel` | `id` | bring back | can only cancel tasks that AI started and that have not yet been placed at the destination |
+| `space` | — | look | free space on both sides, and Mac models that are not in use and not loaded (largest first) |
+| `advice` | `query?`, `refresh?` | look | 0.10.0: this Mac's hardware, each model's source, the findings of the last check, a usage summary and upgrade advice; `refresh` first starts a check (when scheduled checks are not turned on, it returns `updates_off`, still with what this Mac already knows) |
+| `set_source` | `query`, `repo` | bring back | 0.10.0: records which Hugging Face repository a model comes from; the app checks it (with a download record, whether the commit is in this repository; without one, by comparing files); a source that does not match is marked "not verified" and gets no in-place update command |
 
-错误代码：`disabled`（已关闭）、`forbidden`（权限不够）、`denied`、`not_found`、`ambiguous`（多个匹配，列出候选）、`not_managed`（不在 ModelShelf 管理的文件夹里）、`other_location`（在另一个已保存的 NAS 位置）、`not_ready`（刚启动、还没读完文件夹，可重试）、`offline`、`busy`、`in_use`、`not_movable`、`needs_user`、`no_space`、`conflict`（目的地已有同名）、`already_there`、`path_missing`（模型在 Mac 上，但要的那个路径不在）、`updates_off`（没打开更新检查）、`bad_request`、`internal`。
+Error codes: `disabled` (turned off), `forbidden` (permission too low), `denied`, `not_found`, `ambiguous` (several matches, candidates listed), `not_managed` (not in a folder ModelShelf manages), `other_location` (in another saved NAS location), `not_ready` (just launched and has not finished reading the folders; can retry), `offline`, `busy`, `in_use`, `not_movable`, `needs_user`, `no_space`, `conflict` (the destination already has the same name), `already_there`, `path_missing` (the model is on the Mac, but the requested path is not there), `updates_off` (the update check is not turned on), `bad_request`, `internal`.
 
-### 任务状态
+### Task state
 
-`JobInfo` 里：`finished` 表示不会再自己推进（完成、取消、暂停、失败、待核对、原文件待删除都算）；`needsUser` 是结束了但没有完成、要用户在应用里处理；`placed` 表示模型已在 `targetPath`（完成，或已入库只是原文件待删除）；`succeeded` 只在完成时为真。等待取回时以“`placed` 且目标在 Mac 上确实存在”为准。
+In `JobInfo`: `finished` means the task will not move forward by itself any more (done, cancelled, paused, failed, waiting for a check, and originals pending deletion all count); `needsUser` means it ended without being done and the user needs to handle it in the app; `placed` means the model is at `targetPath` (done, or placed with only the originals pending deletion); `succeeded` is true only when done. When waiting for a bring-back, what counts is "`placed`, and the target really exists on the Mac".
 
-`ensure` 先看模型有没有任务，再看文件在不在：有搬到 NAS 的任务（包括已经放到 NAS、正在删 Mac 上原文件的）时，进行中返回 `busy`，停着返回 `needs_user`，不会因为 Mac 上还有文件就说“已在 Mac 上”；有还没放好的 NAS→Mac 任务时返回 `moving`，任务已暂停就先查两侧在线和空间下限再继续它。给的是具体路径时，模型在 Mac 上但这个路径不在，返回 `path_missing` 并给出模型的实际位置；会放到别的路径的取回（来源记录里的散放文件）在结果的 `actualPath` 里给出实际位置。同一次请求里两个路径指向同一个模型，只建一个任务。
+`ensure` first looks at whether the model has a task, then at whether the files are there: when there is a task moving it to the NAS (including one that has already placed it on the NAS and is deleting the originals on the Mac), it returns `busy` if the task is running and `needs_user` if it is stopped, and does not say "already on the Mac" just because files are still on the Mac; when there is a NAS→Mac task that has not placed the model yet, it returns `moving`, and if that task is paused, it first checks that both sides are online and the space floor, then continues it. When a specific path is given and the model is on the Mac but this path is not there, it returns `path_missing` and gives the model's actual location; for a bring-back that will place the model at another path (loose files from origin records), the actual location is given in `actualPath` in the result. When two paths in the same request point to the same model, only one task is created.
 
-### 查找规则
+### Lookup rules
 
-- 路径：绝对路径、`~/…`、`$HOME/…`，以及相对调用方工作目录的路径（请求带 `cwd`）。调用方目录不在库里时，`./`、`../` 开头的路径和那里实际存在的路径都算调用方自己的文件（`not_managed`，存在就算已在），不会被当成库里的路径或模型名；`/System/Volumes/Data/…`、指向文件夹的链接都先规范化。路径可以指向模型里的某个文件，按所在的模型处理。比较不区分大小写，按 Unicode 规范化（和 APFS、SMB 一致）。
-- 用库内相对路径在两侧找：模型的路径等于它或是它的上级就算匹配。
-- **来源记录**：散放的分片组、手动登记的多文件模型、改过名的任务，到另一侧会变成以模型名命名的文件夹。任务完成时应用记下 `origins.json`（源侧原路径 → 目的地位置 + 目标名，最多 500 条），查找时顺着它找到现在的位置，回复里给出实际路径。
-- 名字：不区分大小写的完全匹配；没有再找包含关系（至少 3 个字符）。多个匹配返回 `ambiguous`，不猜。
-- 列表可能落后于磁盘：Mac 上的匹配先在磁盘上确认还在；NAS 上匹配到的模型，如果 Mac 上的目标位置已经存在，就当作已在 Mac。
-- 当前 NAS 位置找不到时读其他已保存位置的缓存，找到返回 `other_location`，不自动切换位置。
-- 查找类请求在应用刚启动、两侧还没读完时最多等 20 秒，仍没读完返回 `not_ready`。
+- Paths: absolute paths, `~/…`, `$HOME/…`, and paths relative to the caller's working folder (the request carries `cwd`). When the caller's folder is not in a library, paths starting with `./` or `../` and paths that really exist there all count as the caller's own files (`not_managed`; if they exist they count as already there), and are not taken as library paths or model names; `/System/Volumes/Data/…` and links pointing to folders are normalized first. A path can point to a file inside a model, and is handled as the model that contains it. Comparison is case-insensitive and uses Unicode normalization (consistent with APFS and SMB).
+- Both sides are searched with the relative path inside the library: a model matches if its path equals it or is a parent of it.
+- **Origin records**: loose shard groups, multi-file models registered by hand, and tasks with a rename become a folder named after the model on the other side. When a task finishes, the app records `origins.json` (original path on the source side → destination location + target name, at most 500 entries); lookups follow it to find the current location, and the reply gives the actual path.
+- Names: case-insensitive exact match; if there is none, a containment match (at least 3 characters). Several matches return `ambiguous`; no guessing.
+- The list may lag behind the disk: a match on the Mac is first confirmed on disk to still be there; for a model matched on the NAS, if the target location on the Mac already exists, it counts as already on the Mac.
+- When nothing is found in the current NAS location, the caches of other saved locations are read; if found there, `other_location` is returned, and the location is not switched automatically.
+- Lookup requests wait at most 20 seconds when the app has just launched and has not finished reading both sides; if reading still has not finished, they return `not_ready`.
 
-### 权限级别（`config.aiAccess`）
+### Permission levels (`config.aiAccess`)
 
-| 级别 | 允许 |
+| Level | Allows |
 | --- | --- |
-| `off` 关闭 | 只有 `status`；钩子也不再提示 |
-| `read` 只能查看 | `list` `where` `jobs` `job` `request` `space` `advice` |
-| `fetch` 可以搬回 Mac（默认） | 以上 + `ensure`、`move --to mac`、取消 AI 发起的任务、`set_source` |
-| `all` 两边都可以 | 以上 + `move --to nas`，每次都要用户在应用里确认 |
+| `off` Off | only `status`; the hooks no longer show hints either |
+| `read` Look only | `list` `where` `jobs` `job` `request` `space` `advice` |
+| `fetch` Bring back (default) | the above + `ensure`, `move --to mac`, cancelling tasks started by AI, `set_source` |
+| `all` Both ways | the above + `move --to nas`, each time confirmed by the user in the app |
 
-### 搬运前的检查
+### Checks before moving
 
-和手动拖动走同一条路径（Coordinator 的 `requestMove`，界面版本 `enqueue` 包着它弹提示框）：两侧在线、模型没有任务、文件完整、没有程序正在使用（当场再查）。AI 请求另外检查：
+Same path as a manual drag (the Coordinator's `requestMove`; the interface version `enqueue` wraps it and shows alerts): both sides online, the model has no task, the files are complete, no program is using it (checked again on the spot). AI requests are also checked for:
 
-- **目的地同名**：已有同名文件夹或文件时返回 `conflict`，不建一个注定失败的任务。
-- **空间下限**：AI 发起的取回，搬完后 Mac 剩余空间必须不少于 max(30 GB, 总容量的 10%)（已在路上的取回也算进去），否则返回 `no_space`。
+- **Same name at the destination**: when a folder or file with the same name already exists, `conflict` is returned, instead of creating a task bound to fail.
+- **Space floor**: for a bring-back started by AI, the free space on the Mac after the move must be at least max(30 GB, 10% of total capacity) (bring-backs already under way are counted too); otherwise `no_space` is returned.
 
-### 搬到 NAS 的确认
+### Confirming a move to the NAS
 
-请求立即返回 `pending` 和请求号，不阻塞客户端。应用显示一个浮动面板（应用里开着别的对话框时也能倒计时、能点）：不抢键盘焦点（用户在终端里打字不受影响），没有默认按钮（回车不会误点），按钮 1.5 秒后才能点，一次只显示一个、其余排队，Dock 图标跳一下；2 分钟没回应按拒绝，关掉面板也是拒绝。用户允许后应用重新做一遍搬运前检查再加入队列；客户端用 `request` 查结果。同一模型重复请求返回同一个请求号，同时最多 3 个待确认。应用自己也按时间把超过 2 分钟没回应的请求记为 `expired`；确认期间 NAS 位置换了就不搬。
+The request returns `pending` and a request number at once, without blocking the client. The app shows a floating panel (it counts down and can be clicked even while another dialog of the app is open): it does not take keyboard focus (typing in a terminal is not affected), has no default button (Return does not click by mistake), its buttons can be clicked only after 1.5 seconds, only one is shown at a time and the rest wait in line, and the Dock icon bounces once; no answer within 2 minutes counts as Deny, and closing the panel is also Deny. After the user allows it, the app runs the checks before moving again and then adds the task to the queue; the client uses `request` to get the result. Repeated requests for the same model return the same request number, and at most 3 can wait for confirmation at the same time. The app itself also marks requests with no answer after 2 minutes as `expired`, by time; if the NAS location changes during confirmation, nothing is moved.
 
-## 命令行
+## Command line
 
 ```
 modelshelf status
-modelshelf list [关键词] [--side mac|nas]
-modelshelf where <名字或路径>
-modelshelf ensure <路径或名字>... [--wait] [--timeout 秒]
-modelshelf move <名字或路径> --to mac|nas [--wait]
-modelshelf wait <任务号>... [--timeout 秒]
-modelshelf jobs [--all] | job <任务号> | cancel <任务号>
-modelshelf request <请求号> [--wait]
+modelshelf list [word] [--side mac|nas]
+modelshelf where <name or path>
+modelshelf ensure <path or name>... [--wait] [--timeout s]
+modelshelf move <name or path> --to mac|nas [--wait]
+modelshelf wait <task>... [--timeout s]
+modelshelf jobs [--all] | job <task> | cancel <task>
+modelshelf request <request> [--wait]
 modelshelf space
-modelshelf advice [关键词] [--refresh]     # 0.10.0，也可以写 updates
-modelshelf source <模型> <org/name 或链接>  # 0.10.0
+modelshelf advice [word] [--refresh]     # 0.10.0, can also be written as updates
+modelshelf source <model> <org/name or link>  # 0.10.0
 modelshelf mcp
 modelshelf hook pre-bash | post-bash
 ```
 
-- 选项：`--json`；`--no-launch`；`--state <目录>` 或 `MODELSHELF_STATE`；`--client <名字>` 或 `MODELSHELF_CLIENT`（没指定时检测到 `CLAUDECODE=1` 记为 "Claude Code"，否则「命令行」）。
-- 等待默认最多 100 秒（Claude Code 的 Bash 默认 2 分钟超时），`--timeout 0` 不限；没等完退出码 7 并提示再运行 `modelshelf wait <任务号>`，任务照常继续，中断命令行不会取消任务。进度写 stderr（终端里每 2 秒，否则每 15 秒）。
-- 退出码：0 成功（已经在要去的地方也算）；1 失败；3 连不上或启动不了应用；4 没找到（包括要的路径不在、模型放到了别的路径）；5 需要用户处理（关闭、权限不够、拒绝、另一个位置、同名、空间不够、正在使用、任务待处理）；6 稍后再试（还没读完、有别的任务、未连接）；7 还在进行（`ensure` 不带 `--wait` 开始取回时也是 7，所以 `modelshelf ensure x && 运行` 不会在模型到之前运行）；64 用法错误。多个结果取最需要处理的那个（64 > 3 > 5 > 4 > 1 > 6 > 7 > 0）。不用 2（Claude Code 把钩子退出码 2 当作阻止）。等待时偶尔一次回复慢会重试，应用退出了就停止等待。
-- **自动启动**：应用没在运行时，第一次请求会启动它，之后的等待循环里不再启动（用户退出应用是有意的）。没有 `config.json`（从没设置过）不启动。启动的是命令行所在的那个应用（解析链接后）；命令行不在应用里时用钩子索引里记的应用，再找 `/Applications`、`~/Applications`。用 `open -g -a <应用> --args --background`，非默认配置目录加 `-n --state <目录>`；输出重定向到 /dev/null，不会污染 MCP 的 stdout。`--background` 启动不显示窗口、不抢焦点、不自动重连 NAS（自动重连会打开 `smb://`，可能弹出访达登录框）。
-- **沙箱**：Claude Code 开着 Bash 沙箱时连 Unix socket 会被拦，命令行据此提示改用 MCP 工具或在 `sandbox.network.allowUnixSockets` 里加上 socket 路径，不会因此去启动应用。
+- Options: `--json`; `--no-launch`; `--state <folder>` or `MODELSHELF_STATE`; `--client <name>` or `MODELSHELF_CLIENT` (when not given, it is recorded as "Claude Code" if `CLAUDECODE=1` is detected, otherwise "Command line").
+- Waiting lasts at most 100 seconds by default (Claude Code's Bash has a 2-minute timeout by default); `--timeout 0` means no limit. If waiting does not finish, the exit code is 7 with a hint to run `modelshelf wait <task>` again; the task goes on as usual, and interrupting the command line does not cancel the task. Progress is written to stderr (every 2 seconds in a terminal, otherwise every 15 seconds).
+- Exit codes: 0 success (already being where it should go also counts); 1 failure; 3 cannot connect to or start the app; 4 not found (including the requested path not being there, and the model having been placed at another path); 5 the user needs to act (off, permission too low, denied, another location, same name, not enough space, in use, task waiting to be handled); 6 try again later (not finished reading, another task running, not connected); 7 still in progress (`ensure` without `--wait` also gives 7 when it starts a bring-back, so `modelshelf ensure x && run` does not run before the model arrives); 64 usage error. With several results, the one that most needs handling is used (64 > 3 > 5 > 4 > 1 > 6 > 7 > 0). 2 is not used (Claude Code treats hook exit code 2 as blocking). While waiting, an occasional slow reply is retried; if the app has quit, waiting stops.
+- **Automatic launch**: when the app is not running, the first request launches it; later rounds of the wait loop do not launch it again (if the user quits the app, it is on purpose). Without `config.json` (never set up) it does not launch. What is launched is the app the command line is in (after resolving links); when the command line is not inside an app, the app recorded in the hook index is used, then `/Applications` and `~/Applications` are searched. It uses `open -g -a <app> --args --background`, adding `-n --state <folder>` for a non-default settings folder; output is redirected to /dev/null, so it does not pollute MCP's stdout. A `--background` launch shows no window, does not take focus, and does not reconnect the NAS automatically (automatic reconnecting opens `smb://`, which may bring up a Finder login dialog).
+- **Sandbox**: when Claude Code has the Bash sandbox on, connecting to a Unix socket is blocked; the command line detects this and suggests using the MCP tools instead or adding the socket path to `sandbox.network.allowUnixSockets`, and does not launch the app because of it.
 
-## MCP 服务
+## MCP server
 
-`modelshelf mcp` 在 stdio 上读写 JSON-RPC 2.0（每行一条）。实现 `initialize`、`ping`、`tools/list`、`tools/call`，通知不回复，未知方法回 -32601；不强制先 `initialize`。`initialize` 时客户端要求的版本是 2025-11-25、2025-06-18、2025-03-26、2024-11-05 之一就照搬，否则回 2025-11-25；从 `clientInfo.name` 取客户端名。只有 `tools/call` 会启动应用；工具调用并发执行，输出加锁。
+`modelshelf mcp` reads and writes JSON-RPC 2.0 on stdio (one message per line). It implements `initialize`, `ping`, `tools/list` and `tools/call`; notifications get no reply, unknown methods get -32601; `initialize` is not required first. On `initialize`, if the version the client asks for is one of 2025-11-25, 2025-06-18, 2025-03-26, 2024-11-05, it is echoed back, otherwise 2025-11-25 is returned; the client name is taken from `clientInfo.name`. Only `tools/call` launches the app; tool calls run concurrently, and output is locked.
 
-| 工具 | 参数 |
+| Tool | Parameters |
 | --- | --- |
 | `shelf_status` | — |
 | `find_model` | `query` |
-| `list_models` | `side?`、`filter?` |
-| `ensure_local` | `paths`、`wait_seconds?`（0–90） |
-| `move_model` | `model`、`to`、`wait_seconds?` |
-| `move_request_status` | `id`、`wait_seconds?` |
-| `job_status` | `id`、`wait_seconds?` |
+| `list_models` | `side?`, `filter?` |
+| `ensure_local` | `paths`, `wait_seconds?` (0–90) |
+| `move_model` | `model`, `to`, `wait_seconds?` |
+| `move_request_status` | `id`, `wait_seconds?` |
+| `job_status` | `id`, `wait_seconds?` |
 | `list_jobs` | `all?` |
 | `cancel_job` | `id` |
 | `disk_space` | — |
-| `model_advice` | `filter?`、`refresh?` |
-| `set_model_source` | `model`、`repo` |
+| `model_advice` | `filter?`, `refresh?` |
+| `set_model_source` | `model`, `repo` |
 
-结果是给人看的几行文字加上 JSON 详情（模型列表只给文字）；失败时 `isError: true`。只读工具带 `readOnlyHint`。
+The result is a few lines of text for people plus JSON details (the model list gives text only); on failure `isError: true`. Read-only tools carry `readOnlyHint`.
 
-## Claude Code 插件
+## Claude Code plugin
 
 ```
-.claude-plugin/marketplace.json              # 仓库根目录（name: modelshelf）
+.claude-plugin/marketplace.json              # repository root (name: modelshelf)
 integrations/claude-code/
   .claude-plugin/plugin.json, icon.png
-  skills/modelshelf/SKILL.md                 # 何时用、怎么用
-  hooks/hooks.json                           # PreToolUse / PostToolUse / PostToolUseFailure（Bash）
+  skills/modelshelf/SKILL.md                 # when and how to use it
+  hooks/hooks.json                           # PreToolUse / PostToolUse / PostToolUseFailure (Bash)
   .mcp.json                                  # modelshelf → bin/modelshelf mcp
-  bin/modelshelf                             # 找到应用里的命令行再转交
+  bin/modelshelf                             # finds the command line in the app and forwards to it
 ```
 
-- 安装（应用内自带一份，和应用版本一致，不需要访问仓库）：在 Claude Code 里 `/plugin marketplace add /Applications/ModelShelf.app/Contents/Resources/ClaudeCode`，再 `/plugin install modelshelf@modelshelf`。设置窗口「复制安装命令」复制的就是这两行。仓库公开后也可以 `/plugin install modelshelf --marketplace Super-XiaoChuo/Model_Switch`。
-- 插件启用期间 `bin/` 在 Claude 的 Bash PATH 上，skill 里直接写 `modelshelf …`。转交脚本按顺序找 `MODELSHELF_CLI`、钩子索引里记的命令行位置、`/Applications`、`~/Applications`；作为钩子运行时找不到命令行或出错都退出 0、不输出。
-- skill 讲的流程：代码要用模型前先 `ensure`；命令因路径不存在失败时先 `where`；下载前先查、下载要用 `--local-dir` 下到库里；空间不够时 `space` 后问用户再 `move --to nas`；实验做完主动问要不要放回 NAS；不自己 `mv`/`cp`/`rsync`，不碰 `.modelshelf-*`；退出码 7 不是错误；遇到 `forbidden` 告诉用户在应用里拖动或改设置。在 Claude Code 里优先用 MCP 工具（不受 Bash 沙箱影响），需要 `ensure … && 运行` 串联时用命令行。
-- 发布前用 `claude plugin validate .` 和 `claude plugin validate integrations/claude-code` 检查。
+- Installing (a copy ships inside the app, matching the app version, with no need to access the repository): in Claude Code, `/plugin marketplace add /Applications/ModelShelf.app/Contents/Resources/ClaudeCode`, then `/plugin install modelshelf@modelshelf`. "Copy Install Commands" in the Settings window copies exactly these two lines. Once the repository is public, `/plugin install modelshelf --marketplace Super-XiaoChuo/Model_Switch` also works.
+- While the plugin is enabled, `bin/` is on Claude's Bash PATH, so the skill writes `modelshelf …` directly. The forwarding script looks, in order, at `MODELSHELF_CLI`, the command-line location recorded in the hook index, `/Applications` and `~/Applications`; when run as a hook, if it cannot find the command line or hits an error, it exits 0 with no output.
+- The flow the skill describes: before code uses a model, `ensure` it first; when a command fails because a path does not exist, run `where` first; look before downloading, and download into the library with `--local-dir`; when space is short, run `space`, then ask the user, then `move --to nas`; when an experiment is done, ask on its own initiative whether to put the model back on the NAS; never `mv`/`cp`/`rsync` by itself, and never touch `.modelshelf-*`; exit code 7 is not an error; on `forbidden`, tell the user to drag in the app or change the setting. In Claude Code, prefer the MCP tools (not affected by the Bash sandbox), and use the command line when chaining with `ensure … && run` is needed.
+- Before publishing, check with `claude plugin validate .` and `claude plugin validate integrations/claude-code`.
 
-### 钩子
+### Hooks
 
-钩子只读应用写的 `<配置目录>/ai-index.json`（0600；两侧根目录、各 NAS 位置的模型名和库内路径、来源记录、正在进行的任务、命令行和应用的位置、权限级别），不连应用、不读完整扫描缓存、不跑 Spotlight，一次约 20 毫秒。应用在每次扫描、任务加入队列和结束后更新它。权限是「关闭」时钩子什么都不做。
+The hooks only read `<settings folder>/ai-index.json`, which the app writes (0600; the root folders of both sides, the model names and library paths of each NAS location, origin records, tasks in progress, the locations of the command line and the app, the permission level); they do not connect to the app, do not read the full scan cache and do not run Spotlight, taking about 20 milliseconds each time. The app updates it after every scan and when a task is added to the queue and when it ends. When the permission is "Off", the hooks do nothing.
 
-**Bash 执行前（`hook pre-bash`）**
+**Before Bash runs (`hook pre-bash`)**
 
-1. 命令里本身调用了 `modelshelf` 的一律放行（否则会挡住自己建议的取回）。
-2. 按 shell 规则拆词（引号、反斜杠转义、`;` `|` `&` 分隔），找 Mac 文件夹下的路径：绝对路径、`~/`、`$HOME/`、`--x=路径`、代码字符串里嵌着的路径，以及当前目录在库里时的相对路径。
-3. 路径在 Mac 上不存在、而模型在 NAS 上（或正在搬回）时：同一会话里**第一次阻止**这条命令（只在记得住的时候：要有会话 id、能写下来；记不住就只附加说明，免得每次都挡），原因里写明模型在哪、要先运行的 `modelshelf ensure '<路径>' --wait`（正在搬回时是 `modelshelf wait <任务号>`；在另一个位置时请用户切换；只能查看时请用户在应用里搬回）；之后同一个模型只附加说明、不再阻止。
-4. 下载命令（`hf download`、`huggingface-cli download`、`modelscope download`、从 Hugging Face 或 ModelScope `git clone`）：下载目标文件夹和里面的路径不按第 3 条阻止。`--local-dir` 指向库里、而 NAS 上同一位置有模型，或两侧已有同名模型时，**请用户确认**，原因里写明已有的那份在哪。不识别 `ollama pull`（ModelShelf 不搬 Ollama 共享缓存）。
-5. 其他情况放行、不输出。
+1. Any command that itself calls `modelshelf` is always let through (otherwise it would block the bring-back it suggested itself).
+2. Split the words by shell rules (quotes, backslash escapes, `;` `|` `&` separators), and look for paths under the Mac folder: absolute paths, `~/`, `$HOME/`, `--x=path`, paths embedded in code strings, and relative paths when the current folder is in the library.
+3. When the path does not exist on the Mac and the model is on the NAS (or being brought back): **block this command the first time** in a session (only when it can be remembered: there must be a session id and it must be possible to write it down; when it cannot be remembered, only a note is added, so as not to block every time); the reason says where the model is and the `modelshelf ensure '<path>' --wait` to run first (`modelshelf wait <task>` when it is being brought back; ask the user to switch when it is in another location; ask the user to bring it back in the app when the permission is look only); after that, for the same model, only a note is added, with no more blocking.
+4. Download commands (`hf download`, `huggingface-cli download`, `modelscope download`, `git clone` from Hugging Face or ModelScope): the download's target folder and paths inside it are not blocked under item 3. When `--local-dir` points into the library and the NAS has a model at the same location, or both sides already have a model with the same name, **ask the user to confirm**, with the reason saying where the existing copy is. `ollama pull` is not recognized (ModelShelf does not move Ollama's shared cache).
+5. Anything else is let through, with no output.
 
-**Bash 执行后（`hook post-bash`，PostToolUse 和 PostToolUseFailure）**：输出或错误信息里出现 Mac 文件夹下不存在的路径、而模型在 NAS 上时，给 Claude 附加说明（同一会话每个模型一次），不阻止任何东西。
+**After Bash runs (`hook post-bash`, PostToolUse and PostToolUseFailure)**: when the output or error message contains a path under the Mac folder that does not exist, and the model is on the NAS, a note is added for Claude (once per model per session); nothing is blocked.
 
-同一会话已说过什么记在系统临时目录的 `modelshelf-hook/` 里（按会话 id 的哈希命名，0600）；并行的几条命令的钩子加锁轮流读写。权限改了、应用退出时，索引马上更新（退出时清空“正在搬”）。
+What has already been said in a session is recorded in `modelshelf-hook/` in the system temporary folder (named by a hash of the session id, 0600); hooks of several commands running in parallel take turns reading and writing under a lock. When the permission changes or the app quits, the index is updated at once (on quit, "moving now" is cleared).
 
-## 升级建议（0.10.0）
+## Upgrade advice (0.10.0)
 
-设计、规则和评审见 [UPDATES_AND_COPIES.md](UPDATES_AND_COPIES.md)。和 AI 有关的几点：
+For the design, rules and review, see [UPDATES_AND_COPIES.md](UPDATES_AND_COPIES.md). The points related to AI:
 
-- `advice` 给的使用情况是摘要（近 30/90 天用了几天、应用开着记录的天数、最后一次、哪些程序、搬回次数），不给逐日记录；硬件是芯片、内存、GPU 核数和 GPU 可用内存。这些会到 AI 工具那里，设置里的说明写明了。
-- 更新检查是用户在设置里打开的（默认关闭）。没打开时 `refresh` 回 `updates_off`，skill 要求 Claude 告诉用户怎么打开，不自己上网查。
-- 用户让 Claude 帮忙找来源时，skill 要求只用已经公开的名字（模型卡里的仓库名、模型发布名）去查，不发送文件夹名、路径、硬件和使用情况；找到后用 `set_source` 交给应用核对。
-- 下载命令只展示，用户同意才运行；命令总是带 `--revision` 和具体文件，不会把整个仓库下到已有文件的文件夹里。
-- `/modelshelf:upgrades`：插件里的命令，按上面的规则读建议、分组讲给用户。
-- AI 把模型搬到 NAS 时，如果 NAS 上已经有搬回时保留的同一份，确认面板写明「不会复制，核对 NAS 上那份完好后只删除 Mac 上的」；这种情况不再报 `conflict`。
+- The usage that `advice` gives is a summary (days used in the last 30/90 days, days recorded while the app was open, the last time, which programs, how many bring-backs), not the daily record; the hardware is the chip, memory, number of GPU cores and the memory the GPU can use. These reach the AI tool, and the explanation in Settings says so.
+- The update check is turned on by the user in Settings (off by default). When it is not on, `refresh` returns `updates_off`, and the skill asks Claude to tell the user how to turn it on, and not to look things up online itself.
+- When the user asks Claude to help find a source, the skill asks it to search only with names that are already public (repository names in model cards, model release names), without sending folder names, paths, hardware or usage; once found, hand it to the app with `set_source` to check.
+- Download commands are only shown, and run only if the user agrees; the commands always carry `--revision` and specific files, so the whole repository is never downloaded into a folder that already holds files.
+- `/modelshelf:upgrades`: a command in the plugin that reads the advice by the rules above and explains it to the user in groups.
+- When AI moves a model to the NAS and the NAS already has the same copy kept from the bring-back, the confirmation panel says "nothing is copied; after the NAS copy is checked as intact, only the Mac copy is deleted"; in this case `conflict` is no longer reported.
 
-## 设置窗口「AI 工具」
+## The "AI tools" section of the Settings window
 
-- **允许 AI 工具**：关闭 / 只能查看 / 可以搬回 Mac（默认）/ 两边都可以。接口没能启动时在这里显示原因。
-- **命令行工具**：「安装」在 `~/.local/bin/modelshelf` 建一个指向应用内命令行的链接；那里已有不是链接的文件时不覆盖。
-- **Claude Code 插件**：「复制安装命令」。
+- **Allow AI tools**: Off / Look only / Bring back (default) / Both ways. When the interface could not start, the reason is shown here.
+- **Command-line tool**: "Install" creates a link at `~/.local/bin/modelshelf` pointing to the command line inside the app; if a file that is not a link is already there, it is not overwritten.
+- **Claude Code plugin**: "Copy Install Commands".
 
-## 不做的事
+## Not done
 
-- 不留标记文件；不做快捷指令（App Intents）和请求文件夹：命令行和 MCP 已经覆盖。
-- 不提供删除、登记、改位置、改设置的接口（`set_source` 只是来源备注）；不支持远程访问；不自动切换 NAS 位置。
-- 不主动发系统通知：AI 发起的任务在任务列表里标「来自 …」，搬到 NAS 的确认有面板。
+- No marker files; no Shortcuts (App Intents) and no request folder: the command line and MCP already cover these.
+- No interface for deleting, registering, changing locations or changing settings (`set_source` is only a source note); no remote access; no automatic switching of NAS locations.
+- No system notifications on its own: tasks started by AI are marked "from …" in the task list, and confirming a move to the NAS has a panel.
 
-## 评审记录
+## Review record
 
-设计初稿交给独立评审后改了这些：钩子永远退出 0、不挡含 `modelshelf` 的命令、同一会话只阻止一次；补上来源记录；任务状态区分“还在进行”和“需要用户”；刚启动时返回可重试的 `not_ready`；搬到 NAS 的确认从阻塞弹窗改为不抢焦点的面板加请求号轮询；加空间下限和同名检查；socket 只删自己的；等待默认 100 秒；自动启动只启动命令行所在的应用、后台启动不自动重连；路径比较不区分大小写；钩子改读小索引并加执行后的提示；去掉 `ollama pull`；MCP 不强制 `initialize`；退出码不用 2。
+After the first design draft went to an independent review, these were changed: hooks always exit 0, do not block commands containing `modelshelf`, and block only once per session; origin records were added; task state tells "still in progress" apart from "needs the user"; just after launch, a retryable `not_ready` is returned; confirming a move to the NAS changed from a blocking dialog to a panel that does not take focus plus polling by request number; a space floor and a same-name check were added; only the app's own socket is deleted; waiting defaults to 100 seconds; automatic launch starts only the app the command line is in, and a background launch does not reconnect automatically; path comparison is case-insensitive; hooks now read a small index, and a hint after running was added; `ollama pull` was dropped; MCP does not require `initialize`; exit code 2 is not used.
 
-端到端时发现并修复：只连接不发请求的客户端会让应用因 SIGPIPE 退出（现在忽略 SIGPIPE、用 `send`、空请求直接关闭）。
+Found and fixed during end-to-end testing: a client that only connected without sending a request made the app quit on SIGPIPE (SIGPIPE is now ignored, `send` is used, and empty requests are closed right away).
 
-实现完成后又交给独立评审读了一遍代码，改了：搬到 NAS 的任务已放好、正在删 Mac 原文件时 `ensure` 曾说“已在 Mac 上”；具体路径不在时曾按“模型在”报成功；项目文件夹里的 `./x` 曾被当成库里的路径或模型名；AI 取消“结果待核对”的任务会弹出应用的提示框并卡住回复；确认面板在应用开着别的对话框时不倒计时；换语言重启后应用仍在后台不显示窗口；改权限后钩子索引不更新；钩子在没有会话 id 时每次都阻止；下载目标文件夹里的文件被当成缺失模型阻止；`ensure` 不带 `--wait` 开始取回时退出 0；同一请求里重复的模型、继续暂停任务时不查空间；几个 MCP 调用同时启动应用。
+After implementation, the code went to an independent review once more, and these were changed: when a task moving a model to the NAS had placed it and was deleting the originals on the Mac, `ensure` used to say "already on the Mac"; when a specific path was not there, it used to report success because "the model is there"; `./x` in a project folder used to be taken as a library path or model name; AI cancelling a task in "result waiting for a check" brought up an app alert and held up the reply; the confirmation panel did not count down while another dialog of the app was open; after a restart for a language change, the app stayed in the background without showing a window; the hook index was not updated after a permission change; hooks blocked every time when there was no session id; files in a download's target folder were blocked as missing models; `ensure` without `--wait` exited 0 when it started a bring-back; space was not checked for duplicate models in the same request or when continuing a paused task; several MCP calls launched the app at the same time.
 
-## 验证
+## Verification
 
-- 单元测试（`ControlUnitTests`）：权限顺序、socket 路径回退、路径比较（大小写、Unicode、`/System/Volumes/Data`）、退出码、参数解析、按路径/名字/工作目录/来源记录查找、shell 拆词、下载识别、钩子的阻止一次/附加说明/另一个位置/只能查看/正在搬回/下载确认/执行后提示、MCP 握手和工具。
-- 集成测试（`ControlIntegrationTests`）：真实 socket + ControlService + Coordinator，两侧是本地临时文件夹：各级权限、协议版本、取回到原位置及再次请求、钩子索引 0600、找不到和不在管理范围、空间下限、搬到 NAS 的拒绝/超时/允许、目的地同名、不能取消用户的任务、客户端中途断开、路径不在不算已在、正在搬到 NAS 的不算在 Mac、同一模型两个路径只建一个任务。
-- 端到端：打包后的应用用独立配置目录在后台启动，命令行逐项跑（含自动启动和残留 socket）、MCP 脚本会话、钩子样例；再用本机的 Claude Code（`--plugin-dir` 临时加载插件，不安装）跑了三次真实会话：MCP 连接成功、10 个工具可用；`wc -c <NAS 上的模型路径>` 被前置钩子阻止并给出取回命令；脚本因模型不在而失败后，执行后钩子附加说明，Claude 用 `ensure_local` 取回再运行成功。
+- Unit tests (`ControlUnitTests`): permission order, socket path fallback, path comparison (case, Unicode, `/System/Volumes/Data`), exit codes, argument parsing, lookup by path/name/working folder/origin record, shell word splitting, download detection, hooks' block-once/added note/other location/look only/being brought back/download confirmation/hint after running, MCP handshake and tools.
+- Integration tests (`ControlIntegrationTests`): a real socket + ControlService + Coordinator, with local temporary folders as the two sides: each permission level, protocol version, bringing back to the original location and requesting again, hook index 0600, not found and not managed, space floor, deny/timeout/allow for moving to the NAS, same name at the destination, the user's tasks cannot be cancelled, a client disconnecting halfway, a missing path does not count as already there, a model being moved to the NAS does not count as on the Mac, two paths to the same model create only one task.
+- End to end: the packaged app was launched in the background with a separate settings folder, and the command line was run item by item (including automatic launch and a leftover socket), plus a scripted MCP session and hook samples; then three real sessions were run with Claude Code on this Mac (`--plugin-dir` loads the plugin temporarily, without installing): MCP connected and 10 tools were available; `wc -c <model path on the NAS>` was blocked by the pre-run hook, which gave the bring-back command; after a script failed because the model was not there, the post-run hook added a note, and Claude used `ensure_local` to bring it back and then ran it successfully.

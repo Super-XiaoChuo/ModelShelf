@@ -1,82 +1,82 @@
-# ModelShelf 0.1.4 · 恢复加固与当前验收
+# ModelShelf 0.1.4 · Resume hardening and current acceptance
 
-**尚未完成。** 当前必需项为 **14 PASS / 2 FAIL / 7 BLOCKED**。这是当前版本及明确列出的历史证据范围；不是把全部验收重跑了一遍。A08/A18 的已知产品缺口仍为 FAIL，没有因为本轮 NAS 未挂载而抹成通过。A15 依赖 A08。0.1.4 的实际安装打开、三状态截图及 UI 交互受桌面锁屏阻塞。
+**Not yet complete.** The required items currently stand at **14 PASS / 2 FAIL / 7 BLOCKED**. This covers the current version and the clearly listed historical evidence; the whole acceptance was not rerun. The known product gaps in A08/A18 are still FAIL; they were not smoothed over into passes because the NAS was not mounted this round. A15 depends on A08. The actual install and opening of 0.1.4, the three-state screenshots and the UI interactions are blocked by the locked desktop.
 
-## 这次完成的实现
+## What was implemented this time
 
-- 发布状态对账先只读核验目标的根身份、载荷身份、全部成员和 SHA-256。源暂时不可访问时仍能识别已发布完整目标并保留待清源状态；任何清源仍先验证两侧和源卷能力。
-- 处理发布前晚到的同名目标：拥有的原载荷仍在临时目录时可以确认未发布，再改名或取消；外来目标不覆盖、不合并。Coordinator 在后台对账并锁定重复按钮；已发布或状态不明时不允许改名遗失目标。
-- Trash 操作前持久化普通文件书签意图、原身份及完整哈希。系统返回位置或日志更新失败时保留恢复入口；不凭源路径消失认定删除成功。书签不获取隐式安全权限，不弹认证或挂载。
-- 已保存的 Trash 路径失效或被替物时，尝试书签定位原对象，仍核验身份、完整目录和哈希；替物不动。最后一个恢复条目的日志同步标记已恢复，避免留下空恢复映射。
-- 永久删除在隔离暂存后、unlink 前补充 owner、身份、哈希及身份复核。最终检查与 unlink 仍是独立系统操作，不宣称对任意恶意并发替换具备原子比较删除保证。
-- UI 布局文件未改：卡片同高160pt、12pt间距，标题18pt/两行，正文13pt、日期及状态12pt。0.1.3 的外观修复保留。字节对比只证明代码相同，不替代0.1.4运行截图。
+- Publish-state reconciliation first verifies, read-only, the target's root identity, payload identity, all members and SHA-256. When the source is temporarily not reachable, it can still recognize a complete published target and keep the source-cleanup-pending state; any source cleanup still verifies both sides and the source volume's capability first.
+- Handling a same-name target that shows up late, before publish: while the task's own original payload is still in the staging folder, it can confirm that nothing was published, then rename or cancel; a foreign target is neither overwritten nor merged. The Coordinator reconciles in the background and locks repeated buttons; when already published or the state is unclear, renaming is not allowed, so the target is not lost.
+- Before a Trash operation, the intent with a plain file bookmark, the original identity and the full hashes are persisted. If the system's returned location or the log update fails, a restore entry is kept; the delete is not judged successful just because the source path disappeared. The bookmark does not gain implicit security permissions and does not pop up authentication or a mount.
+- When the saved Trash path no longer works or has been replaced by something else, the bookmark is used to try to locate the original object, still verifying identity, the full folder and hashes; the replacement is left alone. The log for the last restore entry is marked restored at the same time, so no empty restore mapping is left behind.
+- Permanent delete adds an owner, identity, hash and identity re-check after quarantine staging and before unlink. The final check and unlink are still separate system operations; we do not claim an atomic compare-and-delete guarantee against arbitrary malicious concurrent replacement.
+- UI layout files unchanged: cards all 160pt high, 12pt spacing, title 18pt / two lines, body 13pt, date and status 12pt. The 0.1.3 appearance fixes are kept. A byte comparison only proves that the code is the same; it does not replace 0.1.4 run screenshots.
 
-## 已执行的验证
+## Verification done
 
-| 范围 | 结果与证据 |
+| Scope | Result and evidence |
 |---|---|
-| 当前 Swift 测试 | 100项、0失败；`evidence/resume-v014/tests-v3.log`。含29项新删除意图、11项既有删除恢复、12项队列测试。 |
-| 两次前序失败 | 首轮编译失败与95项中的1项夹具状态失败分别保留在`tests.log`、`tests-v2.log`。后者修正模拟崩溃快照，并增强在线源也不得清理的断言；集中13项及最终100项通过。 |
-| 真实进程退出恢复 | 当前release Probe在复制块、文件完成、发布后日志前、发布后、部分清源后退出99，新进程全部恢复；`evidence/process-v014.json`。 |
-| 发布后源离线/路径替物 | 3种场景实际退出99/新进程恢复；APFS目录换名用于模拟离线或替物，保留两端，原根恢复后才清源；`evidence/resume-v014/offline-publication-process.json`。这不是实际SMB断连。 |
-| 删除崩溃窗口 | 项目holding后端在移动后、返回路径前退出91，由另一真实进程读取先前持久书签恢复。没有调用系统Trash；`evidence/resume-v014/deletion-intent-final.json`。 |
-| 真实不同卷 | 内部APFS与256MiB隔离APFS镜像卷，约9MiB/四成员/空目录双向；独立hash、源清理、无P/P通过；`evidence/cross-v014.json`。完成后已卸载本项目镜像。 |
-| C不覆盖边界 | 13项，包括16独立进程竞争同名仅1赢家、晚到文件/目录/链接冲突、注入ENOTSUP无普通rename回退、rename成功后fsync报错；`evidence/resume-v014/smb-rename-contract-xaqqkb9o.json`。C层注入与Swift静态推导不能称为完整跨层fsync注入测试。 |
-| 独立审查 | `publication-review.md`、`deletion-review.md`。原书签P2已修复并由5项测试覆盖，未发现新增P0/P1；静态审查不是NAS/TCC验证。 |
-| 桌面 | CUA明确返回Mac is locked，已请求手动解锁；无0.1.4新截图，不复用旧图冒充；`evidence/resume-v014/ui-blocker.json`。 |
+| Current Swift tests | 100 items, 0 failures; `evidence/resume-v014/tests-v3.log`. Includes 29 new delete-intent tests, 11 existing restore-after-delete tests and 12 queue tests. |
+| Two earlier failures | The first-round compile failure and 1 fixture-state failure out of 95 items are kept in `tests.log` and `tests-v2.log` respectively. The latter fixed the simulated crash snapshot and strengthened the assertion that an online source must not be cleaned either; the focused 13 items and the final 100 items passed. |
+| Real process exit and resume | The current release Probe exited 99 at a copy chunk, at file completion, after publish before the log, after publish, and after partial source cleanup; the new process resumed all of them; `evidence/process-v014.json`. |
+| Source offline / path replaced after publish | 3 scenarios with actual exit 99 / resume in a new process; renaming an APFS folder is used to simulate offline or replacement; both sides are kept, and source cleanup only happens after the original root is back; `evidence/resume-v014/offline-publication-process.json`. This is not an actual SMB disconnect. |
+| Delete crash window | The project holding back end exited 91 after the move and before the path was returned; another real process read the bookmark persisted earlier and restored. The system Trash was not called; `evidence/resume-v014/deletion-intent-final.json`. |
+| Real different volumes | Internal APFS and a 256MiB isolated APFS image volume, about 9MiB / four members / empty folder in both directions; independent hash, source cleanup, no P/P passed; `evidence/cross-v014.json`. This project's image was unmounted afterwards. |
+| C no-overwrite boundary | 13 items, including 16 independent processes competing for the same name with only 1 winner, late-arriving file/folder/link conflicts, injected ENOTSUP with no plain-rename fallback, fsync error after a successful rename; `evidence/resume-v014/smb-rename-contract-xaqqkb9o.json`. C-layer injection plus static reasoning about the Swift code cannot be called a full cross-layer fsync injection test. |
+| Independent review | `publication-review.md`, `deletion-review.md`. The original bookmark P2 was fixed and is covered by 5 tests; no new P0/P1 found; a static review is not NAS/TCC verification. |
+| Desktop | CUA clearly returned Mac is locked; a manual unlock was requested; no new 0.1.4 screenshots, and old images are not reused in their place; `evidence/resume-v014/ui-blocker.json`. |
 
-所有破坏性用例仅在本项目新合成根内执行，没有真实模型推理验证，没有本轮NAS认证或写入，没有改全局系统权限。旧证据和旧产物保留。
+All destructive cases ran only inside this project's new synthetic root; there was no real model inference verification, no NAS authentication or writing this round, and no change to global system permissions. Old evidence and old outputs are kept.
 
-## 逐项状态
+## Item-by-item status
 
-编号 | 状态 | 实际范围与剩余问题 | 证据（相对evidence/）
+ID | Status | Actual scope and remaining issues | Evidence (relative to evidence/)
 ---|---|---|---
-A01 | BLOCKED | Apple Silicon release构建及签名通过；0.1.4实际安装打开和截图受锁屏阻塞。 | `resume-v014/build.log`、`resume-v014/ui-blocker.json`
-A02 | BLOCKED | 本轮没有SMB挂载；不能复验配置/再次打开/重连。根身份与错误路径测试通过不能替代真实共享。 | `resume-v014/tests-v3.log`、`resume-v014/ui-blocker.json`
-A03 | PASS | 实际小型合成GGUF/五分片/MLX/普通包扫描，成员与附属文件清单通过；不验证推理。 | `resume-v014/tests-v3.log`
-A04 | PASS | 实际最小有效头部的缺片/头不一致/索引缺失与越界阻止移动。 | `resume-v014/tests-v3.log`
-A05 | BLOCKED | 统一卡片和字体布局源文件与0.1.3相同，旧版三尺寸/长名/详情实拍保留原身份；0.1.4三状态截图尚未取得。 | `resume-v014/ui-source-scope.json`、`resume-v014/ui-blocker.json`、`ui-appearance-0.1.3/screenshots.json`
-A06 | BLOCKED | 0.1.4后端整包双向与队列入口测试通过，但真实UI目录包/五分片双向拖拽仍因锁屏未执行。 | `resume-v014/tests-v3.log`、`resume-v014/ui-blocker.json`
-A07 | PASS | 当前release Probe在内部APFS和独立APFS磁盘镜像卷间真实双向复制/校验/发布/清源；哈希、空目录、无重复嵌套通过。 | `cross-v014.json`、`resume-v014/tests-v3.log`
-A08 | FAIL | 真实my-nas SMB的RENAME_EXCL不支持问题未修复；当前无SMB挂载、无新增NAS测试。新C边界回归和接口调查不替代NAS搬运。 | `smb-safety-v2.json`、`resume-v014/SMB_INTERFACE_BOUNDARY.md`、`resume-v014/smb-rename-contract-xaqqkb9o.json`
-A09 | PASS | 空间不足、注入I/O、实际文件权限失败；逐项核对源和目标状态。 | `resume-v014/tests-v3.log`
-A10 | PASS | 同长度内容损坏经SHA发现，未发布目标且源完整。 | `resume-v014/tests-v3.log`
-A11 | PASS | 源修改、替换、额外文件以及清理重试中的变化均拒绝危险操作。 | `resume-v014/tests-v3.log`
-A12 | PASS | 预有/发布前晚到同名目标保持不变；新异步Coordinator改名/取消入口通过。16进程同名发布仅一赢家，15个失败源保留。 | `resume-v014/tests-v3.log`、`resume-v014/smb-rename-contract-xaqqkb9o.json`、`resume-v014/publication-review.md`
-A13 | PASS | 当前引擎暂停/复用/损坏暂存测试与复制中真实Probe退出/重启通过；本版GUI暂停交互未复验，历史0.1.1 UI证据保留。 | `resume-v014/tests-v3.log`、`process-v014.json`
-A14 | PASS | 当前暂存取消、离线/排队/重复按钮恢复和发布后取消对账测试通过；真实SMB离线取消沿用0.1.0历史记录，不宣称本轮网络测试。 | `resume-v014/tests-v3.log`
-A15 | BLOCKED | 实际SMB传输中断连依赖A08。新增APFS目录换名模拟源离线/原路径替物/目标替物通过，但没有真实断网或重挂验收。 | `resume-v014/offline-publication-process.json`、`resume-v014/tests-v3.log`
-A16 | PASS | release Probe发布后日志前退出99，新进程证明目标完整后只标待清源；源离线仍可只读对账，日志失败不开始清源。 | `process-v014.json`、`resume-v014/offline-publication-process.json`、`resume-v014/tests-v3.log`
-A17 | PASS | 部分源已清理后退出/恢复、目标损坏/源替换与失败重试通过；完整目标保留。 | `process-v014.json`、`resume-v014/tests-v3.log`
-A18 | FAIL | NAS永久删除能力失败未解决，App系统Trash直接恢复仍未通过。29项新intent测试+11项恢复测试及双进程退出91恢复仅证明项目holding后端；不冒称TCC已解决。 | `resume-v014/deletion-intent-final.json`、`resume-v014/deletion-review.md`、`smb-safety-v2.json`
-A19 | PASS | 中文/空格路径、重叠根、外链接、共享缓存和索引越界阻止危险操作。 | `resume-v014/tests-v3.log`、`cross-v014.json`
-A20 | PASS | 大小、日期、容量和搜索扫描逻辑回归通过；不把逻辑大小或缓存吞吐当物理释放/设备带宽。 | `resume-v014/tests-v3.log`
-A21 | BLOCKED | 512MiB真实APFS顺序I/O、基础复制/应用复制/校验/RSS已记录；306卡夹具已准备，当前UI搜索/详情/暂停/滚动未验证。 | `performance-v014.json`、`resume-v014/ui-blocker.json`
-A22 | PASS | 当前100项测试含持久配置/队列状态/重启保护，五阶段实际Probe退出重启与新删除双进程恢复通过。GUI实际强退沿用历史证据，非本版重跑。 | `resume-v014/tests-v3.log`、`process-v014.json`、`resume-v014/offline-publication-process.json`、`resume-v014/deletion-intent-final.json`
-A23 | BLOCKED | App/安装ZIP/源码/脚本/逐项报告可交付，归档和干净构建复核另记；0.1.4真实运行三状态截图与安装打开仍缺。 | `resume-v014/ui-blocker.json`
-B01 | NOT TESTED | 无真实10GbE链路实测 | 
-B02 | NOT TESTED | 无真实雷电链路/卷实测 | 
-B03 | NOT TESTED | NFS及其他挂载协议未测试 | 
+A01 | BLOCKED | Apple Silicon release build and signing passed; the actual 0.1.4 install, opening and screenshots are blocked by the locked screen. | `resume-v014/build.log`, `resume-v014/ui-blocker.json`
+A02 | BLOCKED | No SMB mount this round; configuration / reopening / reconnect cannot be re-verified. Passing root identity and error path tests cannot replace a real share. | `resume-v014/tests-v3.log`, `resume-v014/ui-blocker.json`
+A03 | PASS | Actual scan of small synthetic GGUF / five shards / MLX / plain packages; member and accompanying file lists passed; inference not verified. | `resume-v014/tests-v3.log`
+A04 | PASS | With actual minimal valid headers, missing shard / header mismatch / missing and out-of-range index block the move. | `resume-v014/tests-v3.log`
+A05 | BLOCKED | The source files for the uniform card and font layout are the same as in 0.1.3; the old-version captures at three sizes / long name / details keep their original identity; the 0.1.4 three-state screenshots have not been taken yet. | `resume-v014/ui-source-scope.json`, `resume-v014/ui-blocker.json`, `ui-appearance-0.1.3/screenshots.json`
+A06 | BLOCKED | 0.1.4 back-end whole-package two-way and queue entry tests passed, but the real UI drag of a folder package / five shards in both directions has still not been run because of the locked screen. | `resume-v014/tests-v3.log`, `resume-v014/ui-blocker.json`
+A07 | PASS | The current release Probe really copied/verified/published/cleaned up the source in both directions between internal APFS and a separate APFS disk image volume; hashes, empty folders, no duplicate nesting passed. | `cross-v014.json`, `resume-v014/tests-v3.log`
+A08 | FAIL | The RENAME_EXCL not-supported problem on the real my-nas SMB is not fixed; currently no SMB mount, no new NAS tests. The new C boundary regression and interface research do not replace NAS moves. | `smb-safety-v2.json`, `resume-v014/SMB_INTERFACE_BOUNDARY.md`, `resume-v014/smb-rename-contract-xaqqkb9o.json`
+A09 | PASS | Insufficient space, injected I/O, actual file permission failures; source and target states checked item by item. | `resume-v014/tests-v3.log`
+A10 | PASS | Same-length content corruption found by SHA; the target was not published and the source is intact. | `resume-v014/tests-v3.log`
+A11 | PASS | Source modification, replacement, extra files and changes during a cleanup retry all refuse dangerous operations. | `resume-v014/tests-v3.log`
+A12 | PASS | A pre-existing same-name target, or one arriving late before publish, stays unchanged; the new async Coordinator rename/cancel entry passed. 16 processes publishing the same name: only one winner, the 15 failed sources are kept. | `resume-v014/tests-v3.log`, `resume-v014/smb-rename-contract-xaqqkb9o.json`, `resume-v014/publication-review.md`
+A13 | PASS | Current engine pause / reuse / corrupted staging tests and real Probe exit/restart during copy passed; the GUI pause interaction was not re-verified in this version; the historical 0.1.1 UI evidence is kept. | `resume-v014/tests-v3.log`, `process-v014.json`
+A14 | PASS | Current tests for staging cancel, offline/queued/repeated-button resume and cancel reconciliation after publish passed; real SMB offline cancel reuses the 0.1.0 historical record; no network test is claimed for this round. | `resume-v014/tests-v3.log`
+A15 | BLOCKED | Disconnect during an actual SMB transfer depends on A08. New APFS folder-rename simulations of source offline / original path replaced / target replaced passed, but there was no acceptance with a real network loss or remount. | `resume-v014/offline-publication-process.json`, `resume-v014/tests-v3.log`
+A16 | PASS | The release Probe exited 99 after publish and before the log; after the new process proved the target complete, it only marked source cleanup pending; with the source offline, read-only reconciliation still works, and a log failure does not start source cleanup. | `process-v014.json`, `resume-v014/offline-publication-process.json`, `resume-v014/tests-v3.log`
+A17 | PASS | Exit/resume after part of the source was cleaned up, target corruption / source replacement and failure retry passed; the complete target is kept. | `process-v014.json`, `resume-v014/tests-v3.log`
+A18 | FAIL | The NAS permanent delete capability failure is unsolved; direct restore from the system Trash by the app still has not passed. 29 new intent tests + 11 restore tests and the two-process exit-91 restore only prove the project holding back end; we do not pretend that TCC is solved. | `resume-v014/deletion-intent-final.json`, `resume-v014/deletion-review.md`, `smb-safety-v2.json`
+A19 | PASS | Chinese/space paths, overlapping roots, links pointing outside, shared caches and an out-of-range index block dangerous operations. | `resume-v014/tests-v3.log`, `cross-v014.json`
+A20 | PASS | Regression of size, date, capacity and search scan logic passed; logical size or cached throughput is not treated as physically freed space / device bandwidth. | `resume-v014/tests-v3.log`
+A21 | BLOCKED | 512MiB real APFS sequential I/O, baseline copy / app copy / verification / RSS recorded; the 306-card fixture is ready; current UI search/details/pause/scrolling not verified. | `performance-v014.json`, `resume-v014/ui-blocker.json`
+A22 | PASS | The current 100 tests include persisted configuration / queue state / restart protection; actual Probe exit and restart at five stages and the new two-process delete restore passed. Actual GUI force-quit reuses historical evidence, not rerun in this version. | `resume-v014/tests-v3.log`, `process-v014.json`, `resume-v014/offline-publication-process.json`, `resume-v014/deletion-intent-final.json`
+A23 | BLOCKED | App / install ZIP / source / scripts / item-by-item report can be delivered; archive and clean-build re-checks are recorded separately; the 0.1.4 real-run three-state screenshots and install-and-open are still missing. | `resume-v014/ui-blocker.json`
+B01 | NOT TESTED | No measurement on a real 10GbE link | 
+B02 | NOT TESTED | No measurement on a real Thunderbolt link/volume | 
+B03 | NOT TESTED | NFS and other mount protocols not tested | 
 
-## 性能与环境
+## Performance and environment
 
-Apple Silicon，macOS27.2（26B5091g），Swift6.4、Xcode27.1、macOS27.0 SDK；目标macOS14+，14系统未实测。无第三方包；依赖锁定在`Dependency.lock.json`。
+Apple Silicon, macOS27.2 (26B5091g), Swift6.4, Xcode27.1, macOS27.0 SDK; target macOS14+, not measured on a macOS 14 system. No third-party packages; dependencies are locked in `Dependency.lock.json`.
 
-512MiB合成文件，内部APFS两目录、文件缓存已热：基础复制+fsync 0.097s；基础复制+SHA+fsync 0.277s；应用复制+源hash 0.257s；全部独立校验 1.073s；总墙钟 1.350s；Probe峰值RSS 16.1MiB。应用复制比不做hash的基线慢约2.65倍，与含hash的基线相近（0.93倍）。额外时间主要是必须的多阶段内容复验；单一大小样本不能证明所有规模的内存规律。未执行本版GUI响应测试，不把这些缓存结果称为物理盘、SMB、万兆或雷电带宽。
+512MiB synthetic file, two folders on internal APFS, file cache already warm: baseline copy+fsync 0.097s; baseline copy+SHA+fsync 0.277s; app copy+source hash 0.257s; all independent verification 1.073s; total wall clock 1.350s; Probe peak RSS 16.1MiB. The app copy is about 2.65 times slower than the baseline without hashing, and close to the baseline with hashing (0.93 times). The extra time is mainly the required multi-stage content re-verification; a sample at a single size cannot prove how memory behaves at every scale. This version's GUI response test was not run; these cached results are not called physical disk, SMB, 10GbE or Thunderbolt bandwidth.
 
-## 阻塞与最小接续条件
+## Blockers and minimum conditions to continue
 
-1. **A08、A15、A18 NAS部分**：当前系统SMB挂载不提供已验证的不覆盖目录发布/安全隔离原语。此前真实文件与目录`RENAME_EXCL`均errno45。新增官方接口核对仍未找到应用可用的安全后备；不能使用预检查+普通rename。完整边界与固定源码证据在`evidence/resume-v014/SMB_INTERFACE_BOUNDARY.md`。单纯重新登录不能修复它。要继续原系统挂载方案，需要可调用且有明确不覆盖语义的系统接口；改为独立SMB客户端则须先明确传输/认证/身份合同的范围变更，不能假定可复用系统秘密。安全路径证明后再在授权隔离共享验证双向、竞争、断连及删除。
-2. **A18系统Trash直接恢复**：书签意图和本地holding恢复已实现并验证，但本机真实Trash/TCC仍未通过。待可用桌面，仅使用新合成夹具验证；权限拒绝必须保留记录并如实报告，不改全局安全设置。Finder放回不算应用直接恢复成功。
-3. **A01/A05/A06/A21/A23**：手动解锁并保持桌面可用即可继续当前安装版的打开、三状态截图、目录包/五分片双向拖拽、306卡与大文件交互。无需为这些本地测试登录NAS。新夹具为`.test-data/ui-v014`，尚未在UI选择；先在旧实例配置这两个项目目录后退出，以避免旧离线SMB配置自动触发系统重连。
-4. **A02**：只有具备当前真实SMB挂载后才能复验配置与重连；目前未要求反复登录，先解决上述安全兼容性。
+1. **A08, A15, the NAS part of A18**: the current system SMB mount does not provide a verified no-overwrite folder publish / safe quarantine primitive. Earlier, `RENAME_EXCL` on real files and folders both gave errno45. A new check of the official interfaces still found no safe fallback the app can use; pre-check + plain rename cannot be used. The full boundary and pinned source evidence are in `evidence/resume-v014/SMB_INTERFACE_BOUNDARY.md`. Simply logging in again cannot fix it. To continue with the original system mount approach, a callable system interface with clear no-overwrite semantics is needed; switching to a standalone SMB client first needs the scope change of the transport/authentication/identity contract to be made clear, and it cannot assume that system secrets can be reused. After the safe path is proven, verify two-way, competition, disconnect and delete on an authorized isolated share.
+2. **A18 direct restore from the system Trash**: bookmark intent and local holding restore are implemented and verified, but the real Trash/TCC on this Mac still has not passed. Once a desktop is available, verify only with new synthetic fixtures; a permission refusal must be recorded and reported honestly, and global security settings are not changed. Finder's Put Back does not count as a successful direct restore by the app.
+3. **A01/A05/A06/A21/A23**: unlocking manually and keeping the desktop available is enough to continue with opening the current installed build, the three-state screenshots, the two-way drag of a folder package / five shards, and the 306-card and large-file interactions. No NAS login is needed for these local tests. The new fixture is `.test-data/ui-v014`, not yet selected in the UI; first set these two project folders in the old instance and then quit, so that the old offline SMB configuration does not trigger a system reconnect automatically.
+4. **A02**: configuration and reconnect can only be re-verified once there is a current real SMB mount; for now repeated logins are not requested, and the safety compatibility above comes first.
 
-## 产物与最短使用步骤
+## Outputs and shortest steps to use
 
-- `.app`：`dist/ModelShelf.app`。
-- 安装ZIP：`dist/ModelShelf-0.1.4-arm64.zip`；源码ZIP：`dist/ModelShelf-0.1.4-source.zip`。
-- 源码构建：`./scripts/build-macos.sh`；测试：`MODELSHELF_TEST_LOG=evidence/new-test.log ./scripts/test.sh`。
-- 完整归档核验：`dist/DELIVERY_CHECK.json`。当前版本安装ZIP解压、源码SHA、arm64/ad-hoc签名及17.12秒独立干净构建均PASS，见`evidence/delivery-verification-recovery-014.json`。随后文档/证据更新不改变18个构建输入；最终源码全文件校验见`dist/DELIVERY_CHECK.json`。
-- 本版截图：尚无。保留的0.1.3主界面/最小/放大/成员详情在`evidence/ui-appearance-0.1.3/`；旧0.1.1传输中图保持原身份。
+- `.app`: `dist/ModelShelf.app`.
+- Install ZIP: `dist/ModelShelf-0.1.4-arm64.zip`; source ZIP: `dist/ModelShelf-0.1.4-source.zip`.
+- Build from source: `./scripts/build-macos.sh`; test: `MODELSHELF_TEST_LOG=evidence/new-test.log ./scripts/test.sh`.
+- Full archive verification: `dist/DELIVERY_CHECK.json`. For the current version, install ZIP unpack, source SHA, arm64/ad-hoc signature and a 17.12-second independent clean build all PASS; see `evidence/delivery-verification-recovery-014.json`. Later documentation/evidence updates do not change the 18 build inputs; for the final all-file source verification, see `dist/DELIVERY_CHECK.json`.
+- Screenshots for this version: none yet. The kept 0.1.3 main window / minimum / enlarged / member details captures are in `evidence/ui-appearance-0.1.3/`; the old 0.1.1 in-transfer images keep their original identity.
 
-安装时解压安装ZIP，双击ModelShelf.app；选择两侧库，先核对成员详情，再拖整张卡。此开发验收版在已知不支持安全改名的SMB卷上会拒绝搬运。仅ad-hoc签名，未Developer ID签名/公证，不要求购买或关闭系统保护。0.1.3产物备份在`dist/releases/0.1.3/`，旧ZIP不覆盖。当前0.1.4尚未实际打开，不把编译成功当作完整交付。
+To install, unpack the install ZIP and double-click ModelShelf.app; choose the libraries on both sides, check the member details first, then drag the whole card. This development acceptance build refuses to move on SMB volumes known not to support safe rename. Only ad-hoc signed, not Developer ID signed/notarized; nothing needs to be bought, and system protection does not need to be turned off. The 0.1.3 output backup is in `dist/releases/0.1.3/`; the old ZIP is not overwritten. The current 0.1.4 has not actually been opened yet; a successful compile is not treated as a full delivery.

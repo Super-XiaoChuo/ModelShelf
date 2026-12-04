@@ -1,194 +1,194 @@
-# 当前：0.10.2 不再比较保存下来的设备号（含评审修改） · 2026-12-04
+# Current: 0.10.2 no longer compares saved device numbers (including review changes) · 2026-12-04
 
-规则：设备号只在一次挂载内有效，保存下来的东西（配置、任务、删除记录、缓存）一律不比设备号。库的身份由 `LibraryRoot.identifies` 判断（本机卷 UUID、SMB 共享地址、挂载点、类型、文件夹编号）；库里的文件比编号、类型、大小、修改时间（`Stamp.sameFile`/`sameIdentity` 不含设备号，`ignoreDevice` 参数已删）。这条规则成立靠扫描器：`Scanner.scan` 的 `collect` 和 `inspect` 的 `walk` 用同一次读到的设备号，不认库里挂载的别的卷。只有同一时刻读到的两个 stamp 才可以比设备号（`validatePair`、InUse 的 `lsof` 对照，后者只用本次运行扫描到的包）。不要再把设备号加回比较里。
+Rule: a device number is valid only within one mount; saved things (configuration, tasks, delete records, caches) never compare device numbers. A library's identity is decided by `LibraryRoot.identifies` (local volume UUID, SMB share address, mount point, type, folder number); files in a library compare number, type, size and modification time (`Stamp.sameFile`/`sameIdentity` do not include the device number; the `ignoreDevice` parameter has been removed). This rule holds because of the scanner: `collect` in `Scanner.scan` and `walk` in `inspect` use the device number read in the same pass, and do not accept other volumes mounted inside the library. Only two stamps read at the same moment may compare device numbers (`validatePair`, and the `lsof` comparison in InUse, which uses only packages scanned in the current run). Do not add the device number back into comparisons.
 
-- 外接磁盘的节点名（`/dev/diskNsM`）也是接上时分配的：有 UUID 时一个节点名可以换成另一个，换成别的来源（如 SMB 地址）仍不认（`InterruptedMemberRecoveryTests` 的 A15 测试守着这一点）。没有 UUID 的旧记录仍比节点名。只在记录缺 UUID 时回写配置。
-- 正在使用：`InUseScanner.keys(of:device:)` 用库根此刻的设备号加 inode；Coordinator 的 `usageDevices` 与 `usage` 同一次读出，`usersNow` 现读。
-- `SafeRoot.removeOwnedTree` 遇到设备号与所在目录不同的（挂载点）就停下保留；`Scanner.shape` 不读挂载进来的卷。
-- 测试：`RenumberedDiskTests` 12 项：库身份、外接盘换节点名、`Stamp ==`；四个阶段中断后所有设备号改变再继续（两种校验模式、有无 UUID）；删除记录恢复；正在使用（`tail -f` 占用、包里的设备号是旧的）；用 `hdiutil` 挂载磁盘映像到库里和任务临时目录里。把设备号加回 `sameFile` 和 InUse 时 4 项失败（已确认）。
-- 独立评审：没有发现数据安全漏洞；提出的外接盘节点名、InUse 仍用保存的设备号、`Stamp ==`、注释与代码不符、递归删除可能进入挂载点、配置每次重启都回写，均已处理。接受的：没有 UUID 的旧记录只比类型、来源、挂载点和 inode（一次性迁移，内容仍有 SHA-256 把关）；废纸篓恢复时比对的是废纸篓里的文件（有 SHA-256 和跨卷改名失败兜底）。
+- The node name of an external disk (`/dev/diskNsM`) is also assigned when the disk is attached: with a UUID, one node name may change to another, but a change to a different source (such as an SMB address) is still not accepted (the A15 test in `InterruptedMemberRecoveryTests` guards this). Old records without a UUID still compare the node name. The configuration is written back only when a record lacks a UUID.
+- In use: `InUseScanner.keys(of:device:)` uses the library root's current device number plus the inode; the Coordinator's `usageDevices` and `usage` are read in the same pass, and `usersNow` is read fresh.
+- `SafeRoot.removeOwnedTree` stops and keeps anything whose device number differs from that of its parent folder (a mount point); `Scanner.shape` does not read volumes mounted inside.
+- Tests: `RenumberedDiskTests`, 12 items: library identity, external disk changing node name, `Stamp ==`; interruption at each of four stages, then all device numbers change, then continue (both verification modes, with and without UUID); restore from delete records; in use (held by `tail -f`, the device numbers in the package are old); mounting a disk image with `hdiutil` inside the library and inside a task's staging folder. With the device number added back to `sameFile` and InUse, 4 items fail (confirmed).
+- Independent review: no data safety hole found; the points raised (external disk node name, InUse still using the saved device number, `Stamp ==`, comments not matching the code, recursive delete possibly entering a mount point, configuration written back on every restart) have all been handled. Accepted: old records without a UUID compare only type, source, mount point and inode (a one-time migration; content is still guarded by SHA-256); a restore from the Trash compares the files in the Trash (with SHA-256 and the cross-volume rename failure as a fallback).
 
-以下为旧版本的检查点。
+Below are checkpoints of older versions.
 
-# 当前：0.10.1 本机磁盘换了设备号 · 2026-12-04
+# Current: 0.10.1 the local disk got a new device number · 2026-12-04
 
-用户升级到 macOS 27.2 后打开应用，Mac 一栏变灰，显示「未连接或库身份已变化」。保存的库和现在的文件夹相比，只有设备号变了（同一个 `/dev/disk3s5`、挂载点、文件夹编号）：macOS 开机挂载时分配设备号，系统更新后会变。
+After the user upgraded to macOS 27.2 and opened the app, the Mac column turned grey and showed "Not connected, or the library identity has changed". Comparing the saved library with the current folder, only the device number had changed (same `/dev/disk3s5`, mount point and folder number): macOS assigns device numbers when it mounts at startup, and they change after a system update.
 
-- 修复：`VolumeInfo.uuid`（`ms_volume_uuid`，`fgetattrlist` 读 `ATTR_VOL_UUID`，SMB 不读）；`LibraryRoot.identifies` 统一 `openVerified` 和 `canRebind` 的判断：本机磁盘有 UUID 时比 UUID，旧记录没有 UUID 时不比设备号；`LibraryRoot.current()`；Coordinator 扫描成功后 `adoptIdentity` 把现在的设备号和 UUID 存回配置，库 id 不变。
-- 测试：`RenumberedDiskTests`（UUID 记录、换号仍认、UUID 不同不认、应用启动后上线并存回）。
-- 没改：任务里记着的文件 stamp 仍比设备号（`Transfer.swift` 里 `ignoreDevice: job.source.isSMB` 等）。重启前没做完的本机任务，重启后设备号变了会停在「源变化」等状态，不删文件。要改的话应在核对过库 UUID 后对这些比较忽略设备号，需要单独评审。（0.10.2 已解决，见上。）
+- Fix: `VolumeInfo.uuid` (`ms_volume_uuid`, `fgetattrlist` reads `ATTR_VOL_UUID`, not read for SMB); `LibraryRoot.identifies` unifies the checks of `openVerified` and `canRebind`: a local disk with a UUID compares the UUID, and old records without a UUID do not compare the device number; `LibraryRoot.current()`; after a successful scan, the Coordinator's `adoptIdentity` saves the current device number and UUID back to the configuration, and the library id stays the same.
+- Tests: `RenumberedDiskTests` (UUID record, still accepted after the number changes, not accepted when the UUID differs, comes online after app launch and is saved back).
+- Not changed: file stamps recorded in tasks still compare the device number (`ignoreDevice: job.source.isSMB` etc. in `Transfer.swift`). A local task not finished before a restart will, if the device number changed after the restart, stop in states such as "source changed", and will not delete files. To change this, these comparisons should ignore the device number after the library UUID has been checked; that needs a separate review. (Solved in 0.10.2, see above.)
 
-# 当前：0.10.0 NAS 副本保留与升级建议 · 2026-11-28
+# Current: 0.10.0 keeping NAS copies and upgrade advice · 2026-11-28
 
-范围见 `PROJECT_SPEC.md`，逐项状态见 `ACCEPTANCE.md`，本轮改动见 `../CHANGELOG.md`，设计、规则和评审见 `UPDATES_AND_COPIES.md`。
+Scope is in `PROJECT_SPEC.md`, per-item status in `ACCEPTANCE.md`, this round's changes in `../CHANGELOG.md`, and design, rules and review in `UPDATES_AND_COPIES.md`.
 
-- 保留副本：任务字段 `keptSource`/`keptStamps`/`keptRecorded`/`release`（`ModelShelfCore/Models.swift`）；引擎 `keepSource`、`cancelRelease`（`Transfer.swift`）；记录 `KeptCopy`（`ModelShelfCore/Copies.swift`，存 `copies.json`）；Coordinator 的 `keepsNASCopy`、`releaseJob`、`twin`/`staleCopy`、`recheckCopy`、`deleteNASCopies`、`pruneCopies`。释放任务一定先读一遍 NAS 上的那份，不要改回只看大小和时间。
-- 更新检查：`ModelShelfDesktop/HuggingFace.swift`（本地下载记录、名字解析、HF 客户端）、`UpdateCheck.swift`（识别、比对、建议规则、下载命令）、`UpdateService.swift`（定时、合并结果、设置来源）、`UsageLog.swift`（`usage.json`，含采样日）、`Hardware.swift`。界面 `Sources/ModelShelf/UpdatesView.swift`。文件夹名不能发出去（`HFLocal.candidates` 只用模型卡里的名字）。
-- 测试：`CopiesTests`（真实文件的保留、释放、损坏、取消、改名、崩溃恢复、核对两边）、`UpdateTests`（HF 回答用表格模拟）、`ControlIntegrationTests` 末尾两项。
-- 端到端：打包后的应用用独立配置目录，`ensure` 取回后 NAS 上的文件保留、`copies.json` 有记录；`advice` 关闭时回 `updates_off`（退出码 5）；打开后用公开仓库 `openai-community/gpt2` 作为手动来源真实请求了一次 huggingface.co，解析和建议正常。
-- 没做：界面（更新窗口、设置两节、卡片标记、NAS 一栏的重复按钮、详情里的按钮）没有在屏幕上看过（会占用用户屏幕）；释放和删除重复没有在真实 NAS 上跑；对用户自己的模型没有联网检查过（要用户自己打开）。
+- Kept copies: task fields `keptSource`/`keptStamps`/`keptRecorded`/`release` (`ModelShelfCore/Models.swift`); engine `keepSource`, `cancelRelease` (`Transfer.swift`); record `KeptCopy` (`ModelShelfCore/Copies.swift`, stored in `copies.json`); the Coordinator's `keepsNASCopy`, `releaseJob`, `twin`/`staleCopy`, `recheckCopy`, `deleteNASCopies`, `pruneCopies`. A release task must always read the copy on the NAS once first; do not change it back to looking only at size and time.
+- Update check: `ModelShelfDesktop/HuggingFace.swift` (local download records, name parsing, HF client), `UpdateCheck.swift` (recognition, comparison, advice rules, download commands), `UpdateService.swift` (scheduling, merging results, setting sources), `UsageLog.swift` (`usage.json`, including sampling days), `Hardware.swift`. UI: `Sources/ModelShelf/UpdatesView.swift`. Folder names must not be sent out (`HFLocal.candidates` uses only the names in the model card).
+- Tests: `CopiesTests` (keep, release, corruption, cancel, rename, crash recovery and checking both sides, on real files), `UpdateTests` (HF answers simulated with tables), the last two items of `ControlIntegrationTests`.
+- End to end: the packaged app with a separate configuration folder; after `ensure` brings a model back, the files on the NAS are kept and `copies.json` has a record; with `advice` off it returns `updates_off` (exit code 5); with it on, one real request was made to huggingface.co using the public repository `openai-community/gpt2` as a manual source, and parsing and advice were normal.
+- Not done: the UI (updates window, two Settings sections, card marks, the duplicates button in the NAS column, the buttons in details) has not been looked at on screen (it would take over the user's screen); release and deleting duplicates have not run on the real NAS; no online check has been done for the user's own models (the user has to turn it on themselves).
 
-以下为旧版本的检查点。
+Below are checkpoints of older versions.
 
-# 当前：0.9.0 AI 工具接口 · 2026-11-28
+# Current: 0.9.0 AI tool interface · 2026-11-28
 
-范围和规范见 `PROJECT_SPEC.md`，逐项状态见 `ACCEPTANCE.md`，本轮改动见 `../CHANGELOG.md`，接口设计与验证见 `AI_INTEGRATION.md`。
+Scope and specification are in `PROJECT_SPEC.md`, per-item status in `ACCEPTANCE.md`, this round's changes in `../CHANGELOG.md`, and interface design and verification in `AI_INTEGRATION.md`.
 
-0.9.0 让 Claude Code 等 AI 工具通过本机 socket 使用 ModelShelf：`modelshelf` 命令（`Contents/Helpers/modelshelf`）、MCP 服务（`modelshelf mcp`）、Claude Code 插件（`integrations/claude-code/`，应用内 `Contents/Resources/ClaudeCode` 带一份 marketplace）。代码：`Sources/ModelShelfControl`（协议、socket、路径比较）、`Sources/ModelShelfDesktop/Control*.swift` 和 `ModelLocator.swift`、`Sources/ModelShelfCLIKit`、`Sources/ModelShelf/ApprovalPanels.swift`。
+0.9.0 lets AI tools such as Claude Code use ModelShelf through a local socket: the `modelshelf` command (`Contents/Helpers/modelshelf`), an MCP server (`modelshelf mcp`), and a Claude Code plugin (`integrations/claude-code/`; the app carries a marketplace in `Contents/Resources/ClaudeCode`). Code: `Sources/ModelShelfControl` (protocol, socket, path comparison), `Sources/ModelShelfDesktop/Control*.swift` and `ModelLocator.swift`, `Sources/ModelShelfCLIKit`, `Sources/ModelShelf/ApprovalPanels.swift`.
 
-- 测试要用 `scripts/test.sh`；直接 `swift test` 找不到 XCTest。
-- 端到端：测试库放在 `.test-data/` 下（放 `/tmp` 会因为链接被拒，应用弹“无法启动”）；`MODELSHELF_STATE=<测试配置目录> dist/ModelShelf.app/Contents/Helpers/modelshelf …` 会用 `open -n` 在后台启动一个独立实例，不影响正在用的应用。用完 `pkill -f <测试配置目录>`。
-- 真实 Claude Code：`claude -p … --plugin-dir integrations/claude-code`，钩子日志用 `--debug hooks`，写在 `~/.claude/debug/`。
-- 改 ControlServer 时保留 `testClientsThatHangUpDoNotHurt`：只连接不发请求的客户端曾让应用因 SIGPIPE 退出。
-- 没做：确认面板在真实屏幕上的检查、AI 取回在真实 NAS 上的单独回归、插件装进用户自己的 Claude Code（等用户决定）。
+- Run tests with `scripts/test.sh`; a plain `swift test` cannot find XCTest.
+- End to end: put test libraries under `.test-data/` (in `/tmp` they are rejected because of the link, and the app pops up "cannot start"); `MODELSHELF_STATE=<test config folder> dist/ModelShelf.app/Contents/Helpers/modelshelf …` starts a separate instance in the background with `open -n`, without affecting the app in use. When done, `pkill -f <test config folder>`.
+- Real Claude Code: `claude -p … --plugin-dir integrations/claude-code`; for hook logs use `--debug hooks`, written to `~/.claude/debug/`.
+- When changing ControlServer, keep `testClientsThatHangUpDoNotHurt`: a client that only connected without sending a request once made the app exit with SIGPIPE.
+- Not done: checking the confirmation panels on a real screen, a separate regression of AI bring-back on the real NAS, installing the plugin into the user's own Claude Code (waiting for the user to decide).
 
-以下为旧版本的检查点。
+Below are checkpoints of older versions.
 
-# 0.8.11 已完成必需验收 · 2026-11-25
+# 0.8.11 required acceptance completed · 2026-11-25
 
-范围和规范见 `PROJECT_SPEC.md`，逐项状态见 `ACCEPTANCE.md`，本轮改动见 `../CHANGELOG.md`。
+Scope and specification are in `PROJECT_SPEC.md`, per-item status in `ACCEPTANCE.md`, and this round's changes in `../CHANGELOG.md`.
 
-A01–A23 全部 PASS（B01–B03 按约定不做）。0.4.0 把界面换成用户选定的“模块架”：上层 Mac、下层 NAS，每个模型包是一块带封面图案的模块，拖到另一层即移动；设置里可选底色。界面代码在 `Sources/ModelShelf/ShelfViews.swift`（模块、封面、层板、底色），传输引擎未改。方案预览页是用户选型时看的网页示意，不在仓库里。
+A01–A23 all PASS (B01–B03 not done, as agreed). 0.4.0 changed the UI to the "module shelf" the user chose: Mac on the upper shelf, NAS on the lower shelf, each model package is a module with a cover pattern, and dragging it to the other shelf moves it; the background color can be chosen in Settings. The UI code is in `Sources/ModelShelf/ShelfViews.swift` (modules, covers, shelf boards, backgrounds); the transfer engine is unchanged. The design preview pages were web mock-ups the user looked at when choosing, and are not in the repository.
 
-真实 NAS 的测试只在 SSD 共享的 `ModelShelf-Synthetic-…` 目录里做，不要在 HDD 共享操作；测试目录用完要删（删共享顶层目录需要用户在场确认）。界面验收和引擎回归的做法同 0.3.1 一节。
+Real NAS tests are done only in the `ModelShelf-Synthetic-…` folder on the SSD share; do not operate on the HDD share; test folders must be deleted after use (deleting a top-level folder of the share needs the user present to confirm). UI acceptance and engine regression are done as in the 0.3.1 section.
 
-已知限制：
+Known limits:
 
-1. 有线或万兆链路没测（B01）。
-2. 只有 ad-hoc 签名，没有 Developer ID 和公证；macOS 14 没有实测。
-3. 服务器端直接改坏文件的场景做不了。
-4. 应用不能直接从系统废纸篓恢复，由用户在访达里放回。
-5. 新界面上没有重做的界面项（同名冲突改名、界面取消、换挂载点、假目录、Mac 侧删除）沿用 0.3.x 的记录；雾蓝、石墨、墨绿三种底色没有在应用里逐个截图。
-6. 悬停按钮盖住封面最下面一条，按住那一条拖不动模块。
-7. 0.4.0 的真实 NAS 引擎回归第一遍有一次校验读回报 “SHA-256 读取：Bad file descriptor (9)”（`evidence/nas-040-first-run.json`），任务安全失败，随后的重跑全过。发生在强制卸载并重挂共享之后不久，推测是 smbfs 连接的偶发问题，没有证实；`ReadAhead` 和 `SafeRoot.hash` 复查过，句柄在读取线程结束前不会被关闭。再出现时先看是否与重挂共享有关。
-8. 0.4.1 加了“使用中”检测（`Sources/ModelShelfCore/InUse.swift`，libproc 查打开的描述符和文件映射）：只能看到当前用户的进程，NAS 上被别的电脑使用的检测不到；没有用真实推理程序验证过；真实 NAS 引擎回归 0.4.1 没重跑。
-9. NAS 开着回收站：应用里“永久删除”和测试时 `rm` 掉的东西实际进了共享的 `#recycle`，仍占空间，要在 NAS 上清空。
-10. 0.5.0 加了皮肤（`Skin`，`Sources/ModelShelf/ShelfViews.swift`）：书架和卡带。只在本地合成夹具上看过浅色底色；深色底色、数百个包、最小窗口没有检查。
-11. 0.6.0 加了开场动画（`Launch.swift`）、仪表页和读数（`Stats.swift`、`ModelShelfCore/SystemStats.swift`）、菜单栏项目。默认关闭窗口后应用继续在菜单栏运行。`evidence/ui-0.6.0/README.md` 列了没有确认到的项目（冷启动动画、菜单栏菜单、通知等）。
-12. 0.6.4：NAS 回收站（`#recycle`，按原路径镜像）里应用自己的残留由 `NASRecycleBin`（`RecycleBin.swift`）清理，开关是 `Configuration.nasRecycle`。真实 NAS 回归用 `scripts/nas-acceptance.py --probe $(swift build -c release --show-bin-path)/ModelShelfProbe`，默认路径下的 probe 可能是旧的。刚用别的工具拷到 NAS 的文件，应用第一次删除可能报“源变化”，重新扫描后正常（原因未查）。NAS 端哈希未做。
-13. 0.6.5：`Loaded.swift` 的 `FileCache`（mmap + mincore 看文件缓存，msync(MS_INVALIDATE) 清缓存）和 `RuntimeScanner`（加载了推理库的大内存进程）合起来给出“可能已载入内存”的提示，`Coordinator.loaded`。只读核对用 `ModelShelfProbe loaded <目录>`。macOS 上要确切知道谁读过文件需要 Endpoint Security（要苹果授权和 root），所以没走那条路；APFS 默认不是每次读都更新访问时间，也不能用。
-14. 0.8.11：复制时每个文件的耗时（等源、写入、等哈希、落盘、改名）以 notice 级别写进系统日志，用 `log show --info --predicate 'subsystem == "local.modelshelf.app"'` 查。2026-11-25 用 5.9 GB 合成包在 SSD 共享的测试目录实测（Wi-Fi）：上传每 2 秒的实际速度在 115–230 MB/s 之间起伏，每个大文件结束时落盘那一下会掉速；下载稳定在约 225 MB/s；冷缓存、热缓存都没有出现开头慢的情况。用户一次 107 GB 上传平均 139 MB/s，开头约两分钟只有不到 20 MB/s，原因没有查到（当时没有 Time Machine 备份）。
+1. Wired or 10GbE links not tested (B01).
+2. Only ad-hoc signing, no Developer ID and no notarization; macOS 14 not actually tested.
+3. The scenario of corrupting a file directly on the server side cannot be done.
+4. The app cannot restore directly from the system Trash; the user puts items back in Finder.
+5. UI items not redone on the new UI (rename on a same-name conflict, cancel from the UI, changed mount point, fake folder, delete on the Mac side) carry over the 0.3.x records; the three backgrounds Mist, Graphite and Forest were not each screenshotted in the app.
+6. The hover buttons cover the bottom strip of the cover; pressing on that strip does not drag the module.
+7. In the first pass of the 0.4.0 real NAS engine regression, one verification read-back reported "SHA-256 read: Bad file descriptor (9)" (`evidence/nas-040-first-run.json`); the task failed safely, and the reruns afterwards all passed. It happened shortly after force-unmounting and remounting the share; presumably an occasional smbfs connection problem, not confirmed; `ReadAhead` and `SafeRoot.hash` were re-checked, and the handle is not closed before the read thread ends. If it happens again, first check whether it is related to remounting the share.
+8. 0.4.1 added "In use" detection (`Sources/ModelShelfCore/InUse.swift`, libproc looks up open descriptors and file mappings): it can see only the current user's processes, and use by other computers on the NAS cannot be detected; not verified with a real inference program; the real NAS engine regression was not rerun for 0.4.1.
+9. The NAS has its recycle bin on: things removed with "Delete Permanently" in the app and with `rm` during tests actually went into the share's `#recycle` and still take space; they must be emptied on the NAS.
+10. 0.5.0 added skins (`Skin`, `Sources/ModelShelf/ShelfViews.swift`): Books and Cartridges. Only the light background has been looked at, on local synthetic fixtures; dark backgrounds, hundreds of packages and the minimum window have not been checked.
+11. 0.6.0 added the opening animation (`Launch.swift`), the dashboard page and readings (`Stats.swift`, `ModelShelfCore/SystemStats.swift`), and a menu bar item. By default, after the window is closed the app keeps running in the menu bar. `evidence/ui-0.6.0/README.md` lists the items that were not confirmed (cold-launch animation, menu bar menu, notifications, etc.).
+12. 0.6.4: the app's own leftovers in the NAS recycle bin (`#recycle`, mirroring the original paths) are cleaned up by `NASRecycleBin` (`RecycleBin.swift`); the switch is `Configuration.nasRecycle`. For the real NAS regression use `scripts/nas-acceptance.py --probe $(swift build -c release --show-bin-path)/ModelShelfProbe`; the probe at the default path may be old. For files just copied to the NAS with another tool, the app's first delete may report "source changed"; after a rescan it is normal (cause not investigated). NAS-side hashing not done.
+13. 0.6.5: `FileCache` in `Loaded.swift` (mmap + mincore to look at the file cache, msync(MS_INVALIDATE) to clear the cache) and `RuntimeScanner` (large-memory processes that have loaded an inference library) together give the "may already be loaded in memory" hint, `Coordinator.loaded`. For a read-only check use `ModelShelfProbe loaded <folder>`. On macOS, knowing exactly who has read a file needs Endpoint Security (requires Apple's approval and root), so that path was not taken; APFS by default does not update the access time on every read, so that cannot be used either.
+14. 0.8.11: the time each file takes during copy (waiting for the source, writing, waiting for the hash, flushing to disk, rename) is written to the system log at notice level; look it up with `log show --info --predicate 'subsystem == "local.modelshelf.app"'`. On 2026-11-25, a real test with a 5.9 GB synthetic package in the test folder on the SSD share (Wi-Fi): the actual upload speed per 2 seconds varied between 115–230 MB/s, dropping at the flush to disk at the end of each large file; download was steady at about 225 MB/s; neither cold nor warm cache showed a slow start. One 107 GB upload by the user averaged 139 MB/s, with under 20 MB/s for about the first two minutes; the cause was not found (there was no Time Machine backup at the time).
 
-以下为旧版本的历史检查点，不作为当前继续动作。
+Below are historical checkpoints of older versions; they are not current next steps.
 
-# 当前：0.3.1 已完成必需验收 · 2026-11-16
+# Current: 0.3.1 required acceptance completed · 2026-11-16
 
-范围和规范见 `PROJECT_SPEC.md`，逐项状态见 `ACCEPTANCE.md`，本轮改动见 `../CHANGELOG.md`。
+Scope and specification are in `PROJECT_SPEC.md`, per-item status in `ACCEPTANCE.md`, and this round's changes in `../CHANGELOG.md`.
 
-A01–A23 全部 PASS（B01–B03 按约定不做）。0.3.1 在 0.3.0 上修了独立代码审查指出的引擎问题和一批界面缺陷。真实 NAS 的测试只在 SSD 共享的 `ModelShelf-Synthetic-…` 目录里做，不要在 HDD 共享操作；测试目录用完要删（删共享顶层目录需要用户当轮明确同意）。
+A01–A23 all PASS (B01–B03 not done, as agreed). 0.3.1, on top of 0.3.0, fixed the engine problems pointed out by an independent code review and a batch of UI defects. Real NAS tests are done only in the `ModelShelf-Synthetic-…` folder on the SSD share; do not operate on the HDD share; test folders must be deleted after use (deleting a top-level folder of the share needs the user's explicit consent in that round).
 
-做界面验收的方法：`scripts/build-macos.sh` 后用 `open dist/ModelShelf.app` 启动（从后台 shell 直接运行可执行文件不会出窗口），`scripts/ui-drive.swift` 发真实鼠标事件，`screencapture -l <窗口号>` 截图；屏幕锁定时截图和点击都会失败。引擎回归：先 `scripts/build-macos.sh`，再 `python3 scripts/nas-acceptance.py --nas-dir /Volumes/Models/ModelShelf-Synthetic-…`；加环境变量 `MODELSHELF_RECHECK=full` 跑严格模式。
+How to do UI acceptance: after `scripts/build-macos.sh`, start the app with `open dist/ModelShelf.app` (running the executable directly from a background shell does not show a window), `scripts/ui-drive.swift` sends real mouse events, and `screencapture -l <window number>` takes screenshots; while the screen is locked, both screenshots and clicks fail. Engine regression: first `scripts/build-macos.sh`, then `python3 scripts/nas-acceptance.py --nas-dir /Volumes/Models/ModelShelf-Synthetic-…`; add the environment variable `MODELSHELF_RECHECK=full` to run strict mode.
 
-已知限制，都不是代码能在本机解决的：
+Known limits, none of which code can solve on this machine:
 
-1. 有线或万兆链路没测（B01）。上传复制阶段已接近链路上限，剩余开销是一次读回校验。
-2. 只有 ad-hoc 签名，没有 Developer ID 和公证；macOS 14 没有实测（构建机是 macOS 27）。
-3. 服务器端直接改坏文件的场景做不了：同一共享不能用另一个主机名再挂一次。等长损坏是通过同一挂载注入的。
-4. 应用不能直接从系统废纸篓恢复（TCC 限制），由用户在访达里放回。
-5. “对侧未连接时禁用移到按钮”这处改动没有截图确认。
+1. Wired or 10GbE links not tested (B01). The upload copy stage is already close to the link limit; the remaining overhead is one read-back verification.
+2. Only ad-hoc signing, no Developer ID and no notarization; macOS 14 not actually tested (the build machine is macOS 27).
+3. The scenario of corrupting a file directly on the server side cannot be done: the same share cannot be mounted a second time under another host name. Same-length corruption was injected through the same mount.
+4. The app cannot restore directly from the system Trash (TCC limit); the user puts items back in Finder.
+5. The change "disable the Move to button when the other side is not connected" was not confirmed with a screenshot.
 
-以下为旧版本的历史检查点，不作为当前继续动作。
+Below are historical checkpoints of older versions; they are not current next steps.
 
-# 当前：0.2.0 已完成必需验收 · 2026-11-15
+# Current: 0.2.0 required acceptance completed · 2026-11-15
 
-范围和规范见 `PROJECT_SPEC.md`，逐项状态见 `ACCEPTANCE.md`，本轮改动见 `../CHANGELOG.md`。此前“禁止连接真实 NAS”“不得变更发布合同”的限制已被 `PROJECT_SPEC.md` 取代。
+Scope and specification are in `PROJECT_SPEC.md`, per-item status in `ACCEPTANCE.md`, and this round's changes in `../CHANGELOG.md`. The earlier restrictions "do not connect to the real NAS" and "do not change the publish contract" have been replaced by `PROJECT_SPEC.md`.
 
-A01–A23 全部 PASS（B01–B03 按约定不做）。真实 NAS 的测试只在 SSD 共享的 `ModelShelf-Synthetic-…` 目录里做，不要在 HDD 共享操作。
+A01–A23 all PASS (B01–B03 not done, as agreed). Real NAS tests are done only in the `ModelShelf-Synthetic-…` folder on the SSD share; do not operate on the HDD share.
 
-可选的后续工作：
+Optional follow-up work:
 
-1. 有线或万兆链路上复测上传速度（B01）。无线下发布版与基础复制差约 18%，属于哈希和同步的正常开销。
-2. 在 `/Volumes` 原路径上复现“假目录”场景需要管理员权限，目前在自定义挂载点上验证。
+1. Re-measure upload speed on a wired or 10GbE link (B01). On wireless, the release version differs from a basic copy by about 18%, which is the normal overhead of hashing and syncing.
+2. Reproducing the "fake folder" scenario at the original `/Volumes` path needs administrator rights; it is currently verified on a custom mount point.
 
-以下为 0.1.x 的历史检查点，不作为当前继续动作。
+Below are historical checkpoints of 0.1.x; they are not current next steps.
 
-# 当前：A06 / A21 已通过，0.1.10 安装副本已验证 · 2026-11-15
+# Current: A06 / A21 passed, 0.1.10 installed copy verified · 2026-11-15
 
-本轮指定剩余工作已实测：A06五场景42项核对通过；A21实际8GiB复制中浏览/搜索/源成员详情/暂停与恢复通过。发现并修复“清源恢复误显排队”和“源清理暂停卡0成员”两处纯展示缺陷，两项新聚焦测试各一次通过。最终331项文件核对/23项UI核对通过；306成员hash/size/mtime一致、302无关成员不变、清源完成。候选2只接续原暂停现场，无重复复制或连续缩放。细节见A06_A21_0.1.10.md和ACCEPTANCE_0.1.10.md。
+The remaining work assigned for this round was tested for real: A06, five scenarios, 42 checks passed; A21, browsing/searching/source member details/pause and resume during a real 8GiB copy passed. Found and fixed two display-only defects, "source cleanup resume wrongly shows Queued" and "source cleanup pause stuck at 0 members"; two new focused tests each passed once. Final 331 file checks/23 UI checks passed; 306 members hash/size/mtime match, 302 unrelated members unchanged, source cleanup done. Candidate 2 only continued the original paused scene, with no repeated copy or continuous resizing. Details in A06_A21_0.1.10.md and ACCEPTANCE_0.1.10.md.
 
-整体仍尚未完成：17 PASS / 2 FAIL / 4 BLOCKED。A01默认配置、A02实际挂载、A15实际挂载断连、A23完整交付仍BLOCKED；A08通用挂载NAS安全发布和A18独立删除/恢复仍FAIL。不要主动连接真实NAS、系统共享或已有模型，不重跑已过A06/A21/MLX/分片/缩放/20协议项。
+Overall still not finished: 17 PASS / 2 FAIL / 4 BLOCKED. A01 default configuration, A02 real mount, A15 real mount disconnect and A23 complete delivery are still BLOCKED; A08 safe publish on a generally mounted NAS and A18 separate delete/restore are still FAIL. Do not connect on your own to the real NAS, system shares or existing models; do not rerun the passed A06/A21/MLX/shards/resizing/20 protocol items.
 
-0.1.10 App/安装ZIP构建20.63秒，独立源码干净构建29.89秒；正式安装副本主窗/6成员详情完整截图已验证，8成员未变、0任务。最终归档核验由dist/DELIVERY_CHECK.json记录；132项构建输入与独立构建一致。旧0.1.9在dist/releases/0.1.9保留且两旧ZIP未变。当前正式安装副本PID14095，显式新合成根run-79abe88516064739b6304974a463af93，App hashb32f874d…；精确路径/参数见installed-010-launch.json。上一A21大文件根run-77cb60b621844ef18a3955921afd895b全部任务completed，保留现场，不再重跑。换实例先精确核对argv、停止自己的实例，再显式合成启动，不查询已退出App。
+0.1.10 App/install ZIP build 20.63 seconds, separate clean source build 29.89 seconds; full screenshots of the release installed copy's main window/6-member details verified, 8 members unchanged, 0 tasks. The final archive verification is recorded by dist/DELIVERY_CHECK.json; the 132 build inputs match the separate build. The old 0.1.9 is kept in dist/releases/0.1.9 and the two old ZIPs are unchanged. The current release installed copy is PID14095, explicit new synthetic root run-79abe88516064739b6304974a463af93, App hash b32f874d…; exact path/arguments in installed-010-launch.json. All tasks in the previous A21 large-file root run-77cb60b621844ef18a3955921afd895b are completed; the scene is kept and will not be rerun. To switch instances, first check argv exactly, stop your own instance, then start explicitly in synthetic mode; do not query an App that has exited.
 
-隔离事故必须保留披露：CUA退出后查询曾无参数重开PID88023，已立即停止；本地默认状态审计无新增任务/持久写入，但不能排除读默认配置或扫旧目录。不可写“全程未访问默认配置”。详见本轮报告与incident/audit证据。
+The isolation incident must stay disclosed: after CUA quit, a query once reopened PID88023 without arguments; it was stopped at once; the local default state audit shows no new tasks/persistent writes, but reading the default configuration or scanning old folders cannot be ruled out. Do not write "the default configuration was never accessed". Details in this round's report and the incident/audit evidence.
 
-|P0工作项|关联验收|当前状态|
+|P0 work item|Related acceptance|Current status|
 |---|---|---|
-|P0-01 Mac产物|A01/A23|BLOCKED，安装副本已验；默认配置及整体交付未闭环|
-|P0-02 配置/NAS|A02/A08/A15/A19|FAIL，通用NAS兼容及实际挂载未闭环|
-|P0-03 双栏统一卡片|A05/A06|PASS，历史缩放与本轮卡片原清单修复|
-|P0-04 整包识别|A03/A04|PASS，保留历史范围|
-|P0-05 元数据/详情|A03/A05/A20|PASS，本轮清源原清单及详情补证|
-|P0-06 双向拖拽|A06/A08/A13|FAIL，A06已PASS，A08仍FAIL|
-|P0-07 发布后清源|A04/A07–A12/A16/A17|FAIL，实际NAS兼容缺口|
-|P0-08 暂停取消恢复|A09/A13–A17/A22|BLOCKED，A15实际挂载缺口|
-|P0-09 删除恢复|A12/A18|FAIL，独立删除恢复未完成|
-|P0-10 性能响应|A13/A20/A21|PASS，本地8GiB/300卡范围|
-|P0-11 路径持久化|A02/A15/A19/A22|BLOCKED，实际挂载范围|
-|P0-12 可复核交付|A01/A05/A08/A21/A23|BLOCKED，整体必需项未全通过|
+|P0-01 Mac artifacts|A01/A23|BLOCKED, installed copy verified; default configuration and overall delivery not closed|
+|P0-02 Configuration/NAS|A02/A08/A15/A19|FAIL, general NAS compatibility and real mount not closed|
+|P0-03 Two columns of uniform cards|A05/A06|PASS, historical resizing and this round's fix of the card's original list|
+|P0-04 Whole-package recognition|A03/A04|PASS, historical scope kept|
+|P0-05 Metadata/details|A03/A05/A20|PASS, this round's added evidence for the source cleanup original list and details|
+|P0-06 Two-way drag|A06/A08/A13|FAIL, A06 has PASSed, A08 still FAIL|
+|P0-07 Source cleanup after publish|A04/A07–A12/A16/A17|FAIL, real NAS compatibility gap|
+|P0-08 Pause, cancel, resume|A09/A13–A17/A22|BLOCKED, A15 real mount gap|
+|P0-09 Delete and restore|A12/A18|FAIL, separate delete/restore not finished|
+|P0-10 Performance and responsiveness|A13/A20/A21|PASS, local 8GiB/300-card scope|
+|P0-11 Path persistence|A02/A15/A19/A22|BLOCKED, real mount scope|
+|P0-12 Reviewable delivery|A01/A05/A08/A21/A23|BLOCKED, not all required items passed overall|
 
-下一步只处理未验收缺口，不再重复本轮已过项：A08通用NAS安全能力与身份资格化、A18独立删除/恢复仍需实现和隔离协议验证；A01默认配置、A02/A15实际挂载路径与断连、A23完整验收仍缺证。当前授权禁止真实NAS/系统共享/已有模型，后续依然用隔离合成数据；需要真实挂载或新权限时明确最小补齐动作，不冒充PASS。
+Next, handle only the gaps not yet accepted, and do not repeat the items passed this round: A08 general NAS safety capability and identity qualification, and A18 separate delete/restore, still need implementation and isolated protocol verification; A01 default configuration, A02/A15 real mount paths and disconnect, and A23 complete acceptance still lack evidence. The current authorization forbids the real NAS/system shares/existing models, so later work still uses isolated synthetic data; when a real mount or new permissions are needed, state clearly the minimum action needed to fill the gap, and do not pass anything off as PASS.
 
-以下旧检查点为历史，不作为当前继续动作。
+The old checkpoints below are history and are not current next steps.
 
-# 当前：A06 补证通过，A21 发现状态显示缺陷 · 2026-11-15
+# Current: A06 additional evidence passed, A21 found a status display defect · 2026-11-15
 
-A06 五个剩余真实鼠标场景已完成，独立42项核验无失败：3个新任务完成，316成员精确变换（4移动、312未变），同侧和缺片拒绝后零任务/零文件变化。证据 `evidence/ui-a06-a21-0.1.9/a06-verification.json`。不要重跑原MLX/五分片/连续缩放。
+The five remaining A06 real mouse scenarios are done, and the independent 42-item verification has no failures: 3 new tasks completed, the 316 members changed exactly as expected (4 moved, 312 unchanged), and zero tasks/zero file changes after the same-side and missing-shard rejections. Evidence `evidence/ui-a06-a21-0.1.9/a06-verification.json`. Do not rerun the original MLX/five-shard/continuous resizing.
 
-A21 首轮实际8GiB合成包已完整移动，306成员hash/size/mtime核对通过，RSS峰值约337MiB。基础复制9.327秒，应用复制7.736秒；校验累计22.659秒包含暂停后的重验。复制阶段只拍到进度；搜索/滚动/详情实际发生在恢复后的清源核验阶段，不能宣称复制中交互全通过。恢复清源时标题仍显示“排队”是已观察缺陷，正在最小修复展示状态；0.1.9已发布文件原样保留，下一步独立0.1.10-dev候选真实复验此缺陷与复制中交互，后通过才更新安装包。
+In the first A21 round, the real 8GiB synthetic package was moved completely, the 306 members' hash/size/mtime checks passed, peak RSS about 337MiB. Basic copy 9.327 seconds, app copy 7.736 seconds; the cumulative verification of 22.659 seconds includes re-verification after the pause. The copy stage captured only progress; search/scroll/details actually happened in the source cleanup verification stage after resuming, so it cannot be claimed that interaction during copy fully passed. When source cleanup resumes, the title still shows "Queued": this is an observed defect, and the display state is being minimally fixed; the released 0.1.9 files are kept as they are; next, a separate 0.1.10-dev candidate re-verifies this defect and interaction during copy for real, and only after that passes is the install package updated.
 
-当前唯一测试实例PID94407，精确路径/显式合成参数在 `a21-launch.json`；根run-77cb60b621844ef18a3955921afd895b，任务已completed。本轮严格不主动访问真实NAS/已有模型。另有CUA退出后查询意外无参数启动PID88023的隔离事故：已停止，局部默认状态审计无新任务/写入，但不能排除读取默认配置或扫描旧目录；见cua-quit-relaunch-incident.json与default-state-local-audit.json。以后先核对PID并显式启动，再绑定CUA；禁止查询已退出应用。
+The only current test instance is PID94407; exact path/explicit synthetic arguments in `a21-launch.json`; root run-77cb60b621844ef18a3955921afd895b, task completed. This round strictly did not access the real NAS/existing models on its own. There was also an isolation incident in which, after CUA quit, a query unexpectedly started PID88023 without arguments: it was stopped; a local default state audit shows no new tasks/writes, but reading the default configuration or scanning old folders cannot be ruled out; see cua-quit-relaunch-incident.json and default-state-local-audit.json. From now on, first check the PID and start explicitly, then bind CUA; querying an app that has exited is forbidden.
 
-整体尚未完成，A08/A18 FAIL与A01/A02/A15/A23 BLOCKED保留；A21暂FAIL，等待修复后证据再更新逐项总表。以下旧检查点仅为历史，不是当前继续动作。
+Overall not finished yet; A08/A18 FAIL and A01/A02/A15/A23 BLOCKED remain; A21 is FAIL for now, and the per-item summary table is updated after there is evidence from the fix. The old checkpoints below are history only, not current next steps.
 
-# 最新：0.1.9安装版已验证 · 2026-11-15
+# Latest: 0.1.9 installed version verified · 2026-11-15
 
-本轮指定的候选MLX鼠标往返、主/详情连续双轴缩放已通过，详情表头真实12pt半粗稳定。第二次详情手动回执产生88个resize样本，53项结束检查及69项独立核对无失败。之后才制作0.1.9；独立解压源码28.07秒构建、签名及安装副本实际主/详情截图通过。当前唯一安装副本PID84424，启动参数及hash见evidence/ui-native-0.1.9/installed-launch.json。原316个合成成员未变，四任务仍completed；不要再重跑已通过MLX或要求用户重复缩放。
+The candidate MLX mouse round trip and continuous two-axis resizing of main/details assigned for this round passed; the details table header is really 12pt semibold and stable. The user's second manual reply for details produced 88 resize samples; the 53-item end check and the 69-item independent check have no failures. Only after that was 0.1.9 made; the 28.07-second build from separately unzipped source, signing, and real main/details screenshots of the installed copy passed. The only current installed copy is PID84424; launch arguments and hash in evidence/ui-native-0.1.9/installed-launch.json. The original 316 synthetic members are unchanged and the four tasks are still completed; do not rerun the passed MLX or ask the user to repeat the resizing.
 
-先读DELIVERY_0.1.9.md、ACCEPTANCE_0.1.9.md和UI_NATIVE_0.1.9.md。整体仍15 PASS / 2 FAIL / 6 BLOCKED；A01默认双击/配置、A02/A15实际挂载、A06独立其他起点/同侧/缺片、A21大文件交互、A23完整交付未全部关，A08/A18仍FAIL。当前用户只授权合成数据；不得自动连接真实NAS、默认配置、系统共享或已有模型。0.1.8旧App/Probe/清单已归档dist/releases/0.1.8，两份旧ZIP未变。候选与正式版只About不同，但原生事件不冒充正式版重跑；这轮没有重跑mock/旧20协议项。
+First read DELIVERY_0.1.9.md, ACCEPTANCE_0.1.9.md and UI_NATIVE_0.1.9.md. Overall still 15 PASS / 2 FAIL / 6 BLOCKED; A01 default double-click/configuration, A02/A15 real mount, A06 separate other starting points/same side/missing shard, A21 large-file interaction and A23 complete delivery are not all closed, and A08/A18 are still FAIL. The user currently authorizes only synthetic data; do not automatically connect to the real NAS, the default configuration, system shares or existing models. The old 0.1.8 App/Probe/manifests are archived in dist/releases/0.1.8; the two old ZIPs are unchanged. The candidate and the release version differ only in About, but native events are not passed off as a rerun on the release version; this round did not rerun mock/the old 20 protocol items.
 
-以下为历史接续记录，旧的“等待详情/未打包”状态已被上述结果取代。
+Below are historical handoff records; the old "waiting for details/not packaged" status has been replaced by the results above.
 
-# 最新接续：主窗口连续缩放通过，仅详情补证待回执
+# Latest handoff: main window continuous resizing passed, only the details evidence is waiting for a reply
 
-用户已回复第一次“已缩放”。原生日志08:23:39—40主窗口11个live_resize样本1440×992→1200×780→1521×983，306卡统一高160，结束6211检查0失败；独立证据manual-resize-verification.json已固定。详情1406没有任何尺寸变化，只激活/顶栏点击，不能全项PASS。已重新打开“模型成员 · 03-MLX 完整目录”，异步请求只将此独立窗口从最外侧右下角缓慢大/小、宽高都变化并保持打开，回复“详情已缩放”。当前等待该回执及日志；handoff期间不注入GUI输入。
+The user has replied "resized" to the first request. Native log 08:23:39—40: main window, 11 live_resize samples 1440×992→1200×780→1521×983, 306 cards uniformly 160 high, end check of 6211 with 0 failures; the independent evidence manual-resize-verification.json is fixed. Details 1406 had no size change at all, only activation/title bar clicks, so the item cannot be fully PASS. "Model members · 03-MLX 完整目录" has been reopened; an async request asked the user to slowly enlarge/shrink only this separate window from its outermost bottom-right corner, changing both width and height, keep it open, and reply "details resized". Currently waiting for that reply and the log; no GUI input is injected during the handoff.
 
-后续09/10/12/13截屏只有倾斜缩略图，Raise和app-switch未恢复，点缩略图windowNotFoundAtPosition；全部排除有效布局截图。不要再要求重复主窗口操作或重跑MLX。更新安装包仍以详情真实缩放稳定为门槛；dist和正式版本继续不变。
+The later screenshots 09/10/12/13 show only tilted thumbnails; Raise and app-switch did not bring the window back, and clicking a thumbnail gave windowNotFoundAtPosition; all are excluded as valid layout screenshots. Do not ask again to repeat the main window operations or rerun MLX. Updating the install package is still gated on stable real resizing of details; dist and the release version stay unchanged.
 
-## 详情通过后的打包边界（只读核对，尚未执行）
+## Packaging boundary after details passes (read-only check, not yet done)
 
-下一版需先保留 `dist/ModelShelf.app` 与通用清单/校验/报告到独立 `dist/releases/0.1.8`；当前该旧版归档目录尚不存在，旧0.1.8安装ZIP和源码ZIP保持原样。版本更新需要同步构建脚本、源归档/独立验证脚本、Dependency.lock.json、About和安装说明。`package-source.py` 与 `verify-delivery.py` 的 experiments allowlist及source_hashes范围要同步纳入 `cancel_reconnect_v018`、`ui_header_font_v019` 的源码/脚本，排除__pycache__和生成物。`audit-delivery.py` 的desktop_open_status是硬编码BLOCKED，不能作为新安装已打开的证据；必须记录准确解压执行文件身份和实际运行结果。未通过详情真实缩放门槛前不改正式版本、不覆盖dist。
+The next version must first keep `dist/ModelShelf.app` and the general manifests/verification/reports in a separate `dist/releases/0.1.8`; this old-version archive folder does not exist yet, and the old 0.1.8 install ZIP and source ZIP stay as they are. A version update needs the build script, the source archive/independent verification scripts, Dependency.lock.json, About and the install instructions updated together. The experiments allowlist and source_hashes scope of `package-source.py` and `verify-delivery.py` must also take in the source/scripts of `cancel_reconnect_v018` and `ui_header_font_v019`, excluding __pycache__ and generated files. desktop_open_status in `audit-delivery.py` is hard-coded BLOCKED and cannot be evidence that the new install was opened; the exact identity of the unzipped executable and the actual run result must be recorded. Until the gate of real resizing of details is passed, do not change the release version and do not overwrite dist.
 
-# 之前接续：唯一候选实例已完成MLX往返，等待真实连续缩放
+# Earlier handoff: the only candidate instance completed the MLX round trip, waiting for real continuous resizing
 
-先读 `UI_NATIVE_0.1.9.md`。旧PID50296已通过CUA正常退出，确认零ModelShelf进程后仅启动候选PID65828；准确路径绑定和MLX原生鼠标往返成功，316成员路径/size/hash/mtime恢复原样。候选仍0.1.9-dev/ddb8f145…，根仍ae2f429…，原生日志990A2B7F…，主窗口1354/详情1406。不要再次启动并行同bundle实例。
+First read `UI_NATIVE_0.1.9.md`. The old PID50296 exited normally through CUA; after confirming zero ModelShelf processes, only the candidate PID65828 was started; exact-path binding and the MLX native mouse round trip succeeded, and the 316 members' path/size/hash/mtime are back as they were. The candidate is still 0.1.9-dev/ddb8f145…, the root still ae2f429…, native log 990A2B7F…, main window 1354/details 1406. Do not start another parallel instance of the same bundle.
 
-工具边缘拖动只有2–9ms、1–2样本，虽命中窗口但没有实际改尺寸。已异步请求用户手动慢拖详情右下角大/小并关闭详情后对主窗同样操作，当前等待回复/原生日志；不要把结束通知或固定尺寸53项通过算连续缩放。此handoff未结束前避免GUI输入干扰。用户回复后读取新日志，保存实际截图并验字体/306卡/四边，失败直接修复。依用户明确顺序，真实缩放稳定前不能更新安装包；本轮dist、正式版本锁均未动。只用合成数据，不触真实NAS/模型/系统共享。
+The tool's edge drags lasted only 2–9ms with 1–2 samples; they hit the window but did not actually change its size. An async request asked the user to slowly drag the bottom-right corner of details larger/smaller by hand and, after closing details, to do the same with the main window; currently waiting for the reply/native log; do not count the end notification or the 53 fixed-size checks passing as continuous resizing. Until this handoff ends, avoid interfering GUI input. After the user replies, read the new log, save real screenshots and verify fonts/306 cards/four edges; fix failures directly. Following the user's explicit order, the install package cannot be updated before real resizing is stable; in this round dist and the release version lock were not touched. Use only synthetic data; do not touch the real NAS/models/system shares.
 
-# 之前接续：0.1.8 鼠标部分通过与表头修复
+# Earlier handoff: 0.1.8 mouse partly passed, and the table header fix
 
-先读 `UI_MOUSE_0.1.8_RESUMED.md`。用户本轮已置前，完成安装版五分片双向原生鼠标搬运；最终两任务completed/published/cleaned5，316成员内容保留、311无关成员不变，原散片回程位于local/02-Q4-模型.gguf。PID50296，精确安装hash/路径与参数见resumed证据/relaunch.json。不要重复此已通过部分。
+First read `UI_MOUSE_0.1.8_RESUMED.md`. This round the user brought the window to the front, and the installed version's five-shard two-way native mouse move was completed; finally two tasks completed/published/cleaned5, the 316 members' content kept, 311 unrelated members unchanged, and the original loose shards are back at local/02-Q4-模型.gguf after the return trip. PID50296; exact install hash/path and arguments in the resumed evidence/relaunch.json. Do not repeat this passed part.
 
-详情表头真实拖宽后12pt semibold变11pt regular已最小修复：MemberHeaderCell.font固定真实super字体，UIEvidence增加绘制前后3列断言。独立0.1.9-dev候选 `.test-data/header-font-candidate/f68c1d023494473bb69bed62a05e50eb/ModelShelf.app` hash `ddb8f14535536cc22d81032af918905182a65227550ff222e1419983baab7394`，三档AppKit6图/18699检查0失败，独立28项核对通过。其源码还包含先前取消修复；未改正式版本/安装zip。不要将旧0.1.8鼠标证据改绑该候选。
+The details table header changing from 12pt semibold to 11pt regular after a real drag to widen it has been minimally fixed: MemberHeaderCell.font fixes the real super font, and UIEvidence adds a 3-column assertion before and after drawing. Separate 0.1.9-dev candidate `.test-data/header-font-candidate/f68c1d023494473bb69bed62a05e50eb/ModelShelf.app` hash `ddb8f14535536cc22d81032af918905182a65227550ff222e1419983baab7394`, three sizes, 6 AppKit pictures/18699 checks with 0 failures, independent 28-item check passed. Its source also contains the earlier cancel fix; the release version/install zip were not changed. Do not rebind the old 0.1.8 mouse evidence to this candidate.
 
-候选在全新小合成根 `.test-data/ui-mouse-v017/run-7cfa66cab69740579707ed06317361e4`尝试CUA绑定即cgWindowNotFound，零输入/零job/19成员不变；PID59765已停止。MLX/其他起点/独立同侧缺片及连续横纵缩放仍未完成。准确路径重绑失败尚未证明原因，不反复请求解锁或使用其他输入技术绕过。出现可操作窗口的新条件后再用CUA补剩余真实输入和字体修复后的800→850缩放；显式合成参数，不读默认配置、不访问真实NAS/系统共享/已有模型。若打包新正式候选须升级版本并保留现存0.1.8绑定。
+On a brand-new small synthetic root `.test-data/ui-mouse-v017/run-7cfa66cab69740579707ed06317361e4`, the candidate got cgWindowNotFound as soon as CUA binding was tried; zero input/zero jobs/19 members unchanged; PID59765 has been stopped. MLX/other starting points/separate same side and missing shard and continuous horizontal and vertical resizing are still not done. The cause of the exact-path rebinding failure has not been proven; do not repeatedly ask for unlocking or use other input techniques to get around it. Once there are new conditions with an operable window, use CUA to add the remaining real input and the 800→850 resize after the font fix; explicit synthetic arguments, do not read the default configuration, do not access the real NAS/system shares/existing models. If a new release candidate is packaged, the version must be raised and the existing 0.1.8 binding kept.
 
-# 之前接续：有界取消回归已结束
+# Earlier handoff: the bounded cancel regression has ended
 
-先读 WORK_STATUS.md、A14_CANCEL_RECONNECT_0.1.8.md、evidence/cancel-reconnect-0.1.8/summary.json。新组合仅1项PASS，旧20项重跑0；实际发现Transfer.swift离线取消误写UNKNOWN，工作树已最小修复并经独立真实协议复验。不要重复这次有界批次或把它扩展为新的后端工程。
+First read WORK_STATUS.md, A14_CANCEL_RECONNECT_0.1.8.md, evidence/cancel-reconnect-0.1.8/summary.json. The new combination is only 1 PASS item, and 0 of the old 20 were rerun; it actually found that Transfer.swift wrongly wrote UNKNOWN on an offline cancel; the working tree has been minimally fixed and re-verified independently with the real protocol. Do not repeat this bounded batch or extend it into a new back-end project.
 
-当前工作树与已发布到本地的0.1.8安装包不同：只有Transfer.swift产品源码改变，现存0.1.8包/源码ZIP均原样保留、不含新修复。后续若制作新候选应使用新版本，先保留旧绑定并做必要回归；不能覆盖0.1.8证据。全部真实NAS与A18缺口仍保留。两处新run现场均不清理；详细路径由summary索引。
+The current working tree differs from the 0.1.8 install package released locally: only the Transfer.swift product source changed; the existing 0.1.8 package/source ZIP are kept as they are and do not contain the new fix. If a new candidate is made later, it should use a new version, keep the old binding first and run the needed regressions; the 0.1.8 evidence must not be overwritten. All real NAS and A18 gaps remain. Neither of the two new run scenes is cleaned up; the detailed paths are indexed by summary.
 
-桌面cgWindowNotFound没有条件变化，用户已经收到置前请求。本批未重试GUI或再次询问；没有新授权/条件变化时继续保持该边界。仍禁止真实NAS、模型、默认配置、系统共享、权限/安全设置和GitHub写入。23/23未通过。
+Desktop cgWindowNotFound: conditions have not changed, and the user has already received the request to bring the window to the front. This batch did not retry the GUI or ask again; without new authorization/changed conditions, keep this boundary. Still forbidden: the real NAS, models, the default configuration, system shares, permission/security settings and GitHub writes. 23/23 not passed.
 
-以下保留之前的UI续测位置，仅在用户提供可操作窗口等条件变化后使用：
+Below, the earlier place for resuming UI tests is kept, to be used only after conditions change, such as the user providing an operable window:
 
-# 0.1.8 接续入口
+# 0.1.8 handoff entry point
 
-先读 WORK_STATUS.md、UI_MOUSE_0.1.8.md、ACCEPTANCE_0.1.8.md。用户本轮明确要 0.1.7 真实窗口连续缩放和鼠标双向拖拽；发现标题选中文字，已最小修复到 0.1.8，但未完成真实复验。不要回退为重复 AppKit 六图或 mock。
+First read WORK_STATUS.md, UI_MOUSE_0.1.8.md, ACCEPTANCE_0.1.8.md. This round the user explicitly asked for real continuous window resizing and two-way mouse drag on 0.1.7; it was found that dragging the title selects text; a minimal fix went into 0.1.8, but real re-verification is not finished. Do not fall back to repeating the six AppKit pictures or mock.
 
-桌面工具先成功后返回 noWindowsAvailable/cgWindowNotFound；不是已确认锁屏。已经请用户完整窗口置前。恢复后使用 cua_repl；不要使用 osascript/CGEvent 替代控制。不得默认启动应用读取旧 NAS 配置。
+The desktop tool first succeeded, then returned noWindowsAvailable/cgWindowNotFound; a locked screen is not confirmed. The user has been asked to bring the full window to the front. Once it is back, use cua_repl; do not use osascript/CGEvent as a substitute for control. Do not start the app by default in a way that reads the old NAS configuration.
 
-隔离根 `.test-data/ui-mouse-v017/run-ae2f42989a3e4a658b5f2bb5bbd3c1d1`，316 原成员全保持。最终启动位置/哈希见 evidence/ui-mouse-0.1.7/final-launch.json；最终PID 25426，安装副本 .test-data/install-check-ui-018-final/ModelShelf.app，未取得窗口。明确 --state root/state --local root/local --remote root/remote --ui-input-evidence，先核对无活动任务，再换进程。只用项目合成数据，不访问 NAS/系统共享/已有模型。
+Isolated root `.test-data/ui-mouse-v017/run-ae2f42989a3e4a658b5f2bb5bbd3c1d1`, all 316 original members kept. Final launch location/hash in evidence/ui-mouse-0.1.7/final-launch.json; final PID 25426, installed copy .test-data/install-check-ui-018-final/ModelShelf.app, no window obtained. Give --state root/state --local root/local --remote root/remote --ui-input-evidence explicitly; first check that there are no active tasks, then switch processes. Use only project synthetic data; do not access the NAS/system shares/existing models.
 
-先完成标题、图标、正文、留白起点的鼠标拖拽；MLX6成员与5分片分别往返，检查实际jobs和hash、无嵌套。再连续横纵缩放主窗口和成员详情，检查鼠标结束审计和真实截图。输入诊断不生成输入、不自动搬运/缩放。完整产品仍未完成。
+First complete mouse drags starting from the title, icon, body and blank space; round trips for the 6 MLX members and the 5 shards separately, checking the actual jobs and hashes and no nesting. Then continuously resize the main window and member details horizontally and vertically, checking the end-of-mouse audit and real screenshots. Input diagnostics do not generate input and do not move/resize automatically. The complete product is still not finished.

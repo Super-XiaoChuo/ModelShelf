@@ -1,17 +1,17 @@
-# 0.1.7 鼠标验收与 0.1.8 修复记录
+# 0.1.7 mouse acceptance and 0.1.8 fix record
 
-最新补证见 [UI_MOUSE_0.1.8_RESUMED.md](UI_MOUSE_0.1.8_RESUMED.md)：用户置前后，0.1.8 五分片双向鼠标搬运与文件核验通过；发现详情表头跨缩放字体变化，需修复。连续双轴缩放和MLX往返仍受工具阻塞。下文保留此前修复/失败历史，不代表最新五分片结果。
+For the latest additional evidence see [UI_MOUSE_0.1.8_RESUMED.md](UI_MOUSE_0.1.8_RESUMED.md): after the user brought the window to the front, the 0.1.8 five-shard two-way mouse move and file verification passed; a font change in the details table header across resizing was found and needs a fix. Continuous two-axis resizing and the MLX round trip are still blocked by the tool. The text below keeps the earlier fix/failure history and does not represent the latest five-shard results.
 
-**尚未完成。** 本轮只有项目内新建 APFS 合成夹具，没有访问真实 NAS、系统共享、默认应用配置或已有模型。
+**Not finished yet.** This round used only new APFS synthetic fixtures created inside the project; it did not access the real NAS, system shares, the default app configuration or existing models.
 
-0.1.7 安装版实际截图在 `evidence/ui-mouse-0.1.7/`，不是 AppKit 缓存渲染。点击/菜单可操作；右边缘鼠标拖动使实际窗口从 1200×780 pt 变为 1300×780 pt。但没有完成主窗口和详情窗口的连续双轴缩放，不能据此记 A05 全通过。文件名 02/03/04/05/08/09 是尝试记录，不代表成功验收。
+Real screenshots of the 0.1.7 installed version are in `evidence/ui-mouse-0.1.7/`; they are not AppKit cached renders. Clicks/menus work; dragging the right edge with the mouse changed the real window from 1200×780 pt to 1300×780 pt. But continuous two-axis resizing of the main window and the details window was not completed, so A05 cannot be recorded as fully passed on this basis. File names 02/03/04/05/08/09 are records of attempts and do not represent successful acceptance.
 
-实际复现：从卡片标题拖动时选中文字，没有整包移动。0.1.8 修复卡内文本选择与 hitTest 路由，保留详情/菜单按钮；错误拖放提示区分无效标识、同侧、离线、忙碌和缺失成员。移动/校验/清理引擎未改。构建通过，修复后的真实鼠标复验仍未通过，不以代码审查代替。
+Real reproduction: dragging from the card title selected the text and did not move the whole package. 0.1.8 fixes in-card text selection and hitTest routing, keeping the details/menu buttons; the drop error hint distinguishes invalid identifier, same side, offline, busy and missing members. The move/verify/cleanup engine is unchanged. The build passes; real mouse re-verification after the fix has still not passed, and code review is not used in its place.
 
-0.1.7 全部尝试未生成任务，316 个原成员路径、大小、SHA-256、mtime 全部不变，见 `baseline-attempts-files.json`。没有鼠标双向移动 PASS，没有新增模型推理或 NAS 证明。
+None of the 0.1.7 attempts created a task; paths, sizes, SHA-256 and mtime of the 316 original members are all unchanged, see `baseline-attempts-files.json`. There is no two-way mouse move PASS, and no new model inference or NAS proof.
 
-随后桌面工具先返回 `noWindowsAvailable`，重新绑定返回 `cgWindowNotFound`。0.1.8 合成模式进程启动和扫描正常，但工具仍取不到窗口；不能断言锁屏原因，也不能声称最终安装窗口已看见。已请求将完整主窗口置前，不反复尝试或修改系统设置。
+Then the desktop tool first returned `noWindowsAvailable`, and rebinding returned `cgWindowNotFound`. The 0.1.8 synthetic-mode process started and scanned normally, but the tool still could not get the window; we cannot assert that a locked screen was the cause, nor claim that the final installed window was seen. A request was made to bring the full main window to the front; no repeated attempts and no changes to system settings.
 
-0.1.8 新增 opt-in `--ui-input-evidence`：必须在读取配置前通过显式隔离根、标记、APFS 校验；Coordinator 初始化前拒绝根外任务。只记录原生鼠标事件、拖拽回调与窗口几何，不生成输入、不调用移动、不自动缩放。缩放中仅轻量采样；结束时核对全卡片尺寸、文字/按钮对齐和四边。日志写入合成 state/native-input-*.jsonl，不采集其他应用。
+0.1.8 adds the opt-in `--ui-input-evidence`: before the configuration is read, it must pass an explicit isolated root, marker and APFS check; before Coordinator initialization, tasks outside the root are rejected. It records only native mouse events, drag callbacks and window geometry; it does not generate input, does not call move, and does not resize automatically. During resizing it takes only light samples; at the end it checks all card sizes, text/button alignment and the four edges. The log is written to the synthetic state/native-input-*.jsonl and does not collect other apps.
 
-续测根：`.test-data/ui-mouse-v017/run-ae2f42989a3e4a658b5f2bb5bbd3c1d1`。始终显式给 --state/--local/--remote。先确认启动二进制与 final-launch 的 SHA-256 一致，再从标题把 MLX 6 成员拖到右侧已有卡片上，并拖回；接着五分片往返，检查真实 journals、逐文件哈希、源清理与无重复包名嵌套。同侧不得入队，缺片不得移动。随后主界面和详情连续放大/缩小，并保存实际截图与原生结束审计。保持合成边界。
+Root for resuming the tests: `.test-data/ui-mouse-v017/run-ae2f42989a3e4a658b5f2bb5bbd3c1d1`. Always give --state/--local/--remote explicitly. First confirm that the SHA-256 of the launched binary matches final-launch, then drag the 6 MLX members from the title onto an existing card on the right, and drag them back; then the five-shard round trip, checking real journals, per-file hashes, source cleanup and no nested duplicate package names. Same side must not be queued; missing shards must not move. Then continuously enlarge/shrink the main window and details, and save real screenshots and the native end-of-resize audit. Keep the synthetic boundary.

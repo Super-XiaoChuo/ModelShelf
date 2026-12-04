@@ -1,34 +1,34 @@
-# ModelShelf 项目规范与范围
+# ModelShelf project spec and scope
 
-2026-11-15 与项目所有者确认。与更早文档冲突时以本文件为准。
+Confirmed with the project owner on 2026-11-15. Where it conflicts with earlier documents, this file wins.
 
-## 范围
+## Scope
 
-- 功能范围是 `docs/01_REQUIREMENTS.txt` 的 P0，外加一项新增：**NAS 侧可保存多个位置并切换**（例如 SSD 卷和 HDD 卷上的目录），拖到 NAS 的模型进入当前显示的位置。
-- 完成标准：`docs/03_ACCEPTANCE.txt` 的 A01–A23 全部 PASS。B01–B03（万兆、雷电、其他协议）不做，标 NOT TESTED。
-- 2026-11-28 新增（项目所有者要求）：**让 AI 工具使用 ModelShelf**：本机 socket 控制接口、`modelshelf` 命令行、MCP 服务、Claude Code 插件（skill + 钩子），权限分级，搬到 NAS 每次由用户在应用里确认。设计与实现见 `docs/AI_INTEGRATION.md`。
-- 2026-11-28 新增（项目所有者要求）：**搬回 Mac 时 NAS 空间充裕就保留 NAS 上的那份**（设置可改为删除或总是保留），以及**定期检查模型新版本、结合硬件和使用习惯给出升级建议**（只限 Hugging Face，默认关闭，不自动下载）。设计、规则和评审见 `docs/UPDATES_AND_COPIES.md`。
-- 不做：需求第七节列出的全部内容（推理、下载（升级建议只给出下载命令）、自动分层、多选批量拖拽、字节级续传等）；NAS 位置之间的直接搬运（HDD → SSD 需经 Mac 中转）。
+- The feature scope is P0 of `docs/01_REQUIREMENTS.txt`, plus one addition: **the NAS side can save several locations and switch between them** (for example folders on an SSD volume and on an HDD volume); models dragged to the NAS go into the location currently shown.
+- Done means: A01–A23 in `docs/03_ACCEPTANCE.txt` all PASS. B01–B03 (10 GbE, Thunderbolt, other protocols) are not done and are marked NOT TESTED.
+- Added 2026-11-28 (requested by the project owner): **let AI tools use ModelShelf**: a local socket control interface, the `modelshelf` command line, an MCP server, a Claude Code plugin (skill + hooks), permission levels, and every move to the NAS confirmed by the user in the app. Design and implementation: see `docs/AI_INTEGRATION.md`.
+- Added 2026-11-28 (requested by the project owner): **when bringing back to the Mac, keep the copy on the NAS if the NAS has plenty of space** (Settings can change this to delete or always keep), and **check for new model versions regularly and give upgrade advice based on hardware and usage habits** (Hugging Face only, off by default, no automatic downloads). Design, rules and review: see `docs/UPDATES_AND_COPIES.md`.
+- Not done: everything listed in section 7 of the requirements (inference, downloading (upgrade advice only gives the download command), automatic tiering, multi-select batch dragging, byte-level resume, etc.); direct moves between NAS locations (HDD → SSD has to go through the Mac).
 
-## NAS 方案
+## NAS approach
 
-- NAS 是 macOS 已挂载的 SMB 共享，密码由系统保管，应用不保存凭据。
-- macOS 的 smbfs 不支持不覆盖改名（`RENAME_EXCL`，errno 45）。在这类卷上：
-  - **发布**：独占创建目标包目录（同名已存在即失败，不覆盖、不合并）→ 把该目录身份写入任务日志 → 把已校验成员从任务暂存逐个移入 → 整包再次 SHA-256 校验 → 才清理源。
-  - 发布不是单步原子操作。中断后任务日志里有占位记录，继续任务会把剩余成员移完；占位记录落盘前就退出时，目标处会留下一个空目录，应用报同名冲突并提示可删除该空目录后重试，不会自动接管。
-  - 任务自有目录（暂存、清源暂存、已占位的包目录）内的改名用“确认目标名不存在后改名”；放回用户目录的单个文件用“先独占创建占位文件，再替换自己的占位”。
-- 支持 `RENAME_EXCL` 的卷（APFS 等）行为不变：整包一次不覆盖改名发布。
-- 仓库里的 libsmb2 直连后端保留但不是产品路线，界面没有入口。
+- The NAS is an SMB share already mounted by macOS; the system keeps the password, and the app does not store credentials.
+- macOS smbfs does not support no-overwrite rename (`RENAME_EXCL`, errno 45). On such volumes:
+  - **Publish**: exclusively create the target package folder (fails if one with the same name exists; no overwrite, no merge) → write that folder's identity into the task log → move the verified members one by one from the task's staging folder → verify the whole package with SHA-256 again → only then clean up the source.
+  - Publishing is not a single atomic step. After an interruption the task log has a placeholder record, and resuming the task moves the remaining members; if the app exits before the placeholder record is written to disk, an empty folder is left at the target, and the app reports a name conflict and suggests deleting that empty folder and retrying; it does not take it over automatically.
+  - Renames inside folders the task owns (staging, source cleanup staging, the claimed package folder) use "rename after confirming the target name does not exist"; single files put back into the user's folders use "first exclusively create a placeholder file, then replace your own placeholder".
+- Volumes that support `RENAME_EXCL` (APFS etc.) behave as before: the whole package is published with one no-overwrite rename.
+- The libsmb2 direct backend in the repository is kept but is not the product direction; the interface has no entry point for it.
 
-## 测试与真实 NAS
+## Testing and the real NAS
 
-- 真实 NAS 验收只在 `my-nas.local` 的 **SSD 共享**（挂载为 `/Volumes/Models`）里做，并且只在其中专用的 `ModelShelf-Synthetic-…` 目录里读写；该目录之外只读，不碰已有文件。**不在 `New` 共享（HDD）里创建或修改任何东西。**
-- 永久删除类测试只对合成夹具执行。
-- 单元测试和夹具都写在项目 `.test-data/` 下。
+- Real NAS acceptance is only done in the **SSD share** of `my-nas.local` (mounted as `/Volumes/Models`), and only reads and writes inside its dedicated `ModelShelf-Synthetic-…` folder; outside that folder it is read-only, and existing files are not touched. **Nothing is created or changed in the `New` share (HDD).**
+- Permanent-deletion tests only run on synthetic fixtures.
+- Unit tests and fixtures are all written under the project's `.test-data/`.
 
-## 工程规范
+## Engineering rules
 
-- 小步提交到 `main` 并推送；提交信息和文档用中文。
-- 文档只维护当前状态：`docs/ACCEPTANCE.md`（逐项验收）、`CHANGELOG.md`（变更记录）、`docs/DEVELOPMENT.md`（架构与构建）。0.1.x 的分版本文档和证据保留为历史，不再更新。
-- 证据只留关键 JSON 和截图，放 `evidence/`。失败的中间运行不留档，但在变更记录里写明发现了什么。
-- 验收状态只用 PASS / FAIL / BLOCKED / NOT TESTED；模拟结果不冒充真实 NAS 或真实界面操作。
+- Commit in small steps to `main` and push; commit messages, documents and code comments are written in English. Only `README.zh-CN.md` is in Chinese (the app itself stays bilingual).
+- Documents only keep the current state: `docs/ACCEPTANCE.md` (item-by-item acceptance), `CHANGELOG.md` (change log), `docs/DEVELOPMENT.md` (architecture and build). The per-version documents and evidence of 0.1.x are kept as history and are no longer updated.
+- Evidence keeps only key JSON and screenshots, in `evidence/`. Failed intermediate runs are not archived, but the change log says what was found.
+- Acceptance status uses only PASS / FAIL / BLOCKED / NOT TESTED; simulated results do not pose as a real NAS or real interface operations.
