@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+- Books skin: a model being moved onto a shelf is shown as a 3D book (design 2, "leaning back").
+  - Pressing a book tips it forward, top towards you; dragging lifts it out of its slot and carries it with a soft shadow.
+  - Let go over the other shelf: it flies to its place there and lies open, leaning back a little, while it is copied. The neighbours slide aside to make room. Pages turn while the copy runs (900 ms a page, two pages half a turn apart) and the right page shows the percentage; the left page shows copied / total.
+  - When the copy is in place, the book shuts with a few quick pages and a clap, turns back to its spine, tips over its slot and is pushed in. Let go anywhere else, it goes back and is pushed into its own slot.
+  - No captions are drawn in the animation. With Reduce Motion on, books do not tip, fly or turn pages.
+  - The cartridge skin keeps its look; the carried cartridge is drawn the same new way.
+- Dragging is now handled inside the window instead of by a system drag session. Fast repeated clicks and drags could leave a book drawn as an empty outline (its spine gone) when a drag ended in a way the old code did not see; now the carried state is kept in one place and always ends when the button is let go.
+- Less work while pointing, clicking and dragging, which caused visible stutter when the GPU was busy:
+  - Modules are redrawn only when what they show changes (before: every module on every refresh, which also ran after hovering).
+  - The hover outline is a layer, not a redraw; shadows of modules and sparkles have fixed shapes; the shine on books is clipped instead of masked.
+  - The drop banner and the ledge are redrawn only when they change, not on every pointer move.
+  - Free space of NAS locations (for the tab tooltips) is read off the main thread, at most every 30 seconds.
+- A model that has just arrived keeps its slot until the next reading of the library shows it, so it does not vanish for a moment in between.
+
 ## 0.10.2 · 2026-12-04
 
 - Device number problems are now solved in one go. macOS assigns device numbers temporarily when it mounts a disk: a restart, a system update, unplugging and plugging a disk back in, or reconnecting a share can all change them. Now nothing that is saved (settings, tasks, deletion records, caches) compares device numbers any more:
