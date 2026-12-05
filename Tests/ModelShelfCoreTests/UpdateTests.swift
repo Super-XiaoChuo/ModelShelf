@@ -117,15 +117,54 @@ final class UpdateTests: XCTestCase {
     ]
   }
 
-  func testFindingTheSourceAndANewerCommit() throws {
+  /// A model page as huggingface.co gives it, with the facts the
+  /// generation check reads.
+  func model(
+    _ id: String, created: String, task: String? = nil, library: String? = nil, license: String? = nil,
+    parameters: Int? = nil, architecture: String? = nil, base: String? = nil, weight: Int = 5_000_000_000
+  ) -> [String: Any] {
+    var card = [String: Any]()
+    if let license { card["license"] = license }
+    if let base { card["base_model"] = base }
+    var page: [String: Any] = [
+      "id": id, "sha": String(repeating: "5", count: 40), "createdAt": created, "cardData": card,
+      "siblings": [
+        ["rfilename": "config.json", "blobId": "9569f733dd77a5ee96e869ac34b909dc42eace21", "size": 2],
+        ["rfilename": "model.safetensors", "blobId": "x", "size": weight, "lfs": ["sha256": "f", "size": weight]],
+      ],
+    ]
+    if let task { page["pipeline_tag"] = task }
+    if let library { page["library_name"] = library }
+    if let parameters { page["safetensors"] = ["total": parameters] }
+    if let architecture { page["config"] = ["model_type": architecture] }
+    return page
+  }
+  func listed(_ id: String, _ created: String, task: String? = nil) -> [String: Any] {
+    var item: [String: Any] = ["id": id, "createdAt": created]
+    if let task { item["pipeline_tag"] = task }
+    return item
+  }
+  static let list = "limit=200&sort=createdAt&direction=-1"
+  static let copies = "limit=100&sort=createdAt&direction=-1"
+
+  func testFindingTheSourceANewerCommitAndANewGeneration() throws {
     let (package, files) = downloaded(readme: readme)
     var log = [String]()
     let repo = "mlx-community/Sonic-Music3-8bit"
     let pages: [String: Any] = [
       "/api/models/mlx-community/Sonic-Music3-8bit/revision/\(Self.commit)": ["id": repo, "sha": Self.commit],
       "/api/models/\(repo)?blobs=true": info(repo, sha: Self.newCommit, weightSHA: String(repeating: "b", count: 64)),
-      "/api/models?search=Sonic-Music&limit=100&sort=createdAt&direction=-1&author=mlx-community": [["id": repo], ["id": "mlx-community/Sonic-Music4-8bit", "createdAt": "2026-11-25T00:00:00.000Z"]],
-      "/api/models/mlx-community/Sonic-Music4-8bit?blobs=true": info("mlx-community/Sonic-Music4-8bit", sha: Self.newCommit, weightSHA: "c"),
+      "/api/models/SonicAI/Sonic-Music3?blobs=true": model("SonicAI/Sonic-Music3", created: "2026-03-01T00:00:00.000Z", task: "text-to-audio"),
+      "/api/models?search=Sonic&\(Self.list)&author=SonicAI": [
+        listed("SonicAI/Sonic-Music4", "2026-11-25T00:00:00.000Z", task: "text-to-audio"),
+        listed("SonicAI/Sonic-H3", "2026-10-01T00:00:00.000Z", task: "image-text-to-text"),
+        listed("SonicAI/Sonic-Music2", "2025-10-01T00:00:00.000Z", task: "text-to-audio"),
+      ],
+      "/api/models/SonicAI/Sonic-Music4?blobs=true": model("SonicAI/Sonic-Music4", created: "2026-11-25T00:00:00.000Z", task: "text-to-audio"),
+      "/api/models?filter=base_model:SonicAI/Sonic-Music4&filter=mlx-audio&\(Self.copies)": [
+        listed("mlx-community/Sonic-Music4-4bit", "2026-11-26T00:00:00.000Z"), listed("mlx-community/Sonic-Music4-8bit", "2026-11-26T00:00:00.000Z"),
+      ],
+      "/api/models/mlx-community/Sonic-Music4-8bit?blobs=true": model("mlx-community/Sonic-Music4-8bit", created: "2026-11-26T00:00:00.000Z", weight: 6_000_000_000),
     ]
     let book = withUnsafeMutablePointer(to: &log) { pointer in
       UpdateChecker.run(
@@ -136,18 +175,202 @@ final class UpdateTests: XCTestCase {
     XCTAssertEqual(source.repo, repo)
     XCTAssertEqual(source.how, "download-record")
     let findings = try XCTUnwrap(book.findings[package.target])
-    XCTAssertEqual(findings.map(\.kind), [.updated, .newerRepo])
+    XCTAssertEqual(findings.map(\.kind), [.updated, .newGeneration])
+    guard findings.count == 2 else { return }
     XCTAssertEqual(findings[0].files, ["model.safetensors"])
     XCTAssertEqual(findings[0].comparedBy, "hash")
-    XCTAssertEqual(findings[1].repo, "mlx-community/Sonic-Music4-8bit")
-    XCTAssertEqual(findings[1].bytes, 5_000_000_000)
+    XCTAssertEqual(findings[1].repo, "SonicAI/Sonic-Music4", "Not another kind of model by the same maker")
+    let copies = try XCTUnwrap(findings[1].generation?.conversions)
+    XCTAssertEqual(copies.map(\.repo), ["mlx-community/Sonic-Music4-8bit"], "One row per maker, the same quantisation")
+    XCTAssertEqual(copies.first?.maker, "converter")
+    XCTAssertEqual(copies.first?.others, ["4bit"])
+    XCTAssertEqual(copies.first?.bytes, 6_000_000_000)
+    XCTAssertEqual(findings[1].bytes, 6_000_000_000)
     XCTAssertFalse(log.contains { $0.contains("sonic-music3-8bit") }, "The folder name is never sent")
+    XCTAssertEqual(book.lastRun?.checked, 1)
+    XCTAssertNil(book.lastRun?.stopped)
+    XCTAssertNotNil(book.checked?[package.target])
 
     // Next time the source is known: no identification requests.
     log = []
     _ = withUnsafeMutablePointer(to: &log) { UpdateChecker.run(
       [UpdateChecker.Item(package: package, read: { files[$0] }, known: { _ in nil })], book: book, client: client(pages, log: $0)) }
     XCTAssertFalse(log.contains { $0.contains("/revision/") })
+  }
+
+  /// A copy with no download record, whose card names the model it was made from.
+  func converted(_ folder: String) -> (ModelPackage, [String: Data]) {
+    let card = """
+      ---
+      library_name: mlx-serve
+      base_model: Qwen/Qwen3.8-Coder-Next
+      ---
+      # Qwen3.8 Coder Next for mlx-serve
+      https://huggingface.co/demo-labs/Qwen3.8-Coder-Next-MLX-Serve-mixed-4-8bit
+      """
+    var (package, files) = downloaded(folder, readme: card)
+    package.members.removeAll { $0.relative.hasPrefix(".cache/") }
+    files = files.filter { !$0.key.contains(".cache/") }
+    return (package, files)
+  }
+  var qwenPages: [String: Any] {
+    let created = "2026-11-20T00:00:00.000Z"
+    return [
+      "/api/models/demo-labs/Qwen3.8-Coder-Next-MLX-Serve-mixed-4-8bit?blobs=true": model(
+        "demo-labs/Qwen3.8-Coder-Next-MLX-Serve-mixed-4-8bit", created: "2026-06-10T00:00:00.000Z", library: "mlx-serve",
+        base: "Qwen/Qwen3.8-Coder-Next"),
+      "/api/models/Qwen/Qwen3.8-Coder-Next?blobs=true": model(
+        "Qwen/Qwen3.8-Coder-Next", created: "2026-06-01T00:00:00.000Z", task: "image-text-to-text", license: "qwen-community-1.0",
+        parameters: 180_000_000_000, architecture: "qwen4_exp"),
+      "/api/models?search=Qwen&\(Self.list)&author=Qwen": [
+        listed("Qwen/Qwen4-35B-A3B-FP8", "2026-11-21T00:00:00.000Z", task: "image-text-to-text"),
+        listed("Qwen/Qwen4-35B-A3B", created, task: "image-text-to-text"),
+        listed("Qwen/Qwen-Image-2.1", "2026-10-01T00:00:00.000Z", task: "text-to-image"),
+        listed("Qwen/Qwen3-TTS-12Hz-1.7B-Base", "2026-07-01T00:00:00.000Z", task: "text-to-speech"),
+        listed("Qwen/Qwen3.5-72B", "2026-01-01T00:00:00.000Z", task: "text-generation"),
+      ],
+      "/api/models/Qwen/Qwen4-35B-A3B?blobs=true": model(
+        "Qwen/Qwen4-35B-A3B", created: created, task: "image-text-to-text", license: "apache-2.0", parameters: 35_000_000_000,
+        architecture: "qwen4_moe"),
+      "/api/models?filter=base_model:Qwen/Qwen4-35B-A3B&filter=mlx-serve&\(Self.copies)": [
+        listed("demo-labs/Qwen4-35B-A3B-MLX-Serve-8bit", "2026-11-22T00:00:00.000Z"),
+      ],
+      "/api/models?search=Qwen4-35B-A3B&filter=mlx-serve&\(Self.copies)": [
+        listed("demo-labs/Qwen4-35B-A3B-MLX-Serve-8bit", "2026-11-22T00:00:00.000Z"),
+        listed("tiny-quants/Qwen4-35B-A3B-MLX-Serve-mixed-4-8bit", "2026-11-23T00:00:00.000Z"),
+        listed("tiny-quants/Qwen4-35B-A3B-MLX-Serve-ngram4", "2026-11-24T00:00:00.000Z"),
+      ],
+      "/api/models?filter=base_model:Qwen/Qwen4-35B-A3B&filter=mlx&\(Self.copies)&author=mlx-community": [
+        listed("mlx-community/Qwen4-35B-A3B-8bit", "2026-11-21T00:00:00.000Z"),
+        listed("mlx-community/Qwen4-35B-A3B-4bit", "2026-11-21T00:00:00.000Z"),
+        listed("mlx-community/Qwen4-35B-A3B-3bit", "2026-11-21T00:00:00.000Z"),
+      ],
+      "/api/models/demo-labs/Qwen4-35B-A3B-MLX-Serve-8bit?blobs=true": model("demo-labs/Qwen4-35B-A3B-MLX-Serve-8bit", created: created, weight: 40_000_000_000),
+      "/api/models/tiny-quants/Qwen4-35B-A3B-MLX-Serve-mixed-4-8bit?blobs=true": model("tiny-quants/Qwen4-35B-A3B-MLX-Serve-mixed-4-8bit", created: created, weight: 30_000_000_000),
+      "/api/models/mlx-community/Qwen4-35B-A3B-4bit?blobs=true": model("mlx-community/Qwen4-35B-A3B-4bit", created: created, weight: 20_000_000_000),
+    ]
+  }
+
+  func testANewGenerationOfACopyWithoutARecord() throws {
+    let (package, files) = converted("llm/Qwen3.8-Coder-Next-MLX-Serve-mixed-4-8bit")
+    let book = UpdateChecker.run([UpdateChecker.Item(package: package, read: { files[$0] }, known: { _ in nil })], book: UpdateBook(), client: client(qwenPages))
+    let source = try XCTUnwrap(book.sources[package.target]?.source, "Named in its card after the folder, with weights of the same size")
+    XCTAssertEqual(source.repo, "demo-labs/Qwen3.8-Coder-Next-MLX-Serve-mixed-4-8bit")
+    XCTAssertEqual(source.how, "model-card")
+    let found = try XCTUnwrap(book.findings[package.target]?.first { $0.kind == .newGeneration })
+    XCTAssertEqual(found.repo, "Qwen/Qwen4-35B-A3B", "Not the FP8 copy, nor another kind of model")
+    let g = try XCTUnwrap(found.generation)
+    XCTAssertEqual(g.from.repo, "Qwen/Qwen3.8-Coder-Next")
+    XCTAssertEqual(g.lineup, ["Qwen/Qwen4-35B-A3B"])
+    XCTAssertFalse(g.renamed)
+    XCTAssertEqual(g.format, "mlx-serve")
+    XCTAssertEqual(g.quant, "mixed-4-8bit")
+    XCTAssertEqual(g.converter, "demo-labs")
+    XCTAssertEqual(g.conversions.map(\.repo), [
+      "demo-labs/Qwen4-35B-A3B-MLX-Serve-8bit", "tiny-quants/Qwen4-35B-A3B-MLX-Serve-mixed-4-8bit", "mlx-community/Qwen4-35B-A3B-4bit",
+    ], "Its maker first; someone else's only for the same quantisation; another format last; not the ngram4 add-on")
+    XCTAssertEqual(g.conversions.map(\.maker), ["converter", "personal", "community"])
+    XCTAssertEqual(g.conversions.map(\.sameFormat), [true, true, false])
+    XCTAssertEqual(g.conversions[2].others, ["3bit", "8bit"])
+    XCTAssertEqual(g.conversions[0].bytes, 40_000_000_000)
+
+    // The advice: not like for like, and the licence is freer.
+    let now = Date(timeIntervalSince1970: 1_800_000_000)
+    var input = Advisor.Input(
+      findings: [found], usage: UsageSummary(daysUsed30: 4, daysUsed90: 9), usageSince: now.addingTimeInterval(-120 * 86400),
+      hardware: HardwareInfo(chip: "Apple Silicon", memoryBytes: 256 << 30, gpuWorkingSetBytes: 200_000_000_000, macOS: "27.0"),
+      weightsBytes: 5_000_000_000, macRoom: 500_000_000_000, onMac: true, macPath: "/m/" + package.target, macLibrary: "/m",
+      target: package.target, flat: false, nested: false, idleOnMac: [], now: now)
+    input.related = ["Qwen3.8-Coder-Next-style-lora.safetensors"]
+    let advice = try XCTUnwrap(Advisor.advise(input))
+    XCTAssertEqual(advice.level, .consider, "A new generation is never an outright upgrade")
+    XCTAssertTrue(advice.reasons[0].contains("35B-A3B"))
+    XCTAssertTrue(advice.reasons.contains { $0.contains("Coder-Next") && !$0.contains("lora") }, "Says which variant is missing")
+    XCTAssertTrue(advice.reasons.contains { $0.contains("apache-2.0") })
+    XCTAssertTrue(advice.reasons.contains { $0.contains("qwen4_moe") })
+    XCTAssertTrue(advice.reasons.contains { $0.contains("style-lora") })
+    XCTAssertEqual(
+      advice.command,
+      "hf download demo-labs/Qwen4-35B-A3B-MLX-Serve-8bit --revision \(String(repeating: "5", count: 40)) --local-dir \"/m/llm/Qwen4-35B-A3B-MLX-Serve-8bit\"",
+      "Next to the old one, in its own folder")
+    XCTAssertEqual(Advisor.advise(Advisor.Input(
+      findings: [found], usage: UsageSummary(daysSampled30: 30, daysSampled90: 90), usageSince: now.addingTimeInterval(-120 * 86400),
+      hardware: input.hardware, weightsBytes: 5_000_000_000, macRoom: 1, onMac: false, macPath: nil, macLibrary: "/m",
+      target: package.target, flat: false, nested: false, idleOnMac: [], now: now))?.level, .skip, "Unused for 90 days")
+  }
+
+  func testAPrivateFolderNameIsNeverSent() throws {
+    let (package, files) = converted("llm/my-private-llm")
+    var log = [String]()
+    let book = withUnsafeMutablePointer(to: &log) { pointer in
+      UpdateChecker.run([UpdateChecker.Item(package: package, read: { files[$0] }, known: { _ in nil })], book: UpdateBook(), client: client(qwenPages, log: pointer))
+    }
+    XCTAssertNil(book.sources[package.target]?.source, "No name in its card matches the folder")
+    XCTAssertEqual(book.findings[package.target]?.map(\.kind), [.newGeneration], "Its card still names the model it was made from")
+    XCTAssertFalse(log.contains { $0.lowercased().contains("private") })
+    XCTAssertFalse(log.isEmpty)
+  }
+
+  func testModelNamesAndGenerations() throws {
+    let old = try XCTUnwrap(ModelName.parse("Qwen3.8-Coder-Next"))
+    XCTAssertEqual(old.family, "qwen")
+    XCTAssertEqual(old.version, [3, 8])
+    XCTAssertEqual(old.words, ["coder", "next"])
+    let next = try XCTUnwrap(ModelName.parse("Qwen4-35B-A3B"))
+    XCTAssertEqual(next.sizes, ["35b", "a3b"])
+    XCTAssertEqual(next.generation(after: old), false)
+    XCTAssertNil(try XCTUnwrap(ModelName.parse("Qwen4-35B-A3B-FP8")).generation(after: old), "A converted copy is not a new model")
+    XCTAssertNil(try XCTUnwrap(ModelName.parse("Qwen3.5-72B")).generation(after: old))
+    let edit = try XCTUnwrap(ModelName.parse("Qwen-Image-Edit-2512"))
+    XCTAssertEqual(edit.family, "qwen-image-edit")
+    XCTAssertTrue(edit.dated)
+    XCTAssertEqual(try XCTUnwrap(ModelName.parse("Qwen-Image-2.1")).generation(after: edit), true, "Renamed")
+    XCTAssertNil(try XCTUnwrap(ModelName.parse("Qwen-Image-Edit-2509")).generation(after: edit))
+    XCTAssertEqual(try XCTUnwrap(ModelName.parse("Qwen-Image-Edit-2603")).generation(after: edit), false)
+    let h3 = try XCTUnwrap(ModelName.parse("Sonic-H3-Image"))
+    XCTAssertEqual(h3.family, "sonic-h")
+    XCTAssertNil(try XCTUnwrap(ModelName.parse("Sonic-H3-Image-PE")).generation(after: h3), "The same generation")
+    XCTAssertNil(ModelName.parse("Lumen-Image-Turbo"))
+    XCTAssertNil(ModelName.parse("LTX-Video"))
+    XCTAssertEqual(ModelName.quant("Qwen3.8-Coder-Next-MLX-Serve-mixed-4-8bit"), "mixed-4-8bit")
+    XCTAssertEqual(ModelName.quant("qwen-image-edit-2512-mflux-q8"), "q8")
+    XCTAssertEqual(ModelName.bits("mixed-4-8bit"), [4, 8])
+    XCTAssertEqual(ModelName.bits("q8"), ModelName.bits("8bit"))
+    XCTAssertEqual(ModelName.core("Qwen4-35B-A3B-MLX-Serve-mixed-4-8bit"), "qwen4-35b-a3b")
+    XCTAssertEqual(ModelName.core("qwen-image-2-1-mflux-q8"), ModelName.core("Qwen-Image-2.1"))
+    XCTAssertNotEqual(ModelName.core("Qwen4-35B-A3B-MLX-Serve-ngram4"), ModelName.core("Qwen4-35B-A3B"))
+    XCTAssertEqual(Advisor.generationLabel("Qwen4-35B-A3B").label, "Qwen4")
+    XCTAssertEqual(Advisor.generationLabel("Qwen4-35B-A3B").rest, "35B-A3B")
+    XCTAssertEqual(Advisor.generationLabel("Qwen3.8-Coder-Next").rest, "Coder-Next")
+    XCTAssertEqual(Advisor.generationLabel("Qwen-Image-2.1").label, "Qwen-Image-2.1")
+  }
+
+  func testAdviceForARenamedGenerationWithSeveralModels() throws {
+    let from = RepoFacts(repo: "Qwen/Qwen-Image-Edit-2512", created: nil, parameters: 20_400_000_000, license: "apache-2.0", architecture: nil, task: "image-to-image")
+    let to = RepoFacts(repo: "Qwen/Qwen-Image-2.1", created: nil, parameters: 7_100_000_000, license: "qwen-research", architecture: nil, task: "text-to-image")
+    var found = UpdateFinding(kind: .newGeneration, repo: to.repo)
+    found.generation = Generation(
+      from: from, to: to, renamed: true, lineup: ["Qwen/Qwen-Image-2.1", "Qwen/Qwen-Image-2.1-Turbo"], format: "mflux", quant: "q8",
+      converter: "mflux-community", conversions: [])
+    let now = Date(timeIntervalSince1970: 1_800_000_000)
+    let advice = try XCTUnwrap(Advisor.advise(Advisor.Input(
+      findings: [found], usage: UsageSummary(daysSampled30: 0, daysSampled90: 0), usageSince: now, hardware: HardwareInfo(chip: "Apple Silicon", memoryBytes: 64 << 30, gpuWorkingSetBytes: nil, macOS: "27.0"),
+      weightsBytes: 1, macRoom: 1, onMac: true, macPath: nil, macLibrary: nil, target: "image/x", flat: false, nested: false, idleOnMac: [], now: now)))
+    XCTAssertEqual(advice.level, .consider)
+    XCTAssertTrue(advice.reasons[0].contains("Qwen-Image-2.1-Turbo") && advice.reasons[0].contains("Qwen-Image-2.1"), "Every model of the generation, by its full name")
+    XCTAssertTrue(advice.reasons[1].contains("Qwen-Image-2.1") && advice.reasons[1].contains("71"), "The size with its numbers")
+    XCTAssertTrue(advice.reasons.contains { $0.contains("qwen-research") })
+    XCTAssertFalse(advice.reasons.contains { $0.contains("30") && ($0.contains("没用过") || $0.contains("Not used")) }, "No record is not disuse")
+    XCTAssertNil(advice.command, "No copy, no command")
+  }
+
+  func testAModelOnADisconnectedLibraryKeepsItsFindings() {
+    var book = UpdateBook()
+    book.findings["video/nas-only"] = [UpdateFinding(kind: .newGeneration, repo: "a/b2")]
+    book.findings["video/gone"] = [UpdateFinding(kind: .updated, repo: "a/c")]
+    let result = UpdateChecker.run([], book: book, client: client([:]), keep: ["video/nas-only"])
+    XCTAssertEqual(result.findings["video/nas-only"]?.map(\.kind), [.newGeneration])
+    XCTAssertNil(result.findings["video/gone"])
   }
 
   func testOnlyTheReadmeChangedIsNotAnUpdate() throws {
@@ -275,6 +498,8 @@ final class UpdateTests: XCTestCase {
     }
     XCTAssertEqual(log.count, 1, "Nothing more is sent after a 429")
     XCTAssertEqual(result.findings[b.target]?.map(\.kind), [.updated], "Old findings stay")
+    XCTAssertEqual(result.lastRun?.stopped, "too_many")
+    XCTAssertEqual(result.lastRun?.checked, 0)
   }
 
   func testWeightsOfTheSameFormatOnly() {
@@ -301,6 +526,7 @@ final class UpdateTests: XCTestCase {
     let offline = HFClient { _ in throw URLError(.notConnectedToInternet) }
     let result = UpdateChecker.run([UpdateChecker.Item(package: package, read: { files[$0] }, known: { _ in nil })], book: book, client: offline)
     XCTAssertEqual(result.findings[package.target]?.map(\.kind), [.updated])
+    XCTAssertEqual(result.lastRun?.stopped, "offline")
   }
 
   func testAdviceFollowsUseAndHardware() {

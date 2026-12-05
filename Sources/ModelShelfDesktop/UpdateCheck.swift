@@ -21,6 +21,9 @@ public struct UpdateBook: Codable, Equatable {
   public var findings: [String: [UpdateFinding]] = [:]
   /// `UpdateFinding.ignoreKey`s the user chose to ignore.
   public var ignored: [String] = []
+  /// When each model's findings were last brought up to date.
+  public var checked: [String: Date]?
+  public var lastRun: CheckRun?
   public init() {}
 }
 
@@ -79,17 +82,27 @@ public enum UpdateChecker {
   static let retryAfter: TimeInterval = 30 * 86400
 
   /// Identifies each model and checks it; returns the new book. Findings of
-  /// a model whose check failed for a network reason are kept from before.
-  public static func run(_ items: [Item], book old: UpdateBook, client: HFClient, now: Date = Date()) -> UpdateBook {
+  /// a model whose check failed for a network reason are kept from before,
+  /// and so are those of models in `keep` (libraries not connected now).
+  public static func run(
+    _ items: [Item], book old: UpdateBook, client: HFClient, now: Date = Date(), keep: Set<String> = [],
+    progress: ((CheckProgress) -> Void)? = nil, finished: ((String, [UpdateFinding]?) -> Void)? = nil
+  ) -> UpdateBook {
     var book = old
-    var families = [String: UpdateFinding?]()
-    var checked = Set<String>()
+    var generations = [String: UpdateFinding?]()
+    var checked = Set<String>(), done = 0, found = 0
+    var dates = old.checked ?? [:]
+    let total = Set(items.map(\.package.target)).count
     for item in items {
       let package = item.package, target = package.target
       guard !checked.contains(target) else { continue }
       checked.insert(target)
+      progress?(CheckProgress(done: done, total: total, current: package.name, found: found))
+      defer { done += 1 }
+      guard client.budget > 0 else { continue }
       let local = HFLocal.read(package, read: item.read)
       var entry = book.sources[target] ?? UpdateBook.Entry()
+      let folder = package.spec.directory ? package.name : ((package.name as NSString).deletingPathExtension)
       if entry.source?.how != "manual", let commit = local.commit {
         let known = entry.source?.commit == commit
         let recentlyFailed = entry.source == nil && entry.commit == commit
@@ -101,54 +114,136 @@ public enum UpdateChecker {
             entry = UpdateBook.Entry(source: nil, commit: commit, tried: now)
           }
         }
+      } else if entry.source == nil, local.commit == nil,
+        now.timeIntervalSince(entry.tried ?? .distantPast) >= retryAfter || entry.commit != nil
+      {
+        // No download record: the repository the card names after the
+        // folder, if its weights have the same sizes as the files here.
+        if let source = try? identify(package, local: local, folder: folder, client: client) {
+          entry = UpdateBook.Entry(source: source, commit: nil, tried: now)
+        } else if client.budget > 0 {
+          entry = UpdateBook.Entry(source: nil, commit: nil, tried: now)
+        }
       }
       if !package.spec.directory {
         entry.localDir = local.localDir
         entry.repoPath = package.spec.paths.first.flatMap { local.paths[$0] }
       }
       book.sources[target] = entry
-      guard var source = entry.source else {
-        book.findings[target] = nil
+      var findings = [UpdateFinding]()
+      var complete = true
+      if var source = entry.source {
+        do {
+          findings = try check(package, local: local, source: source, known: item.known, read: item.read, client: client)
+          // A source set by hand counts once a file matched the repository.
+          if source.how == "manual", source.verified != true, let matched = findings.first?.matched {
+            source.verified = matched
+            entry.source = source
+            book.sources[target] = entry
+          }
+          findings = findings.map { var f = $0; f.matched = nil; return f }
+        } catch HFClient.Failure.loginNeeded {
+          findings = [UpdateFinding(kind: .loginNeeded, repo: source.repo)]
+        } catch HFClient.Failure.notFound {
+          findings = []
+        } catch {
+          // Offline or out of requests: keep what was found before.
+          complete = false
+        }
+      }
+      // The model it was made from: named in its card, or by Hugging Face.
+      let named = entry.source.flatMap { try? client.info($0.repo) }
+      let upstream = local.upstream.first ?? named?.baseModels.first
+        ?? upstreamByName(entry.source.map { GenerationCheck.name($0.repo) } ?? folder, mentioned: local.mentioned, own: entry.source?.repo)
+        ?? entry.source?.repo
+      if complete, let upstream {
+        let quantFrom = entry.source.map { GenerationCheck.name($0.repo) } ?? folder
+        let converter = entry.source.map { GenerationCheck.author($0.repo) }
+          ?? local.mentioned.first { GenerationCheck.name($0).lowercased() == folder.lowercased() }.map(GenerationCheck.author)
+        let shape = GenerationCheck.Local(
+          format: local.format ?? named?.library, quant: ModelName.quant(quantFrom), converter: converter,
+          extensions: Set(local.files.keys.filter(HFLocal.isWeight).map { ($0 as NSString).pathExtension.lowercased() }))
+        do {
+          let origin = try GenerationCheck.origin(of: upstream, client: client)
+          let key = [origin.id, shape.format ?? "", shape.quant ?? "", shape.converter ?? ""].joined(separator: "|").lowercased()
+          if generations[key] == nil { generations[key] = .some(try GenerationCheck.check(origin, local: shape, client: client)) }
+          if let g = generations[key] ?? nil {
+            findings.append(g)
+            if g.kind == .newGeneration { found += 1 }
+          }
+        } catch HFClient.Failure.notFound {
+          generations[upstream.lowercased()] = .some(nil)
+        } catch HFClient.Failure.loginNeeded {
+        } catch {
+          complete = false
+        }
+      }
+      if !complete {
+        // Keep the earlier findings this run could not redo.
+        let earlier = old.findings[target] ?? []
+        let redone = Set(findings.map(\.kind))
+        findings += earlier.filter { !redone.contains($0.kind) }
+      } else {
+        dates[target] = now
+      }
+      book.findings[target] = entry.source == nil && findings.isEmpty ? nil : findings
+      finished?(target, book.findings[target])
+    }
+    progress?(CheckProgress(done: total, total: total, current: nil, found: found))
+    // Forget models that are gone from both libraries.
+    let present = Set(items.map(\.package.target)).union(keep)
+    book.findings = book.findings.filter { present.contains($0.key) }
+    book.checked = dates.filter { present.contains($0.key) }
+    book.lastCheck = now
+    let finished = items.isEmpty ? 0 : checked.filter { dates[$0] == now }.count
+    book.lastRun = CheckRun(
+      at: now, seconds: Date().timeIntervalSince(now), models: total, checked: finished,
+      stopped: client.tooMany ? "too_many" : client.offline ? "offline" : client.budget == 0 && finished < total ? "budget" : nil)
+    return book
+  }
+
+  /// When a card names no base model: a repository it mentions, by someone
+  /// else, whose name the model's name starts with ("Qwen/Qwen3-ASR-0.6B"
+  /// for "Qwen3-ASR-0.6B-8bit"). The folder name only picks among names the
+  /// card already gives; it is never sent.
+  static func upstreamByName(_ name: String, mentioned: [String], own: String?) -> String? {
+    let me = ModelName.core(name)
+    let mine = own.map(GenerationCheck.author)?.lowercased()
+    return mentioned.filter { repo in
+      let theirs = ModelName.core(GenerationCheck.name(repo))
+      return theirs.count >= 4 && GenerationCheck.author(repo).lowercased() != mine && repo.lowercased() != own?.lowercased()
+        && (me == theirs || me.hasPrefix(theirs + "-"))
+    }.max { ModelName.core(GenerationCheck.name($0)).count < ModelName.core(GenerationCheck.name($1)).count }
+  }
+
+  /// Without a download record: the repository the card names after the
+  /// folder, accepted when every weight here that it also has is the same
+  /// size there (or the same SHA-256), and at least one is.
+  static func identify(_ package: ModelPackage, local: LocalDownload, folder: String, client: HFClient) throws -> ModelSource? {
+    let weights = local.files.filter { HFLocal.isWeight($0.key) }
+    guard !weights.isEmpty else { return nil }
+    for repo in local.mentioned.filter({ GenerationCheck.name($0).lowercased() == folder.lowercased() }).prefix(2) {
+      guard let info = try? client.info(repo) else {
+        if client.budget == 0 { throw HFClient.Failure.budget }
         continue
       }
-      do {
-        var findings = try check(package, local: local, source: source, known: item.known, read: item.read, client: client)
-        // A source set by hand counts once a file matched the repository.
-        if source.how == "manual", source.verified != true, let matched = findings.first?.matched {
-          source.verified = matched
-          entry.source = source
-          book.sources[target] = entry
+      let remote = Dictionary(info.siblings.map { ($0.path, $0) }, uniquingKeysWith: { a, _ in a })
+      var matched = 0, differs = false
+      for (path, file) in weights {
+        guard let r = remote[path] else { continue }
+        if let mine = file.sha256, let theirs = r.sha256 {
+          if mine.lowercased() == theirs.lowercased() { matched += 1 } else { differs = true }
+        } else if let size = r.size {
+          if size == file.size { matched += 1 } else { differs = true }
         }
-        findings = findings.map { var f = $0; f.matched = nil; return f }
-        let name = String(source.repo.split(separator: "/").last ?? "")
-        let extensions = Set(local.files.keys.filter(HFLocal.isWeight).map { ($0 as NSString).pathExtension.lowercased() })
-        if let shape = NameShape.parse(name) {
-          let key = "repo:" + source.repo.lowercased()
-          if families[key] == nil {
-            families[key] = try? newer(than: source.repo, shape: shape, client: client, extensions: extensions, kind: .newerRepo)
-          }
-          if let found = families[key] ?? nil { findings.append(found) }
-        }
-        for upstream in source.upstream.prefix(2) where upstream.lowercased() != source.repo.lowercased() {
-          guard let shape = NameShape.parse(String(upstream.split(separator: "/").last ?? "")) else { continue }
-          let key = "up:" + upstream.lowercased()
-          if families[key] == nil { families[key] = try? newer(than: upstream, shape: shape, client: client, extensions: nil, kind: .upstreamNewer) }
-          if let found = families[key] ?? nil { findings.append(found) }
-        }
-        book.findings[target] = findings
-      } catch HFClient.Failure.loginNeeded {
-        book.findings[target] = [UpdateFinding(kind: .loginNeeded, repo: source.repo)]
-      } catch HFClient.Failure.notFound {
-        book.findings[target] = []
-      } catch {
-        // Offline or out of requests: keep what was found before.
+      }
+      if matched > 0 && !differs {
+        var source = ModelSource(repo: info.id, commit: nil, how: "model-card", upstream: local.upstream)
+        source.verified = true
+        return source
       }
     }
-    // Forget models that are gone from both libraries.
-    let present = Set(items.map(\.package.target))
-    book.findings = book.findings.filter { present.contains($0.key) }
-    book.lastCheck = now
-    return book
+    return nil
   }
 
   static func identify(_ package: ModelPackage, local: LocalDownload, commit: String, client: HFClient) throws -> ModelSource? {
@@ -274,31 +369,6 @@ public enum UpdateChecker {
     findings[0].matched = matched
     return findings
   }
-
-  /// A repository of the same author whose name differs only by a higher
-  /// version number. A guess from names, never certain.
-  static func newer(than repo: String, shape: NameShape, client: HFClient, extensions: Set<String>?, kind: UpdateFinding.Kind) throws -> UpdateFinding? {
-    let author = String(repo.split(separator: "/")[0])
-    guard shape.search.count >= 2 else { return nil }
-    let listed = try client.search(shape.search, author: author, limit: 100)
-    var best: (HFClient.Listed, NameShape)?
-    for item in listed {
-      guard let theirs = NameShape.parse(String(item.id.split(separator: "/").last ?? "")), theirs.isNewer(than: shape) else { continue }
-      if let current = best, !theirs.isNewer(than: current.1) { continue }
-      best = (item, theirs)
-    }
-    guard let (found, _) = best else { return nil }
-    var bytes: UInt64?, commit: String?, date = found.createdAt, gated: Bool?
-    if let extensions, let info = try? client.info(found.id) {
-      bytes = info.weightsBytes(like: extensions)
-      commit = info.sha
-      date = info.createdAt ?? info.lastModified ?? date
-      gated = info.gated ? true : nil
-    }
-    var f = UpdateFinding(kind: kind, repo: found.id, commit: commit, date: date, bytes: bytes)
-    f.gated = gated
-    return f
-  }
 }
 
 /// The app's suggestion for one model, from fixed rules.
@@ -331,6 +401,8 @@ public enum Advisor {
     /// and the file's path in the repository.
     public var localDir: String?
     public var repoPath: String?
+    /// Other local models made for the same model (LoRAs named after it).
+    public var related: [String] = []
     public init(
       findings: [UpdateFinding], usage: UsageSummary, usageSince: Date, hardware: HardwareInfo, weightsBytes: UInt64,
       macRoom: UInt64?, onMac: Bool, macPath: String?, macLibrary: String?, target: String, flat: Bool, nested: Bool,
@@ -366,7 +438,7 @@ public enum Advisor {
     "\"" + path.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
       .replacingOccurrences(of: "$", with: "\\$").replacingOccurrences(of: "`", with: "\\`") + "\""
   }
-  static func describe(_ f: UpdateFinding) -> String {
+  public static func describe(_ f: UpdateFinding) -> String {
     let date = f.date.map { UsageLog.day($0) }
     switch f.kind {
     case .updated:
@@ -388,9 +460,14 @@ public enum Advisor {
     case .docsOnly: return L("只有说明文件更新", "Only the documents changed")
     case .current: return L("已是最新", "Up to date")
     case .loginNeeded: return L("\(f.repo) 需要登录 Hugging Face 才能查", "\(f.repo) needs a Hugging Face sign-in to check")
+    case .newGeneration: return L("有新一代：\(f.repo)", "Newer generation: \(f.repo)")
+    case .latestGeneration: return L("\(f.repo) 还是最新一代", "\(f.repo) is still the latest generation")
     }
   }
   public static func advise(_ input: Input) -> UpgradeAdvice? {
+    if input.findings.first(where: \.certain) == nil, let generation = input.findings.first(where: { $0.kind == .newGeneration }) {
+      return generationAdvice(generation, input)
+    }
     guard let primary = input.findings.first(where: \.certain)
       ?? input.findings.first(where: { $0.kind == .newerRepo })
       ?? input.findings.first(where: { $0.kind == .upstreamNewer })
@@ -499,5 +576,143 @@ public enum Advisor {
       return "hf download \(f.repo)\(revision) --local-dir \(quote(library + "/" + join(parentPath(input.target), name)))"
     default: return nil
     }
+  }
+
+  // MARK: new generations
+
+  static let permissive: Set<String> = ["apache-2.0", "mit", "bsd-2-clause", "bsd-3-clause", "cc-by-4.0", "openrail", "creativeml-openrail-m"]
+  /// "Qwen4" and "35B-A3B" of "Qwen4-35B-A3B": the name up to its version, and the rest.
+  public static func generationLabel(_ name: String) -> (label: String, rest: String) {
+    let tokens = name.split(whereSeparator: { $0 == "-" || $0 == "_" || $0 == " " }).map(String.init)
+    guard let parsed = ModelName.parse(name),
+      let index = tokens.firstIndex(where: { $0.hasSuffix(parsed.versionText) && !ModelName.matches(ModelName.size, $0.lowercased()) })
+    else { return (name, "") }
+    var cut = name.startIndex
+    var seen = 0
+    for (i, ch) in name.enumerated() where ch == "-" || ch == "_" || ch == " " {
+      seen += 1
+      if seen == index + 1 {
+        cut = name.index(name.startIndex, offsetBy: i)
+        return (String(name[..<cut]), String(name[name.index(after: cut)...]))
+      }
+    }
+    return (name, "")
+  }
+  /// "1800 亿参数" / "180B parameters".
+  public static func parameters(_ n: UInt64) -> String {
+    let yi = Double(n) / 1e8, b = Double(n) / 1e9
+    return L(yi >= 10 ? "\(Int(yi.rounded())) 亿参数" : String(format: "%.1f 亿参数", yi),
+      b >= 10 ? "\(Int(b.rounded()))B parameters" : String(format: "%.1fB parameters", b))
+  }
+  public static func formatName(_ format: String) -> String {
+    ["mlx-serve": "MLX-Serve", "mlx": "MLX", "mlx-audio": "mlx-audio", "mlx-vlm": "mlx-vlm", "mflux": "mflux", "gguf": "GGUF",
+     "diffusers": "Diffusers", "transformers": "Transformers"][format] ?? format
+  }
+  /// "混合 4/8 bit" for "mixed-4-8bit"; others as they are.
+  public static func quantName(_ quant: String) -> String {
+    guard quant.hasPrefix("mixed") else { return quant }
+    let bits = ModelName.bits(quant).map(String.init).joined(separator: "/")
+    return L("混合 \(bits) bit", "mixed \(bits)-bit")
+  }
+  public static func taskName(_ task: String) -> String {
+    let names: [String: (String, String)] = [
+      "text-generation": ("文本生成", "text generation"), "image-text-to-text": ("图文对话", "image and text chat"),
+      "text-to-image": ("文生图", "text to image"), "image-to-image": ("图像编辑", "image editing"),
+      "text-to-speech": ("语音合成", "speech synthesis"), "automatic-speech-recognition": ("语音识别", "speech recognition"),
+      "text-to-audio": ("音频生成", "audio generation"), "text-to-video": ("视频生成", "video generation"),
+      "image-to-video": ("图生视频", "image to video"), "image-text-to-video": ("视频生成", "video generation"),
+    ]
+    return names[task].map { L($0.0, $0.1) } ?? task
+  }
+  /// How well new weights fit: "fits", "tight" or "too big".
+  public static func fit(_ bytes: UInt64?, _ hardware: HardwareInfo) -> String? {
+    guard let bytes, bytes > 0, hardware.weightBudget > 0 else { return nil }
+    let ratio = Double(bytes) / Double(hardware.weightBudget)
+    return ratio <= 0.7 ? "fits" : ratio <= 1 ? "tight" : "too_big"
+  }
+  /// The command that downloads a copy next to the model, in its own folder.
+  public static func download(_ c: Conversion, macLibrary: String?, target: String) -> String? {
+    guard let library = macLibrary, !c.commit.isEmpty else { return nil }
+    return "hf download \(c.repo) --revision \(c.commit) --local-dir \(quote(library + "/" + join(parentPath(target), GenerationCheck.name(c.repo))))"
+  }
+  static func generationAdvice(_ f: UpdateFinding, _ input: Input) -> UpgradeAdvice {
+    guard let g = f.generation else { return UpgradeAdvice(level: .consider, reasons: [describe(f)]) }
+    var reasons = [String]()
+    let (label, _) = generationLabel(g.to.name)
+    let names = g.lineup.map(GenerationCheck.name)
+    // How big it is next to the local one, with the numbers to judge by.
+    var size = ""
+    if let a = g.from.parameters, let b = g.to.parameters, a > 0 {
+      let ratio = Double(b) / Double(a)
+      let numbers = L("（\(parameters(b))，你这份 \(parameters(a))）", " (\(parameters(b)); yours: \(parameters(a)))")
+      size = ratio < 0.5 ? L("比你这份小很多\(numbers)，不是同档替换", "much smaller than yours\(numbers): not a like-for-like replacement")
+        : ratio > 2 ? L("比你这份大很多\(numbers)", "much larger than yours\(numbers)") : L("和你这份差不多大\(numbers)", "about as large as yours\(numbers)")
+    }
+    if names.count <= 1 {
+      let rest = generationLabel(g.to.name).rest
+      var line = rest.isEmpty ? L("\(label) 目前只有这一个版本", "\(label) is the only one so far") : L("\(label) 目前只发布了 \(rest)", "Only \(label) \(rest) is out so far")
+      if !size.isEmpty { line += L("，", ", ") + size }
+      reasons.append(line + L("。", "."))
+    } else {
+      reasons.append(L("这一代目前有 \(names.joined(separator: "、"))。", "This generation so far: \(names.joined(separator: ", "))."))
+      if !size.isEmpty { reasons.append(L("\(g.to.name) ", "\(g.to.name) is ") + size + L("。", ".")) }
+    }
+    // Words of the old name no model of the new generation has yet ("Coder-Next").
+    if let old = ModelName.parse(g.from.name), !old.words.isEmpty {
+      let have = Set(g.lineup.flatMap { ModelName.parse(GenerationCheck.name($0))?.words ?? [] })
+      let missing = old.words.filter { !have.contains($0) }
+      if missing.count == old.words.count {
+        let shown = generationLabel(g.from.name).rest.split(separator: "-").filter { missing.contains($0.lowercased()) }.joined(separator: "-")
+        reasons.append(L("\(label) 还没有 \(shown) 这一档。", "There is no \(label) \(shown) yet."))
+      }
+    }
+    if let a = g.from.license, let b = g.to.license, a.lowercased() != b.lowercased() {
+      let freer = permissive.contains(b.lowercased()) && !permissive.contains(a.lowercased())
+      let stricter = permissive.contains(a.lowercased()) && !permissive.contains(b.lowercased())
+      reasons.append(L("许可证从 \(a) 换成 \(b)", "The licence changed from \(a) to \(b)")
+        + (freer ? L("，限制更少。", "; fewer restrictions.") : stricter ? L("，商用前先看条款。", "; read the terms before commercial use.") : L("，用前先看条款。", "; read the terms before use.")))
+    }
+    let sameFormat = g.conversions.filter(\.sameFormat)
+    let format = g.format.map(formatName)
+    var copyNote = ""
+    if let converter = g.converter, sameFormat.contains(where: { $0.maker == "converter" }) {
+      copyNote = L("你这份的转换者 \(converter) 已经发布了转换版", "\(converter), who made your copy, has published a conversion")
+    } else if let format, !sameFormat.isEmpty {
+      copyNote = L("已经有 \(format) 格式的转换版", "\(format) conversions exist")
+    } else if let format {
+      copyNote = L("还没有 \(format) 格式的转换版", "There is no \(format) conversion yet")
+    }
+    if let a = g.from.architecture, let b = g.to.architecture, a != b {
+      reasons.append(L("新架构 \(b)", "New architecture \(b)") + (copyNote.isEmpty ? L("。", ".") : L("。", ". ") + copyNote + L("。", ".")))
+    } else if !copyNote.isEmpty {
+      reasons.append(copyNote + L("。", "."))
+    }
+    if let a = g.from.task, let b = g.to.task, a != b {
+      reasons.append(L("用途从「\(taskName(a))」变成「\(taskName(b))」，用法可能要改。", "Its task changed from \(taskName(a)) to \(taskName(b)); how you use it may change."))
+    }
+    let u = input.usage, now = input.now
+    let tracked = u.daysSampled90 ?? days(input.usageSince, now)
+    let fetchedRecently = u.lastFetched.map { now.timeIntervalSince($0) < 30 * 86400 } ?? false
+    if u.daysUsed30 > 0 {
+      reasons.append(L("你最近常用它（近 30 天用了 \(u.daysUsed30) 天）。换过去以后，现在的工作流和提示词可能要调。",
+        "You use it often (on \(u.daysUsed30) of the last 30 days). After switching, your workflows and prompts may need changes."))
+    } else if tracked < 1 {
+      reasons.append(L("还没有使用记录，看不出你常不常用它。", "There is no usage record yet, so it cannot tell how often you use it."))
+    } else {
+      let short = tracked < 30 ? L("（使用记录只有 \(tracked) 天）", " (only \(tracked) days recorded)") : ""
+      reasons.append(L("这份最近 30 天没用过\(short)\(input.onMac ? "" : "，放在 NAS 上")，不急。", "Not used in the last 30 days\(short)\(input.onMac ? "" : ", and it is on the NAS"); no hurry."))
+    }
+    if let first = input.related.first {
+      let more = input.related.count > 1 ? L(" 等 \(input.related.count) 个", " and \(input.related.count - 1) more") : ""
+      reasons.append(L("本地给 \(g.from.name) 用的 \(first)\(more)不能直接用在新一代上。", "\(first)\(more), made for \(g.from.name), will not work with the new generation as is."))
+    }
+    if f.gated == true {
+      reasons.append(L("下载需要登录 Hugging Face 并接受许可。", "Downloading needs a Hugging Face sign-in and accepting the licence."))
+    }
+    let fits = g.conversions.compactMap { fit($0.bytes, input.hardware) }
+    let level: UpgradeAdvice.Level =
+      (tracked >= 30 && u.daysUsed90 == 0 && !fetchedRecently) || (!fits.isEmpty && fits.allSatisfy { $0 == "too_big" }) ? .skip : .consider
+    let command = g.conversions.first.flatMap { download($0, macLibrary: input.macLibrary, target: input.target) }
+    return UpgradeAdvice(level: level, reasons: reasons, command: command)
   }
 }

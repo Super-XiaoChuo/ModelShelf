@@ -8,6 +8,8 @@ public final class UpdateService {
   public let model: Coordinator
   public private(set) var book: UpdateBook
   public private(set) var checking = false
+  /// How far the running check is.
+  public private(set) var progress: CheckProgress?
   /// Called on the main thread when the findings or the checking state change.
   public var onChange: (() -> Void)?
   public var makeClient: () -> HFClient
@@ -52,12 +54,36 @@ public final class UpdateService {
     if let completion { waiting.append(completion) }
     guard !checking else { return }
     checking = true
+    progress = nil
     onChange?()
     var sides = [(LibraryRoot, [ModelPackage])]()
-    for side in 0...1 where model.online[side] {
-      if let root = model.root(side) { sides.append((root, model.packages(side).filter { !$0.leftover })) }
+    var keep = Set<String>(), skipped = [String]()
+    for side in 0...1 {
+      guard let root = model.root(side) else { continue }
+      if model.online[side] {
+        sides.append((root, model.packages(side).filter { !$0.leftover }))
+      } else {
+        // Not connected: its models keep what was found last time.
+        keep.formUnion(model.packages(side).map(\.target))
+        skipped.append(side == 0 ? "mac" : "nas")
+      }
     }
     let old = book, client = makeClient(), hashes = model.knownHashes
+    let report: (CheckProgress) -> Void = { [weak self] step in
+      DispatchQueue.main.async {
+        guard let self, self.checking else { return }
+        self.progress = step
+        self.onChange?()
+      }
+    }
+    // Each model's findings are shown as soon as it is checked.
+    let finished: (String, [UpdateFinding]?) -> Void = { [weak self] target, findings in
+      DispatchQueue.main.async {
+        guard let self, self.checking else { return }
+        self.book.findings[target] = findings
+        self.onChange?()
+      }
+    }
     queue.async {
       var items = [UpdateChecker.Item]()
       for (root, packages) in sides {
@@ -68,7 +94,8 @@ public final class UpdateService {
             known: { hashes.hash(package, $0) }))
         }
       }
-      let result = UpdateChecker.run(items, book: old, client: client)
+      var result = UpdateChecker.run(items, book: old, client: client, keep: keep, progress: report, finished: finished)
+      result.lastRun?.skipped = skipped
       DispatchQueue.main.async {
         // A source set while the check ran wins.
         var merged = result
@@ -77,6 +104,7 @@ public final class UpdateService {
         self.book = merged
         self.save()
         self.checking = false
+        self.progress = nil
         let done = self.waiting
         self.waiting = []
         done.forEach { $0(client.sent > 0) }
@@ -185,6 +213,16 @@ public final class UpdateService {
   }
   public func source(for package: ModelPackage) -> ModelSource? { book.sources[package.target]?.source }
   public func advice(for package: ModelPackage, side: Int, now: Date = Date()) -> UpgradeAdvice? {
+    input(for: package, side: side, now: now).flatMap(Advisor.advise)
+  }
+  /// What the app suggests about the newer generation of the model, if one was found.
+  public func generationAdvice(for package: ModelPackage, side: Int, now: Date = Date()) -> UpgradeAdvice? {
+    guard let input = input(for: package, side: side, now: now),
+      let found = input.findings.first(where: { $0.kind == .newGeneration })
+    else { return nil }
+    return Advisor.generationAdvice(found, input)
+  }
+  func input(for package: ModelPackage, side: Int, now: Date) -> Advisor.Input? {
     let findings = findings(for: package)
     guard findings.contains(where: \.isNews) else { return nil }
     let usage = model.usageLog.summary(package.target, now: now)
@@ -198,12 +236,26 @@ public final class UpdateService {
     }
     let entry = book.sources[package.target]
     let verified = entry?.source.map { $0.how != "manual" || $0.verified == true } ?? false
-    return Advisor.advise(Advisor.Input(
+    var input = Advisor.Input(
       findings: findings, usage: usage, usageSince: model.usageLog.since, hardware: Hardware.current,
       weightsBytes: Self.weights(package), macRoom: macRoom, onMac: side == 0,
       macPath: library.map { $0 + "/" + package.target }, macLibrary: library, target: package.target,
       flat: !package.spec.directory, nested: nested, idleOnMac: idle, now: now, verified: verified,
-      hasTwin: side == 0 && model.twin(of: package, side: 0) != nil, localDir: entry?.localDir, repoPath: entry?.repoPath))
+      hasTwin: side == 0 && model.twin(of: package, side: 0) != nil, localDir: entry?.localDir, repoPath: entry?.repoPath)
+    // Local models made for the old model (a LoRA named after it): matched
+    // here by name, nothing is sent.
+    if let old = findings.first(where: { $0.kind == .newGeneration })?.generation?.from.name {
+      let core = ModelName.core(old)
+      var names = Set<String>()
+      for s in 0...1 {
+        for p in model.packages(s) where p.target != package.target && !p.leftover {
+          let theirs = ModelName.core(p.spec.directory ? p.name : (p.name as NSString).deletingPathExtension)
+          if theirs != core && theirs.hasPrefix(core + "-") { names.insert(p.name) }
+        }
+      }
+      input.related = names.sorted()
+    }
+    return input
   }
   /// Models with news the user has not ignored, for the toolbar.
   public var newsCount: Int {
@@ -223,11 +275,16 @@ public final class UpdateService {
           sizeBytes: p.size, weightsBytes: Self.weights(p), source: source(for: p), findings: findings(for: p),
           advice: advice(for: p, side: side, now: now), usage: model.usageLog.summary(p.target, now: now),
           alsoOnOtherSide: model.twin(of: p, side: side) != nil))
+        models[models.count - 1].checked = book.checked?[p.target]
+        models[models.count - 1].generationAdvice = generationAdvice(for: p, side: side, now: now)
       }
     }
-    return AdviceInfo(
+    var info = AdviceInfo(
       hardware: Hardware.current, macFreeBytes: model.volumes[0]?.available, nasFreeBytes: model.volumes[1]?.available,
       usageSince: model.usageLog.since, lastCheck: book.lastCheck, checking: checking, updateChecks: schedule,
       models: models)
+    info.lastRun = book.lastRun
+    info.progress = progress
+    return info
   }
 }
