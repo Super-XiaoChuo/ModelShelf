@@ -27,6 +27,7 @@
 - On the shelf, a model with a newer version or generation worth a look gets a small orange flag on its top edge, and the tooltip names the new model. The details window says what the model was made from and whether a newer generation is out.
 - "Check Now" is now "Check for Upgrades". The scheduled check stays off by default; the button checks on demand.
 - AI tools: `model_advice` / `modelshelf advice` include the `new_generation` and `latest_generation` findings, `generationAdvice`, the last run and the progress; the plugin's skill and `/modelshelf:upgrades` explain them.
+- `modelshelf advice` before the first check says that nothing has been checked yet and how to check, instead of listing every model as "source unknown". While the first check runs, only models already looked at can be listed that way.
 
 ## 0.10.2 · 2026-12-04
 

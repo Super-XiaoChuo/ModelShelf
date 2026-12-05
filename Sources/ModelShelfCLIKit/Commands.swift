@@ -66,7 +66,19 @@ enum Format {
       (info.usageSince.map { T("使用记录从 \(day($0)) 开始", "Usage recorded since \(day($0))") } ?? "") + " · "
         + T("上次检查：", "Last check: ") + (info.lastCheck.map(day) ?? T("还没有", "never")) + T("（定期检查：\(schedule)）", " (scheduled: \(schedule))")
         + (info.checking ? T(" · 正在检查", " · checking") : ""))
-    let levels: [UpgradeAdvice.Level: String] = [.upgrade: T("建议升级", "upgrade"), .consider: T("值得一看", "worth a look"), .skip: T("暂不需要", "not now")]
+    // Sources found online and every finding come from a check: before the
+    // first one nothing can be said about them.
+    if info.lastCheck == nil, !info.checking, !info.models.contains(where: { $0.checked != nil }) {
+      lines.append("")
+      lines.append(T("还没有检查过升级。", "Nothing checked yet."))
+      lines.append(
+        info.updateChecks == "off"
+          ? T("  在 ModelShelf 的“更新”窗口里点“检查升级”。定期检查没打开，命令行和 AI 工具不会自己去查。",
+            "  Click Check for Upgrades in ModelShelf's Updates window. Scheduled checks are off, so the command line and AI tools do not check by themselves.")
+          : T("  运行 modelshelf advice --refresh，或在“更新”窗口里点“检查升级”。", "  Run modelshelf advice --refresh, or click Check for Upgrades in the Updates window."))
+      return lines
+    }
+    let levels:[UpgradeAdvice.Level: String] = [.upgrade: T("建议升级", "upgrade"), .consider: T("值得一看", "worth a look"), .skip: T("暂不需要", "not now")]
     // A model kept on both sides is listed once, the Mac copy first.
     let distinct: [ModelAdvice] = {
       var seen = Set<String>()
@@ -107,10 +119,12 @@ enum Format {
     let current = distinct.filter { !repoNews($0) && $0.findings.contains { ($0.kind == .current || $0.kind == .docsOnly) && !$0.unsure } }
     let unsure = distinct.filter { !repoNews($0) && $0.findings.contains(where: \.unsure) }
     let latest = distinct.filter { m in m.findings.contains { $0.kind == .latestGeneration } }
-    // A model on both sides is one model.
+    // A model on both sides is one model. During the first check, only the
+    // models already looked at can be said to have no known source.
     var seen = Set<String>()
     let unknown = info.models.filter { m in
-      m.source == nil && !m.findings.contains { $0.kind == .newGeneration || $0.kind == .latestGeneration }
+      (info.lastCheck != nil || m.checked != nil)
+        && m.source == nil && !m.findings.contains { $0.kind == .newGeneration || $0.kind == .latestGeneration }
         && seen.insert(m.relativePath.lowercased()).inserted
     }
     lines.append("")

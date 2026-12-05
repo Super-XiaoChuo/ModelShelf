@@ -17,6 +17,39 @@ final class ControlUnitTests: XCTestCase {
     XCTAssertFalse(AIAccess.off.allows(.read))
   }
 
+  /// Before the first check no model is said to have an unknown source.
+  func testAdviceTextBeforeTheFirstCheck() {
+    let was = ControlLanguage.english
+    ControlLanguage.english = false
+    defer { ControlLanguage.english = was }
+    func model(_ name: String) -> ModelAdvice {
+      ModelAdvice(
+        name: name, side: "mac", relativePath: name, path: "/x/" + name, sizeBytes: 1, weightsBytes: 1,
+        source: nil, findings: [], advice: nil, usage: UsageSummary())
+    }
+    var info = AdviceInfo(
+      hardware: HardwareInfo(chip: "M", memoryBytes: 1 << 30, macOS: "1"), macFreeBytes: nil, nasFreeBytes: nil,
+      usageSince: nil, lastCheck: nil, checking: false, updateChecks: "off", models: [model("a"), model("b")])
+    var text = Format.advice(info).joined(separator: "\n")
+    XCTAssertTrue(text.contains("还没有检查过升级"))
+    XCTAssertTrue(text.contains("不会自己去查"))
+    XCTAssertFalse(text.contains("没认出来源"))
+    info.updateChecks = "weekly"
+    XCTAssertTrue(Format.advice(info).joined(separator: "\n").contains("modelshelf advice --refresh"))
+    // The first check is running: only the model already looked at is listed.
+    info.checking = true
+    info.models[0].checked = Date()
+    text = Format.advice(info).joined(separator: "\n")
+    XCTAssertFalse(text.contains("还没有检查过升级"))
+    XCTAssertTrue(text.contains("没认出来源：a"))
+    XCTAssertFalse(text.contains("b\n") || text.hasSuffix("、b"))
+    // After a check every model without a source is listed.
+    info.checking = false
+    info.lastCheck = Date()
+    info.models[0].checked = nil
+    XCTAssertTrue(Format.advice(info).joined(separator: "\n").contains("没认出来源：a、b"))
+  }
+
   func testSocketPathFallsBackForLongFolders() {
     XCTAssertEqual(ControlPaths.socket(state: "/tmp/s"), "/tmp/s/control.sock")
     let long = "/tmp/" + String(repeating: "x", count: 120)
