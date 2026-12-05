@@ -43,12 +43,12 @@ If you brought large models back for a one-off task, offer to move them to the N
 Only when the user asks about newer versions, upgrades or which models to keep.
 
 1. Run `modelshelf advice` (or `model_advice`). It lists, per model, the Hugging Face source ModelShelf recognised, what the last check found and a rule-based suggestion (`upgrade`, `consider`, `skip`) with its reasons: whether this Mac's GPU memory fits the new weights, how often the model was used lately, free space. Add `--refresh` (or `refresh: true`) to start a fresh check first.
-2. Explain the suggestions in the user's words. `newer_repo` and `upstream_newer` are guesses from names; say so. `unsure` results (no download record, only sizes compared) do not mean up to date.
+2. Explain the suggestions in the user's words. A `new_generation` finding is a newer model by the same author as the one the local copy was made from (for example Qwen3.8 → Qwen4, or a renamed successor); `generationAdvice` says why it may not be a like-for-like replacement, and `generation.conversions` lists copies in the user's format with a download command for the first. It is at most `consider`. `latest_generation` means the upstream model is still the newest. `newer_repo` and `upstream_newer` are guesses from names; say so. `unsure` results (no download record, only sizes compared) do not mean up to date.
 3. A suggestion may come with a download command. Show it; run it only when the user says yes. Downloads go into the Mac library folder, never the Hugging Face cache.
 
 Privacy and the user's choice:
 
-- `updates_off`: the user has not turned on update checks. Say so and where to turn them on (ModelShelf Settings → Model updates, or Check Now in the Updates window). Do not look for newer versions on the web yourself: the user chose not to look outside.
+- `updates_off`: the user has not turned on update checks. Say so and where to turn them on (ModelShelf Settings → Model updates, or Check for Upgrades in the Updates window). Do not look for newer versions on the web yourself: the user chose not to look outside.
 - When the user asks you to find the source of an unrecognised model: search only with names that are already public (a repository name from the model card, the model's published name). Never send folder names, paths, hardware or usage details anywhere. Then run `modelshelf source '<model>' <org/name>` (or `set_model_source`). ModelShelf checks the repository; if it says the source is not verified, the local files did not match and no in-place update is offered. Tell the user.
 
 ## Codes

@@ -135,7 +135,7 @@ public final class ControlService {
       if updates.schedule == "off" {
         reply = .failure(
           ControlCode.updatesOff, L("ModelShelf 没有打开模型更新检查，这次只给出本机记录的信息。", "ModelShelf's update check is off; this answer has only what the Mac knows."),
-          hint: L("请用户在 ModelShelf 的 设置 → 模型更新 里打开定期检查，或在“更新”窗口里点“立即检查”。", "Ask the user to turn on the update check in ModelShelf Settings → Model updates, or to click Check Now in the Updates window."))
+          hint: L("请用户在 ModelShelf 的 设置 → 模型更新 里打开定期检查，或在“更新”窗口里点“检查升级”。", "Ask the user to turn on the update check in ModelShelf Settings → Model updates, or to click Check for Upgrades in the Updates window."))
       } else {
         updates.check()
       }

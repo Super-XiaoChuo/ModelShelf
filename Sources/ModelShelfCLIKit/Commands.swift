@@ -66,35 +66,59 @@ enum Format {
       (info.usageSince.map { T("使用记录从 \(day($0)) 开始", "Usage recorded since \(day($0))") } ?? "") + " · "
         + T("上次检查：", "Last check: ") + (info.lastCheck.map(day) ?? T("还没有", "never")) + T("（定期检查：\(schedule)）", " (scheduled: \(schedule))")
         + (info.checking ? T(" · 正在检查", " · checking") : ""))
-    let groups: [(UpgradeAdvice.Level, String)] = [
-      (.upgrade, T("建议升级", "Upgrade")), (.consider, T("可以考虑", "Worth a look")), (.skip, T("暂不需要", "Not now")),
-    ]
+    let levels: [UpgradeAdvice.Level: String] = [.upgrade: T("建议升级", "upgrade"), .consider: T("值得一看", "worth a look"), .skip: T("暂不需要", "not now")]
     // A model kept on both sides is listed once, the Mac copy first.
     let distinct: [ModelAdvice] = {
       var seen = Set<String>()
       return info.models.sorted { $0.side == "mac" && $1.side != "mac" }.filter { seen.insert($0.relativePath.lowercased()).inserted }
     }()
-    for (level, title) in groups {
-      let models = distinct.filter { $0.advice?.level == level }
+    func place(_ m: ModelAdvice) -> String { m.alsoOnOtherSide == true ? T("两边都有", "both sides") : side(m.side) }
+    // A newer generation of the model it was made from.
+    let generations = distinct.filter { $0.findings.contains { $0.kind == .newGeneration } }
+    if !generations.isEmpty {
+      lines.append("")
+      lines.append(T("有新一代：", "Newer generation:"))
+      for m in generations {
+        let found = m.findings.first { $0.kind == .newGeneration }!
+        let from = found.generation.map { $0.from.repo + " → " } ?? ""
+        let level = m.generationAdvice.flatMap { levels[$0.level] }.map { T("（\($0)）", " (\($0))") } ?? ""
+        lines.append("  \(m.name)（\(place(m))）：\(from)\(found.repo)\(level)")
+        for reason in m.generationAdvice?.reasons ?? [] { lines.append("    · " + reason) }
+        for copy in found.generation?.conversions ?? [] {
+          let bytes = copy.bytes.map { " · " + size($0) } ?? ""
+          lines.append("    - \(copy.repo)\(copy.quant.map { " · " + $0 } ?? "")\(bytes)")
+        }
+        if let command = m.generationAdvice?.command { lines.append(T("    下载：", "    Download: ") + command) }
+      }
+    }
+    // Updates of the repository it was downloaded from.
+    let repoNews: (ModelAdvice) -> Bool = { $0.findings.contains { $0.isNews && $0.kind != .newGeneration } }
+    for level in [UpgradeAdvice.Level.upgrade, .consider, .skip] {
+      let models = distinct.filter { repoNews($0) && $0.advice?.level == level }
       guard !models.isEmpty else { continue }
       lines.append("")
-      lines.append(title + "：")
+      lines.append(T("仓库有更新 · \(levels[level]!)：", "Repository updated · \(levels[level]!):"))
       for m in models {
-        lines.append("  \(m.name)（\(m.alsoOnOtherSide == true ? T("两边都有", "both sides") : side(m.side))）")
+        lines.append("  \(m.name)（\(place(m))）")
         for reason in m.advice?.reasons ?? [] { lines.append("    · " + reason) }
         if let command = m.advice?.command { lines.append(T("    下载：", "    Download: ") + command) }
       }
     }
-    let current = distinct.filter { $0.advice == nil && $0.findings.contains { ($0.kind == .current || $0.kind == .docsOnly) && !$0.unsure } }
-    let unsure = distinct.filter { $0.advice == nil && $0.findings.contains(where: \.unsure) }
+    let current = distinct.filter { !repoNews($0) && $0.findings.contains { ($0.kind == .current || $0.kind == .docsOnly) && !$0.unsure } }
+    let unsure = distinct.filter { !repoNews($0) && $0.findings.contains(where: \.unsure) }
+    let latest = distinct.filter { m in m.findings.contains { $0.kind == .latestGeneration } }
     // A model on both sides is one model.
     var seen = Set<String>()
-    let unknown = info.models.filter { $0.source == nil && seen.insert($0.relativePath.lowercased()).inserted }
+    let unknown = info.models.filter { m in
+      m.source == nil && !m.findings.contains { $0.kind == .newGeneration || $0.kind == .latestGeneration }
+        && seen.insert(m.relativePath.lowercased()).inserted
+    }
     lines.append("")
-    if !current.isEmpty { lines.append(T("已是最新：", "Up to date: ") + current.map(\.name).joined(separator: T("、", ", "))) }
+    if !current.isEmpty { lines.append(T("和来源仓库的最新提交一致：", "Same as the latest commit of their repository: ") + current.map(\.name).joined(separator: T("、", ", "))) }
     if !unsure.isEmpty {
       lines.append(T("看不出是否最新（没有下载记录，只比了大小）：", "Cannot tell (no download record, only sizes compared): ") + unsure.map(\.name).joined(separator: T("、", ", ")))
     }
+    if !latest.isEmpty { lines.append(T("上游还是最新一代：", "Upstream still the latest generation: ") + latest.map(\.name).joined(separator: T("、", ", "))) }
     if !unknown.isEmpty {
       lines.append(T("没认出来源：", "Source unknown: ") + unknown.map(\.name).joined(separator: T("、", ", ")))
       lines.append(T("  知道来自哪个仓库时：modelshelf source <模型> <org/name>", "  When you know the repository: modelshelf source <model> <org/name>"))
