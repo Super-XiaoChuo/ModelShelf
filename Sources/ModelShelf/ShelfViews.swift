@@ -406,6 +406,9 @@ final class CardView: NSView {
   private var picturing = false
   /// The coloured outline under the pointer; a layer, so hovering redraws nothing.
   private let ring = CAShapeLayer()
+  /// A small orange flag on top: a newer version or generation worth a look.
+  var flagged = false { didSet { if flagged != oldValue { restyle() } } }
+  private let flag = CAShapeLayer(), flagArrow = CAShapeLayer()
   /// What the last drawing showed, to redraw only when that changes.
   private var drawnKey = ""
   /// The package most recently pulled out by hand: it has already popped.
@@ -482,6 +485,16 @@ final class CardView: NSView {
     ring.isHidden = true
     ring.zPosition = 90
     layer?.addSublayer(ring)
+    flag.fillColor = ShelfStyle.accent.cgColor
+    flag.zPosition = 95
+    flag.isHidden = true
+    flagArrow.fillColor = nil
+    flagArrow.strokeColor = NSColor.white.cgColor
+    flagArrow.lineWidth = 1.8
+    flagArrow.lineCap = .round
+    flagArrow.lineJoin = .round
+    flag.addSublayer(flagArrow)
+    layer?.addSublayer(flag)
     for field in [titleField, stateField, sizeField] {
       field.isSelectable = false
       field.isEditable = false
@@ -541,6 +554,7 @@ final class CardView: NSView {
     CATransaction.setDisableActions(true)
     ring.isHidden = hollow || !(hovering || pressed)
     ring.strokeColor = ShelfStyle.accent.withAlphaComponent(pressed ? 1 : 0.85).cgColor
+    flag.isHidden = !flagged || hollow || picturing
     CATransaction.commit()
     let key = "\(hollow)|\(progress.map { Int($0 * 1000) } ?? -1)|\(staged)"
     if key != drawnKey {
@@ -797,16 +811,18 @@ final class CardView: NSView {
       return BookArt.image(bounds.size, scale: scale) { _ in self.draw(self.bounds) }
     }
     let buttons = [detailsButton, menuButton, moveButton]
-    let hidden = buttons.map(\.isHidden), marks = (ring.isHidden, shine.isHidden)
+    let hidden = buttons.map(\.isHidden), marks = (ring.isHidden, shine.isHidden, flag.isHidden)
     buttons.forEach { $0.isHidden = true }
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     ring.isHidden = true
     shine.isHidden = true
+    flag.isHidden = true
     defer {
       zip(buttons, hidden).forEach { $0.isHidden = $1 }
       ring.isHidden = marks.0
       shine.isHidden = marks.1
+      flag.isHidden = marks.2
       CATransaction.commit()
     }
     guard let rep = bitmapImageRepForCachingDisplay(in: bounds) else { return nil }
@@ -1006,6 +1022,22 @@ final class CardView: NSView {
     ring.path = path
     // A known shape: the shadow need not be worked out from the drawing every frame.
     layer?.shadowPath = path
+    // The flag stands on the top edge, over the middle of a spine.
+    let fw: CGFloat = 16, fh: CGFloat = 13
+    flag.frame = CGRect(x: skin == .books ? ((bounds.width - fw) / 2).rounded() : 14, y: -11, width: fw, height: fh)
+    let tab = CGMutablePath()
+    tab.move(to: CGPoint(x: 0, y: fh))
+    tab.addArc(tangent1End: CGPoint(x: 0, y: 0), tangent2End: CGPoint(x: fw, y: 0), radius: 3)
+    tab.addArc(tangent1End: CGPoint(x: fw, y: 0), tangent2End: CGPoint(x: fw, y: fh), radius: 3)
+    tab.addLine(to: CGPoint(x: fw, y: fh))
+    tab.closeSubpath()
+    flag.path = tab
+    flagArrow.frame = flag.bounds
+    let arrow = CGMutablePath()
+    arrow.move(to: CGPoint(x: 5, y: 7.5))
+    arrow.addLine(to: CGPoint(x: 8, y: 4.5))
+    arrow.addLine(to: CGPoint(x: 11, y: 7.5))
+    flagArrow.path = arrow
     CATransaction.commit()
     let w = bounds.width
     if skin == .books {

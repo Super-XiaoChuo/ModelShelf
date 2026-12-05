@@ -591,15 +591,24 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
       }
       // "Also on the NAS" and "new version" after the state of a card.
       var badges = [String: String]()
+      var flags = Set<String>()
       for p in filtered where online {
         var badge = ""
         if model.twin(of: p, side: side) != nil {
           badge += side == 0 ? L(" · NAS 也有", " · also on the NAS") : L(" · Mac 上也有", " · also on the Mac")
         }
-        if let updates, updates.findings(for: p).contains(where: \.certain),
-          let advice = updates.advice(for: p, side: side), advice.level != .skip
-        {
-          badge += L(" · 有新版本", " · new version")
+        if let updates {
+          let findings = updates.findings(for: p)
+          if findings.contains(where: \.certain), let advice = updates.advice(for: p, side: side), advice.level != .skip {
+            badge += L(" · 有新版本", " · new version")
+            flags.insert(p.id)
+          } else if let next = findings.first(where: { $0.kind == .newGeneration }),
+            let advice = updates.generationAdvice(for: p, side: side), advice.level != .skip
+          {
+            let name = String(next.repo.split(separator: "/").last ?? "")
+            badge += L(" · 有新一代：\(name)（值得一看）", " · newer generation: \(name) (worth a look)")
+            flags.insert(p.id)
+          }
         }
         if !badge.isEmpty { badges[p.id] = badge }
       }
@@ -649,6 +658,7 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
             details: { [weak self] in self?.details(p, side: side) },
             delete: { [weak self] in self?.confirmDelete(p, side: side) },
             move: { [weak self] in self?.move(p, from: side) })
+          card.flagged = job == nil && flags.contains(p.id)
           // Pointing at a module is a hint that it is about to be moved.
           card.hovered = { [weak self] in self?.model.refreshUsage(cooldown: 8) }
           if online, let root, let first = p.spec.paths.first {
@@ -924,7 +934,7 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
       if let commit = source.commit { line += L(" · 本地版本 ", " · local version ") + String(commit.prefix(7)) }
       if source.how == "manual" { line += L("（手动设置）", " (set by hand)") }
       let findings = updates.findings(for: p)
-      if let news = findings.first(where: \.isNews) {
+      if let news = findings.first(where: { $0.isNews && $0.kind != .newGeneration }) {
         line += " · " + (news.certain ? L("有新版本", "newer version available") : L("可能有新版本", "maybe a newer version"))
       } else if findings.contains(where: \.unsure) {
         line += L(" · 只能按大小比较，看不出是否最新", " · only sizes could be compared; cannot tell if it is the latest")
@@ -937,6 +947,15 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
       parts.append(line)
     } else if updates != nil {
       parts.append(L("来源：未知", "Source: unknown"))
+    }
+    // The model it was made from, and whether a newer generation is out.
+    if let updates {
+      let findings = updates.findings(for: p)
+      if let next = findings.first(where: { $0.kind == .newGeneration }), let from = next.generation?.from.repo {
+        parts.append(L("上游：\(from) · 有新一代：\(next.repo)", "Made from \(from) · newer generation: \(next.repo)"))
+      } else if let latest = findings.first(where: { $0.kind == .latestGeneration }) {
+        parts.append(L("上游：\(latest.repo) · 还是最新一代", "Made from \(latest.repo) · still the latest generation"))
+      }
     }
     return parts.joined(separator: "\n")
   }
