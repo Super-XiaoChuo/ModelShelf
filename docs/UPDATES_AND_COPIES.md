@@ -114,6 +114,7 @@ This version does not cover Civitai.
    - names that are the same as the folder name come first. The folder name is chosen by the user; it is only used for sorting, is never sent, and is never used to build a repository name or to search.
    - `base_model` in the front matter is the upstream, not the model itself, and is not used to recognize the source.
 3. **Check**: request `GET /api/models/{repo}/revision/{commit}` one by one, at most 8. Only a 200 response whose `sha` equals the local commit counts as recognized; the returned `id` is used as the canonical repository name. Recognized results are cached; unrecognized models are not tried again for 30 days.
+   - **Without a download record** (added after 0.10.2): a repository the card names whose name equals the folder name (ignoring case) is asked for; the folder name only picks among names the card already gives and is never sent. It is accepted as the source (`how: "model-card"`) when every weight file here that the repository also has is the same size there (or has the same SHA-256), and at least one does. At most 2 such names per model.
 4. **By hand and by AI**:
    - In the details window, "Set Source…" accepts a pasted `huggingface.co/<org>/<repo>` or `org/repo`.
    - AI tools can set it with the new op `set_source`, which needs the "Bring back" permission or higher.
@@ -138,30 +139,49 @@ For each recognized model:
      - the repository added a weight file whose name, without the version number, is the same as a local file, and whose version number is higher: "newer version file in the same repository", for example `ltxv-13b-0.9.8-dev.safetensors`.
      - files that exist locally but are gone from the repository (renamed or resharded) are noted: updating in place would leave the old files behind, so the advice is to download to a new folder.
    - The local commit is not `main` but equals the latest commit of another branch (downloaded with `--revision fp16` or similar): counted as the latest version of that branch, no update reported. Looked up with `GET /api/models/{repo}/refs`.
-2. **Newer-version repositories by the same author** (heuristic, marked "maybe"):
-   - Split the repository name at `- _` and spaces.
-   - **Fixed words**:
-     - quantization and precision: `\d+bit`, `q\d+`, `fp\d+`, `bf16`, `int\d+`, `mxfp\d`, `nvfp\d`;
-     - size and units: `\d+(\.\d+)?[bmk]`, `\d+hz`;
-     - steps: `\d+steps`.
-   - **Version words**:
-     - plain numbers or numbers with dots, such as `2.5`, `2511`;
-     - letters followed by digits, such as `Music3`, `Qwen3.8`;
-     - `v` followed by digits.
-   - Request `GET /api/models?author=<org>&search=<longest-non-version-word>&limit=100&sort=createdAt&direction=-1` (newest created first, so that new repositories are not pushed out of the top 100 by the default popularity sort). The search word comes from the repository name, which is public. In the results, look for a repository whose fixed words and other parts are all the same and whose version number is higher.
-   - For the newest one, request `?blobs=true` again to get the weight size, used to judge whether it fits: count only weights in the same format (extension) as the local ones, and not those under `original/`; when the repository holds several GGUF quantized versions, it cannot be told which one to download, so the size is recorded as unknown and no download command is given.
-   - The upstream in the README (`base_model`) is also checked once the same way. When the upstream has a new version, show "the upstream has a new version; there may not be a matching MLX/quantized version yet".
+2. **A newer generation of the model it was made from** (replaces the 0.10.0 name guess, which no longer runs; its finding kinds `newer_repo` / `upstream_newer` are still read from old results). See 2.3a.
 3. **How requests are made**:
    - Only `huggingface.co` is contacted, and only the repository names written in model cards, commits and search words derived from repository names are sent; folder names, paths, user names or any other information about this Mac are not sent.
    - The User-Agent is `ModelShelf/<version>`; no cookies, no disk cache.
-   - Requests are sent one after another, at most 300 per check, each with a 15-second timeout.
+   - Requests are sent one after another, at most 300 per check, each with a 15-second timeout. Within one check each repository and each list is asked for once (also a "not found" or "needs a sign-in" answer).
+   - When huggingface.co cannot be reached, the check stops at once (every other request would wait as long) and keeps the earlier findings; the window says so and offers Retry.
    - Hugging Face answers 401 for repositories that do not exist (or are private), so both 401 and 404 count as "not found"; 403 is recorded as "needs a sign-in". Repositories that require accepting a licence (`gated`) can still be queried for files, and the advice notes "downloading needs a sign-in and accepting the licence".
    - On 429 (too many requests from this network address) the whole check stops, keeping what was found before.
 4. **When to check**:
    - Settings → "Model updates" → "Scheduled checks": Off (default) / Daily / Weekly.
-   - While the app runs, it looks once an hour whether a check is due. There is also a "Check Now" button; when the user presses it, the check runs, regardless of this setting.
-   - Results are stored in `updates.json`, including the time of the last check and the findings for each model.
+   - While the app runs, it looks once an hour whether a check is due. There is also a "Check for Upgrades" button; when the user presses it, the check runs, regardless of this setting.
+   - Results are stored in `updates.json`: the time of the last check, the findings for each model, when each model's findings were last brought up to date, and a record of the last run (models, how many were checked, how long it took, why it stopped: `offline`, `too_many` or `budget`, and which library was not connected).
+   - A library that is not connected (the NAS) is not checked; its models keep their earlier findings and are marked "Last · <date>" in the window.
+   - Progress is reported per model, and each model's findings are shown as soon as it is checked.
 5. **Ignore**: the user can choose "Ignore This Version" on a finding; the latest commit or the new repository name is recorded, and the same version is not shown again.
+
+### 2.3a Newer generations
+
+The user asked for the check to go by the kinds of models they have, on Hugging Face only (2026-12-05). A local copy is usually a conversion ("Qwen3.8-Coder-Next-MLX-Serve-mixed-4-8bit"); what matters is whether the model it was made from has a newer generation ("Qwen4-35B-A3B"), and whether someone has made a copy of that in the same format.
+
+1. **The model it was made from (upstream)**, the first that applies:
+   - `base_model` in the local README's front matter;
+   - a repository the README mentions, by another author, whose name the model's name starts with (`Qwen/Qwen3-ASR-0.6B` for `Qwen3-ASR-0.6B-8bit`; the folder name is used locally to pick only when there is no source);
+   - `cardData.base_model` of the source repository;
+   - the source repository itself.
+   While the upstream is itself a converted copy (its library is mlx, mlx-serve, mlx-audio, mlx-vlm, mflux or gguf, or its name carries format words), its own `base_model` is followed, at most two steps.
+2. **Names**: split at `- _` and spaces.
+   - Format and quantisation words are set aside: `mlx`, `serve`, `mflux`, `gguf`, `awq`, `gptq`, `exl2/3`, `onnx`, `coreml`, `bnb`, `dwq`, `mixed` with the digits after it, `\d+bit`, `q\d+(_k_m…)`, `fp\d+`, `bf16`, `int\d+`, `mxfp/nvfp\d+`, `w\d+a\d+`.
+   - Sizes are set aside: `35b`, `a3b`, `12hz`, `8steps`, `x2`, `720p`.
+   - The family is everything before the first version word, plus the letters of that word: `Qwen3.8` → family `qwen`, version 3.8; `Sonic-H3` → `sonic-h`, 3; `Qwen-Image-Edit-2512` → `qwen-image-edit`, 2511 (a date: compared only with dates).
+   - The other words stay (`coder`, `next`, `base`, `tts`).
+3. **Candidates**: `GET /api/models?search=<first word of the family>&author=<upstream author>&sort=createdAt&direction=-1&limit=200` (cached per author and word). A candidate:
+   - was created after the upstream;
+   - has no format or quantisation word the upstream lacks (an FP8 copy is not a new model);
+   - is the same family with a higher version, or was renamed: the upstream's family starts with its family plus "-" (`qwen-image` after `qwen-image-edit`) and its version cannot be compared or is higher;
+   - has a compatible task: equal, or within {text-generation, image-text-to-text}, {text-to-image, image-to-image}, or the video tasks. Without a task to compare, it must carry all the upstream's other words.
+   The highest version wins (same family before renamed); the lineup is every candidate of that family and version; of these the one sharing most words with the upstream, then with fewest other words, then the first published, is the new generation. When no candidate is found the finding is `latest_generation` ("still the latest generation"); an upstream name without a version gives no finding.
+4. **Copies in the local format**: the format is the local README's `library_name` (else the source repository's library); the quantisation comes from the name; the converter is the source repository's author.
+   - `filter=base_model:<new>&filter=<format>`, `search=<new name>&filter=<format>`, and for MLX formats also `author=mlx-community&filter=base_model:<new>&filter=mlx` (shown as another format).
+   - Only names that are the new model's name plus format and quantisation words count (no ControlNets, LoRAs, add-ons such as `-ngram4`).
+   - One row per maker: the same quantisation, else one sharing a bit width with the local one, fewest bits first; the others are listed as "also … there".
+   - Makers: the local copy's converter, the new model's author, community groups (mlx-community, mflux-community, lmstudio-community); someone else's copy only when it has the local quantisation and none of those does.
+   - Order: same format, then maker as listed, then same quantisation, then newest. At most 4 rows; each gets `?blobs=true` for its commit, size (weights like the local ones), licence and `gated`.
 
 ### 2.4 Advice (in the app, by fixed rules)
 
@@ -188,6 +208,19 @@ For each recognized model:
 
 **When the Mac does not have room for the new version**, add "move models you rarely use to the NAS first", and list the few largest models not used in the last 30 days.
 
+**A new generation** gets its own advice (`generationAdvice`), at most "Worth a look": it is never a drop-in replacement. "Not now" when unused for at least 30 sampled days, or when no copy fits. The reasons, each when it applies:
+
+- the lineup so far, and the size next to the local one with both parameter counts ("much smaller than yours: not a like-for-like replacement" below half);
+- variant words of the old name no model of the new generation has ("There is no Qwen4 Coder-Next yet");
+- a licence change (fewer restrictions, or read the terms before commercial use);
+- a new architecture, and whether the converter of the local copy, or anyone, has a copy in the same format;
+- a task change;
+- usage (no record yet; used recently, so workflows and prompts may need changes; unused and on the NAS, no hurry);
+- local models named after the old one (a LoRA), which will not work with the new generation as is;
+- a sign-in and licence needed to download.
+
+Its download command goes to a new folder next to the old one: `hf download <copy> --revision <sha> --local-dir "<Mac library>/<parent folder>/<copy name>"`. The old model is never touched; the window says to keep it until the new one works.
+
 **No automatic download, and no replacing of files**: downloading may need an account or accepting a licence. The advice comes with a download command:
 
 - Always with `--revision <commit-at-check-time>` and specific files, so the whole repository (possibly dozens of variants, hundreds of GB) is never downloaded into a folder that already holds files.
@@ -198,22 +231,23 @@ For each recognized model:
 
 ### 2.5 Interface
 
-- **Toolbar**: when there are findings, there is an extra "Updates N" button. Clicking it opens a list window; each row has:
-  - the model name and which side it is on;
-  - the finding: for example "new commit on 2026-11-20, 3 weight files changed, 26 GB in total";
-  - the advice level and the reasons;
-  - buttons: Open Page (opens the repository on huggingface.co in the browser), Copy Download Command, Ignore This Version.
-  - The top of the window shows this Mac's hardware, the date the usage record started, the time of the last check, and a "Check Now" button.
-- **Card**: for models under "Upgrade", and those under "Worth a look" that really have an update, "· new version" is added after the status line. Heuristic findings do not add it.
-- **Details window**: an extra source line, for example "Source: mlx-community/Sonic-Music3-8bit · local version 10aa4ca (2026-10-01) · has an update", and a "Set Source…" button.
+- **Toolbar**: when there are findings, there is an extra "Updates N" button. Clicking it opens the updates window (laid out as in the mockup the user approved on 2026-12-05):
+  - The top: this Mac's hardware, free space on both sides, the date the usage record started, "Check for Upgrades" and "Settings…".
+  - A status box: the last check (time, models, seconds; nothing is downloaded, replaced or deleted by itself) and what is sent. While checking: a progress bar, "checked n / N · checking <model> · m new generations so far". When it stopped: cannot reach huggingface.co, or too many requests (checked n, m left), with Retry. When the NAS was not connected: its models were not checked, show the last results, and a "Connect NAS" button.
+  - Counts that jump to their sections: New generation, Repository updated, No new generation, Source unknown.
+  - **New generation**: one card per model with the place, name, level, size, usage and what was recognised ("Qwen 3.8 · Coder-Next · 180B parameters · MLX-Serve mixed 4/8 bit"); the upstream and the new generation side by side (date, task when it changed, parameters, licence; "renamed" when it was); the reasons; a table of copies (repository and a note, quantisation, size, fits, date) where a row is chosen with a click; the download command for the chosen row and the space it needs; a reminder to keep the old one; Open on Hugging Face, Copy Download Command, Ignore This Version.
+  - **Repository updated**: the 0.10.0 findings in the same repository, as cards with the reasons and command.
+  - **No new generation** and **Source unknown**: names only, with "Show Details" for one line per model (the same commit as the latest, sizes only, the upstream still the latest generation) or for "Set Source…" buttons.
+- **Card**: for models under "Upgrade", and those under "Worth a look" that really have an update, "· new version" is added after the status line; for a new generation worth a look, "· newer generation: <name> (worth a look)". Both put a small orange flag with an up arrow on the top edge of the book (or cartridge).
+- **Details window**: an extra source line, for example "Source: mlx-community/Sonic-Music3-8bit · local version 10aa4ca (2026-10-01) · has an update", and a "Set Source…" button; and a line on the upstream ("Made from Qwen/Qwen3.8-Coder-Next · newer generation: Qwen/Qwen4-35B-A3B").
 - **Menu bar menu**: when there are findings, there is an extra item "N model updates…".
 - **Settings**:
-  - "Model updates" section: scheduled checks (Off / Daily / Weekly), Check Now, the time of the last check;
+  - "Model updates" section: scheduled checks (Off / Daily / Weekly), Check for Upgrades, the time of the last check;
   - an explanation that huggingface.co is contacted, and what is sent.
 
 ### 2.6 For AI tools
 
-- **socket op `advice`** (look-only permission): returns the hardware, a usage summary, and for each model the source, local version, findings and advice, plus the time of the last check.
+- **socket op `advice`** (look-only permission): returns the hardware, a usage summary, and for each model the source, local version, findings and advice, plus the time of the last check, the record of the last run and, while checking, the progress. A `new_generation` finding carries `generation` (both models' facts, the lineup, the local format, quantisation and converter, and the copies); the model then also has `generationAdvice`.
   - With `refresh: true` it checks first. This requires that "Scheduled checks" is not off; otherwise it returns `updates_off`, with a hint to turn it on in Settings; the reply still includes what this Mac already knows.
   - Usage is given only as a summary (days used in the last 30/90 days, days sampled, the last time, which programs, how many bring-backs), not the daily record.
 - **socket op `set_source`** ("Bring back" permission): the parameters are the model (path or name) and the repository; it is saved after checking; the checking rules are the same as item 4 of 2.2; a source that does not match is marked "source not verified", so it does not lead to an in-place update command.
@@ -229,7 +263,7 @@ For each recognized model:
 ### 2.7 Privacy
 
 - Usage records and hardware information are stored in the local state folder (0600). AI tools the user allows (with a permission no lower than "Look only") can read the summary through the local socket (2.6); what an AI tool reads goes to its provider, and the explanation in Settings says so.
-- The app goes online only when the user turns on "Scheduled checks" or presses "Check Now"; it contacts only huggingface.co and sends what is described in 2.3; folder names never leave this Mac.
+- The app goes online only when the user turns on "Scheduled checks" or presses "Check for Upgrades"; it contacts only huggingface.co and sends what is described in 2.3 and 2.3a (repository names from model cards and from Hugging Face's own answers, and words taken from them); folder and file names never leave this Mac.
 
 ## 3. Not done
 
@@ -254,9 +288,9 @@ The first design draft and the code already written were given to an independent
 
 Not accepted:
 
-- The review suggested dropping scheduled checks and keeping only "Check Now": scheduled checks are the requirement itself, so they stay, off by default.
+- The review suggested dropping scheduled checks and keeping only "Check Now" (now "Check for Upgrades"): scheduled checks are the requirement itself, so they stay, off by default.
 - The review suggested dropping the AI's `set_source`: kept, but a source that does not match is marked "not verified" and gets no in-place update command, so even if the AI sets it wrong, another model's files are not mixed in.
-- The review suggested dropping guesses of newer versions by the same author: kept, but only up to "Worth a look", and both the interface and the AI say it is guessed from the name.
+- The review suggested dropping guesses of newer versions by the same author: kept in 0.10.0, but only up to "Worth a look", and both the interface and the AI said it was guessed from the name. After 0.10.2 it was replaced by the generation check (2.3a), which reads the facts Hugging Face gives (task, licence, parameters, architecture, base model tags) instead of guessing from names alone.
 - The daily details of the usage record stay on this Mac (needed to compute the last 30/90 days) and are not given out through the interface.
 
 Known limits:

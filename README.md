@@ -36,7 +36,7 @@ Finder copies files. ModelShelf moves models.
 - English and Chinese interface.
 - Works with AI tools: Claude Code and others can look up where a model is, and bring it back from the NAS when code needs it (see below).
 - When a model is brought back to the Mac and the NAS has room, its NAS copy can stay (or always go, or always stay; see Settings). Putting it back on the NAS later copies nothing: the NAS copy is read once to make sure it is intact, then only the Mac copy is deleted. When the NAS fills up, the copies that are also on the Mac can be deleted from the top of the NAS shelf.
-- Model updates (off by default): checks models downloaded from Hugging Face for newer versions and suggests upgrade, worth a look, or not now, from this Mac's GPU memory, how each model has been used lately and free space, with a download command. Only repository names written in model cards and commits are sent; never folder names or anything else about this Mac.
+- Upgrade check (scheduled checks off by default; "Check for Upgrades" runs it on demand): on Hugging Face, looks for newer commits of the repositories your models came from, and for a newer generation of the model each one was made from (Qwen3.8 → Qwen4, or a renamed successor), with copies of it in your format. Suggests upgrade, worth a look, or not now, from this Mac's GPU memory, how each model has been used lately and free space, with a download command into a new folder. Only public repository names from model cards and from Hugging Face's answers are sent; never folder or file names or anything else about this Mac.
 
 ## Requirements
 
@@ -96,7 +96,7 @@ It can't be sold on the Mac App Store. The App Store sandbox doesn't allow an ap
 - It has been tested against one NAS so far. Reports from Synology, QNAP, TrueNAS and others are welcome.
 - File contents and modification times are kept. Permissions, ACLs and extended attributes may not be.
 - The in-use check only sees programs running on this Mac under your account. It can't see another computer using a model on the NAS.
-- Upgrade advice only knows Hugging Face, and only recognises a model by itself when `hf download --local-dir` left its download record and the model card names its repository; for others the source can be set by hand. Civitai is not supported. Usage is only recorded while the app runs.
+- Upgrade advice only knows Hugging Face. A model is recognised by itself when `hf download --local-dir` left its download record and the model card names its repository, or when the card names a repository after the folder whose weights have the same sizes; a newer generation is found when the card says what the model was made from. For others the source can be set by hand. Civitai is not supported. Usage is only recorded while the app runs.
 
 ## Build and test
 

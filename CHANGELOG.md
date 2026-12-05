@@ -15,6 +15,18 @@
   - The drop banner and the ledge are redrawn only when they change, not on every pointer move.
   - Free space of NAS locations (for the tab tooltips) is read off the main thread, at most every 30 seconds.
 - A model that has just arrived keeps its slot until the next reading of the library shows it, so it does not vanish for a moment in between.
+- Upgrade check, by the kinds of models in the libraries and on Hugging Face only (`docs/UPDATES_AND_COPIES.md`, 2.3a):
+  - For each model, the model it was made from is found (the card's `base_model`, a repository the card names, or the card on Hugging Face), and the same author's later models are looked through for a newer generation: a higher version of the same family (Qwen3.8-Coder-Next → Qwen4-35B-A3B) or a renamed successor (Qwen-Image-Edit-2512 → Qwen-Image-2.1), with a compatible task, and not a converted copy.
+  - For the new generation, copies in the local copy's format (mlx-serve, mflux, …) are listed: one per maker, the local copy's maker, the model's author and community groups first, someone else's only for the same quantisation; with size, whether it fits this Mac, date and a download command into a new folder next to the old one.
+  - Its advice is at most "worth a look", with reasons: the lineup so far and the size next to the local one, missing variants, licence, architecture and task changes, usage, LoRAs made for the old model, sign-in.
+  - A model with no download record is recognised when its card names a repository after the folder and the weights have the same sizes there. The folder name only picks among names in the card and is never sent.
+  - The old name guess (`newer_repo`, `upstream_newer`) no longer runs.
+  - Progress per model; results appear as each model is checked. When huggingface.co cannot be reached the check stops at once. Each repository is asked for once per check.
+  - A NAS that is not connected keeps its models' earlier results (before, they were dropped), marked "Last" in the window.
+- The updates window is new, laid out as in the approved mockup: status and privacy box, counts that jump to sections, a card per new generation (upstream → new generation, reasons, a table of copies to choose from, the command for the chosen copy, keep-the-old-one note), repository updates, and folded lists of models with nothing new or no known source. States for checking, cannot connect, too many requests and NAS not connected.
+- On the shelf, a model with a newer version or generation worth a look gets a small orange flag on its top edge, and the tooltip names the new model. The details window says what the model was made from and whether a newer generation is out.
+- "Check Now" is now "Check for Upgrades". The scheduled check stays off by default; the button checks on demand.
+- AI tools: `model_advice` / `modelshelf advice` include the `new_generation` and `latest_generation` findings, `generationAdvice`, the last run and the progress; the plugin's skill and `/modelshelf:upgrades` explain them.
 
 ## 0.10.2 · 2026-12-04
 
