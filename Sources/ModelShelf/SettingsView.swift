@@ -259,7 +259,7 @@ final class SettingsView: FlippedView {
       tip: L("按这台 Mac 的 GPU 可用内存、各模型最近的使用情况和剩余空间给出建议。", "Advice from this Mac's GPU memory, how each model has been used lately, and free space."),
       controls: [
         ActionButton(L("查看", "View"), look: .bare) { [weak main] in main?.showUpdates() },
-        ActionButton(L("立即检查", "Check Now"), look: .bare) { [weak main] in
+        ActionButton(L("检查升级", "Check for Upgrades"), look: .bare) { [weak main] in
           main?.updates?.check()
           main?.showUpdates()
         },
