@@ -61,7 +61,6 @@ func durationText(_ seconds: Double) -> String {
   if s < 3600 { return L("\(s / 60) 分 \(String(format: "%02d", s % 60)) 秒", "\(s / 60)m \(String(format: "%02d", s % 60))s") }
   return L("\(s / 3600) 小时 \(String(format: "%02d", s % 3600 / 60)) 分", "\(s / 3600)h \(String(format: "%02d", s % 3600 / 60))m")
 }
-let dragType = NSPasteboard.PasteboardType("local.modelshelf.package")
 class FlippedView: NSView {
   override var isFlipped: Bool { true }
   override func setFrameSize(_ newSize: NSSize) {

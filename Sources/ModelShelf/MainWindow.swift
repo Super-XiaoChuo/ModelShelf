@@ -13,6 +13,10 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
     noticeIcon = NSImageView()
   var panels = [LibraryPanel](), panelKeys = ["", ""], detailsWindows = [NSWindowController]()
   private var taskCountAtLastLayout = -1, locationTabKey = "-"
+  /// Free space of each NAS location, for the tabs' tooltips. Read off the
+  /// main thread: a share that answers slowly must not stall the window.
+  private var locationSpace = [String: (free: UInt64, total: UInt64)](), locationSpaceRead = Date.distantPast,
+    readingLocationSpace = false
   private var visibleTasks: [TransferJob] {
     let pending = model.jobs.filter { !$0.state.terminal }.sorted { $0.created < $1.created }
     // Keep the shelves tall: little history while something is still running.
@@ -478,9 +482,24 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
           }
           return "\(host) · \(location.displayName)"
         }
+        if Date().timeIntervalSince(locationSpaceRead) > 30, !readingLocationSpace {
+          readingLocationSpace = true
+          let paths = model.remoteLocations.map(\.path)
+          DispatchQueue.global(qos: .utility).async { [weak self] in
+            var found = [String: (free: UInt64, total: UInt64)]()
+            for path in paths { found[path] = volumeSpace(path) }
+            DispatchQueue.main.async {
+              guard let self else { return }
+              self.locationSpace = found
+              self.locationSpaceRead = Date()
+              self.readingLocationSpace = false
+              self.refreshUI()
+            }
+          }
+        }
         let tabs = model.remoteLocations.map { location -> LibraryPanel.LocationTab in
           var lines = [tilde(location.path)]
-          if let space = volumeSpace(location.path), space.total > 0 {
+          if let space = locationSpace[location.path], space.total > 0 {
             lines.append(L("可用 \(bytesText(Int64(space.free))) / \(bytesText(Int64(space.total)))", "\(bytesText(Int64(space.free))) free / \(bytesText(Int64(space.total)))"))
           } else {
             lines.append(L("未连接", "Offline"))
@@ -558,9 +577,17 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
           }
         }
       }
-      let incoming = model.jobs.filter {
-        !$0.state.terminal && !$0.published && $0.destination.id == root?.id
-          && (q.isEmpty || $0.package.name.localizedCaseInsensitiveContains(q))
+      // Moves into this library. One that is in place keeps its slot until the
+      // next reading of the library shows the model itself, so that it never
+      // vanishes in between.
+      let landed = Set(shown.map(\.name))
+      let incoming = model.jobs.filter { job in
+        guard job.destination.id == root?.id, q.isEmpty || job.package.name.localizedCaseInsensitiveContains(q) else {
+          return false
+        }
+        if !job.state.terminal && !job.published { return true }
+        let placed = (job.published && !job.state.terminal) || fresh.contains { $0.id == job.id }
+        return placed && !landed.contains((job.targetName as NSString).lastPathComponent)
       }
       // "Also on the NAS" and "new version" after the state of a card.
       var badges = [String: String]()
@@ -643,6 +670,7 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
             tone: tone(j),
             enabled: false, details: { [weak self] in self?.taskDetails(j) }, delete: {}, move: {})
           slot.receiving = true
+          slot.arrival = (active: model.activeID == j.id, done: j.published || j.state == .completed)
           cards.append(slot)
         }
         // An outline waits where the module will stand once it has arrived.
@@ -673,6 +701,13 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
         panel.replaceCards(cards, message: message, symbol: symbol, offerChoose: root == nil)
       }
       applyProgress(panel.cards)
+      // The arrival state is fixed when the shelf is drawn; progress and task state may move on.
+      for card in panel.cards where card.receiving {
+        if let job = model.jobs.first(where: { $0.destination.id == root?.id && $0.package.name == card.package.name && (!$0.state.terminal || $0.state == .completed) }) {
+          card.arrival = (active: model.activeID == job.id, done: job.published || job.state == .completed)
+        }
+      }
+      panel.syncStages()
       panel.needsLayout = true
     }
     layout()

@@ -372,8 +372,8 @@ func hex(_ value: Int) -> NSColor {
     blue: CGFloat(value & 255) / 255, alpha: 1)
 }
 /// One model package on a shelf, drawn as a book spine or a cartridge. It can
-/// be dragged to the other shelf.
-final class CardView: NSView, NSDraggingSource {
+/// be carried to the other shelf (see `ShelfCarry`).
+final class CardView: NSView {
   let package: ModelPackage, side: Int, skin = Skin.current
   let titleField: NSTextField, stateField: NSTextField, sizeField: NSTextField
   let cover = CoverView(), badge = ProgressBadge()
@@ -389,13 +389,30 @@ final class CardView: NSView, NSDraggingSource {
   var sparks: ((Double, Bool) -> Void)?
   /// A package being moved away is pulled part of the way off the shelf.
   var lifted: Bool { progress != nil && !receiving }
-  /// Held by the pointer in a drag that has not ended yet.
-  private(set) var pulled = false { didSet { restyle() } }
+  /// Taken out by hand and not back yet: only its outline is in the slot.
+  var pulled: Bool { ShelfCarry.current?.state(of: self) == .away }
+  /// In the hand but over its own slot (pressed, or being pushed back in):
+  /// the carried picture stands in for it.
+  private var held: Bool { ShelfCarry.current?.state(of: self) == .held }
+  /// A book on its way here: the shelf draws it as an open book instead.
+  var staged = false { didSet { if staged != oldValue { restyle() } } }
+  /// Out of sight until the book being pushed into its slot is home.
+  var awaitingSeat = false { didSet { if awaitingSeat != oldValue { restyle() } } }
+  /// For a module on its way here: its copy is running now; it is in place.
+  var arrival = (active: false, done: false)
+  /// Copy progress of the task that moves it, if any.
+  var progressValue: Double? { progress }
+  /// Set while it is drawn as a picture for a carried or opened book.
+  private var picturing = false
+  /// The coloured outline under the pointer; a layer, so hovering redraws nothing.
+  private let ring = CAShapeLayer()
+  /// What the last drawing showed, to redraw only when that changes.
+  private var drawnKey = ""
   /// The package most recently pulled out by hand: it has already popped.
   static var pulledID: String?
   /// Drawn as an outline only: a module that is on its way, seen at the place
   /// it is leaving and at the place it is going to.
-  private var hollow: Bool { receiving || lifted || pulled }
+  private var hollow: Bool { (receiving || lifted || pulled) && !picturing }
   let moduleSize: NSSize
   private let tone: CardTone, brief: String, shortKind: String
   private var progress: Double?, progressColor = ShelfStyle.accent
@@ -460,6 +477,11 @@ final class CardView: NSView, NSDraggingSource {
     moveButton.setAccessibilityLabel(side == 0 ? L("移到 NAS", "Move to NAS") : L("移到 Mac", "Move to Mac"))
     super.init(frame: NSRect(origin: .zero, size: moduleSize))
     wantsLayer = true
+    ring.fillColor = nil
+    ring.lineWidth = 1.5
+    ring.isHidden = true
+    ring.zPosition = 90
+    layer?.addSublayer(ring)
     for field in [titleField, stateField, sizeField] {
       field.isSelectable = false
       field.isEditable = false
@@ -491,6 +513,8 @@ final class CardView: NSView, NSDraggingSource {
   required init?(coder: NSCoder) { fatalError() }
   /// Copy progress of the task that currently moves this package, or nil.
   func setProgress(_ fraction: Double?, color: NSColor = ShelfStyle.accent) {
+    // Called for every module whenever anything changes; most of the time nothing did.
+    guard fraction != progress || color != progressColor else { return }
     progress = fraction
     progressColor = color
     badge.isHidden = fraction == nil || !receiving
@@ -498,8 +522,9 @@ final class CardView: NSView, NSDraggingSource {
     badge.color = color
     restyle()
   }
-  private func restyle() {
-    alphaValue = tone == .offline ? 0.55 : 1
+  func restyle() {
+    let away = held || awaitingSeat || (staged && skin == .books)
+    alphaValue = away ? 0 : (tone == .offline ? 0.55 : 1)
     cover.alphaValue = hollow ? 0.4 : 1
     let showActions = hovering && !hollow
     detailsButton.isHidden = !showActions
@@ -512,7 +537,16 @@ final class CardView: NSView, NSDraggingSource {
     layer?.shadowOpacity = hollow ? 0 : (hovering || pressed ? 0.5 : 0.32)
     layer?.shadowRadius = hovering || pressed ? 9 : 5
     layer?.shadowOffset = CGSize(width: 0, height: hovering || pressed ? 9 : 4)
-    needsDisplay = true
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    ring.isHidden = hollow || !(hovering || pressed)
+    ring.strokeColor = ShelfStyle.accent.withAlphaComponent(pressed ? 1 : 0.85).cgColor
+    CATransaction.commit()
+    let key = "\(hollow)|\(progress.map { Int($0 * 1000) } ?? -1)|\(staged)"
+    if key != drawnKey {
+      drawnKey = key
+      needsDisplay = true
+    }
     applyPose(animated: true)
     float()
   }
@@ -544,7 +578,7 @@ final class CardView: NSView, NSDraggingSource {
   /// A module that is being moved away hovers gently above the shelf.
   private func float() {
     guard let layer else { return }
-    let wanted = (lifted || receiving) && motion
+    let wanted = (lifted || receiving) && motion && !staged
     if wanted, layer.animation(forKey: "float") == nil {
       let bob = CABasicAnimation(keyPath: "transform.translation.y")
       bob.fromValue = -2.5
@@ -661,7 +695,13 @@ final class CardView: NSView, NSDraggingSource {
     let w = bounds.width, h = bounds.height
     if shine.superlayer == nil {
       shine.zPosition = 100
-      shine.mask = shineMask
+      // A book is a plain rounded box: clipping to it is cheaper than a mask.
+      if skin == .books {
+        shine.masksToBounds = true
+        shine.cornerRadius = 3
+      } else {
+        shine.mask = shineMask
+      }
       shineBand.colors = [
         NSColor(white: 1, alpha: 0).cgColor, NSColor(white: 1, alpha: 0.42).cgColor,
         NSColor(white: 1, alpha: 0).cgColor,
@@ -713,7 +753,6 @@ final class CardView: NSView, NSDraggingSource {
     return (hex(0xe6ecf3), hex(0xd0dae6), hex(0x22344e))
   }
   private var outline: NSBezierPath {
-    let w = bounds.width, h = bounds.height
     if skin == .books {
       return NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 3, yRadius: 3)
     }
@@ -735,7 +774,10 @@ final class CardView: NSView, NSDraggingSource {
       with: rect, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine],
       attributes: [.font: font, .foregroundColor: color, .kern: kern, .paragraphStyle: style])
   }
+  /// The outline as a path, in the module's own coordinates.
+  var outlinePath: CGPath { outline.cgPath }
   override func draw(_ dirtyRect: NSRect) {
+    if staged && skin == .books && !picturing { return }
     let path = outline
     if hollow {
       NSColor.secondaryLabelColor.setStroke()
@@ -744,11 +786,48 @@ final class CardView: NSView, NSDraggingSource {
       path.stroke()
     }
     if skin == .books { drawSpine(path) } else { drawCartridge(path) }
-    if !hollow, hovering || pressed {
-      ShelfStyle.accent.withAlphaComponent(pressed ? 1 : 0.85).setStroke()
-      path.lineWidth = 1.5
-      path.stroke()
+  }
+  /// The module as a picture, without hover marks or outline: what is
+  /// carried in the hand, and the spine of an open book.
+  func picture() -> CGImage? {
+    let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+    picturing = true
+    defer { picturing = false }
+    if skin == .books {
+      return BookArt.image(bounds.size, scale: scale) { _ in self.draw(self.bounds) }
     }
+    let buttons = [detailsButton, menuButton, moveButton]
+    let hidden = buttons.map(\.isHidden), marks = (ring.isHidden, shine.isHidden)
+    buttons.forEach { $0.isHidden = true }
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    ring.isHidden = true
+    shine.isHidden = true
+    defer {
+      zip(buttons, hidden).forEach { $0.isHidden = $1 }
+      ring.isHidden = marks.0
+      shine.isHidden = marks.1
+      CATransaction.commit()
+    }
+    guard let rep = bitmapImageRepForCachingDisplay(in: bounds) else { return nil }
+    cacheDisplay(in: bounds, to: rep)
+    return rep.cgImage
+  }
+  /// How this package looks as a 3D book.
+  func bookLook(spine: CGImage?) -> BookLook {
+    let cloth = CardView.cloths[Int(nameHash(package.name) % UInt32(CardView.cloths.count))]
+    let pieces = bytesText(Int64(package.size)).split(whereSeparator: { $0.isWhitespace })
+    return BookLook(
+      name: package.name, tag: shortKind, number: String(pieces.first ?? ""),
+      unit: pieces.dropFirst().joined(separator: " "), gigabytes: Double(package.size) / 1e9,
+      cloth: hex(cloth.color), darkCloth: cloth.dark, width: moduleSize.width, spine: spine,
+      scale: window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2)
+  }
+  /// The look of an arriving book: its spine as it will stand on the shelf.
+  static func arrivingLook(_ package: ModelPackage, side: Int) -> BookLook {
+    let card = CardView(
+      package: package, side: side, state: "", tone: .ready, enabled: false, details: {}, delete: {}, move: {})
+    return card.bookLook(spine: card.picture())
   }
   private func drawSpine(_ path: NSBezierPath) {
     guard let context = NSGraphicsContext.current?.cgContext else { return }
@@ -886,7 +965,7 @@ final class CardView: NSView, NSDraggingSource {
   }
   override func hitTest(_ point: NSPoint) -> NSView? {
     // The whole module is the drag target, including its hover buttons: a
-    // click on a button runs it (see mouseUp), a drag from it moves the module.
+    // click on a button runs it (see track(from:)), a drag from it moves the module.
     super.hitTest(point) == nil ? nil : self
   }
   override func updateTrackingAreas() {
@@ -920,6 +999,14 @@ final class CardView: NSView, NSDraggingSource {
   override func layout() {
     super.layout()
     applyPose(animated: false)
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    let path = outlinePath
+    ring.frame = bounds
+    ring.path = path
+    // A known shape: the shadow need not be worked out from the drawing every frame.
+    layer?.shadowPath = path
+    CATransaction.commit()
     let w = bounds.width
     if skin == .books {
       // Buttons stack down the middle of the spine while the pointer is on it.
@@ -974,71 +1061,53 @@ final class CardView: NSView, NSDraggingSource {
     return [detailsButton, menuButton, moveButton].first { !$0.isHidden && $0.frame.contains(point) }
   }
   override func mouseDown(with event: NSEvent) {
+    if event.clickCount == 2, button(at: event) == nil {
+      showDetails()
+      return
+    }
     pressed = true
     restyle()
-    if event.clickCount == 2, button(at: event) == nil { showDetails() }
+    track(from: event)
   }
-  override func mouseUp(with event: NSEvent) {
-    pressed = false
-    restyle()
-    button(at: event)?.run()
-  }
-  override func mouseDragged(with event: NSEvent) {
-    guard dragEnabled else { return }
-    let item = NSPasteboardItem()
-    item.setString("\(side)|\(package.id)", forType: dragType)
-    let dragging = NSDraggingItem(pasteboardWriter: item)
-    // The drag preview is the module itself, without its hover buttons.
-    let wasHovering = hovering
-    hovering = false
-    restyle()
-    guard let representation = bitmapImageRepForCachingDisplay(in: bounds) else { return }
-    cacheDisplay(in: bounds, to: representation)
-    hovering = wasHovering
-    restyle()
-    let image = NSImage(size: bounds.size)
-    image.addRepresentation(representation)
-    dragging.setDraggingFrame(bounds, contents: image)
-    // Pulled out by hand: it clicks free, stars leave the slot, and only its
-    // outline stays behind until the move is over or called off.
-    Clack.play(.eject)
-    sparks?(0, true)
-    CardView.pulledID = package.id
-    pulled = true
-    beginDraggingSession(with: [dragging], event: event, source: self)
-  }
-  func draggingSession(
-    _ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext
-  ) -> NSDragOperation { .move }
-  func draggingSession(
-    _ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation
-  ) {
-    pressed = false
-    hovering = false
-    restyle()
-    settleAfterDrag(dropped: operation != [])
-  }
-  /// Not dropped on the other shelf, or the move was declined in a dialog:
-  /// the module goes back into its slot. A started move redraws the shelf,
-  /// which takes this view off it.
-  private func settleAfterDrag(dropped: Bool) {
-    DispatchQueue.main.asyncAfter(deadline: .now() + (dropped ? 0.5 : 0)) { [weak self] in
-      guard let self, self.pulled, self.superview != nil else { return }
-      if dropped, NSApp.modalWindow != nil || self.window?.attachedSheet != nil {
-        self.settleAfterDrag(dropped: true)
-        return
+  /// Follows the pointer until the button is let go: a click, or a module
+  /// carried to the other shelf. It runs its own event loop, so the end of a
+  /// drag is never missed, even when the shelf is redrawn meanwhile.
+  private func track(from down: NSEvent) {
+    guard let window else { return }
+    let start = down.locationInWindow
+    // A book tips forward as soon as it is pressed.
+    let tips = skin == .books && dragEnabled && motion && !receiving
+    var carry = tips ? ShelfCarry.begin(with: self, at: start, tip: true) : nil
+    var dragging = false, last = down
+    while let event = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) {
+      last = event
+      if event.type == .leftMouseUp { break }
+      let point = event.locationInWindow
+      if !dragging {
+        guard dragEnabled, !receiving, hypot(point.x - start.x, point.y - start.y) >= 4 else { continue }
+        dragging = true
+        if carry == nil { carry = ShelfCarry.begin(with: self, at: start, tip: false) }
+        carry?.pickUp()
       }
-      self.pulled = false
-      if CardView.pulledID == self.package.id { CardView.pulledID = nil }
-      if !self.lifted { self.insert(from: 14, appearing: false) }
+      carry?.follow(point)
     }
+    pressed = false
+    restyle()
+    if dragging {
+      carry?.release(at: last.locationInWindow)
+    } else {
+      carry?.putBack()
+      button(at: last)?.run()
+    }
+    // The pointer crossed other modules meanwhile; those events are stale.
+    window.discardEvents(matching: [.mouseEntered, .mouseExited], before: last)
+    LibraryPanel.syncHover(in: window)
   }
-  func ignoreModifierKeys(for session: NSDraggingSession) -> Bool { true }
 }
 /// The ledges of one shelf. Drawn above the modules so that a cartridge can
 /// sit in its slot.
 final class LedgeView: NSView {
-  var ledges = [CGFloat]() { didSet { needsDisplay = true } }
+  var ledges = [CGFloat]() { didSet { if ledges != oldValue { needsDisplay = true } } }
   /// Open slots waiting for a module: horizontal spans, in this view.
   var grooves = [ClosedRange<CGFloat>]() {
     didSet { if grooves != oldValue { needsDisplay = true } }
@@ -1100,6 +1169,7 @@ final class LedgeView: NSView {
       let color = palette.randomElement()!
       piece.fillColor = color.cgColor
       piece.shadowColor = color.cgColor
+      piece.shadowPath = piece.path
       piece.shadowOpacity = 0.9
       piece.shadowRadius = 3
       piece.shadowOffset = .zero
@@ -1126,6 +1196,7 @@ final class LedgeView: NSView {
       tail.endPoint = CGPoint(x: 1, y: 0.5)
       tail.colors = [NSColor(white: 1, alpha: 0).cgColor, NSColor.white.cgColor]
       tail.shadowColor = palette[2].cgColor
+      tail.shadowPath = CGPath(roundedRect: tail.bounds, cornerWidth: 1.2, cornerHeight: 1.2, transform: nil)
       tail.shadowOpacity = 1
       tail.shadowRadius = 4
       tail.shadowOffset = .zero
@@ -1237,6 +1308,10 @@ final class LedgeView: NSView {
 }
 /// Scrolling content of one shelf: the modules. The ledge stays put above them.
 final class ShelfDocument: FlippedView {}
+/// Over a shelf and its header: the open books of models being copied onto it.
+final class StageHost: FlippedView {
+  override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
 /// A shelf scrolls sideways; an ordinary mouse wheel moves it as well.
 final class ShelfScroll: NSScrollView {
   override func scrollWheel(with event: NSEvent) {
@@ -1261,6 +1336,28 @@ final class LibraryPanel: SurfaceView {
   let dropBanner = SurfaceView(), dropField = label("", size: 12.5, bold: true, color: .white)
   let scroll = ShelfScroll(), document = ShelfDocument(), ledgeView = LedgeView(), chooseButton: ActionButton,
     registerButton: ActionButton
+  let stageHost = StageHost()
+  /// Books being copied onto this shelf, by package name.
+  private(set) var stages = [String: BookStage]()
+  /// Where the modules stood before the shelf changed, so they slide to their new places.
+  private var slideFrom: [String: CGFloat]?
+  private static let all = NSHashTable<LibraryPanel>.weakObjects()
+  static func panels(in window: NSWindow?) -> [LibraryPanel] {
+    guard let window else { return [] }
+    return all.allObjects.filter { $0.window === window }
+  }
+  /// The other shelf under a point in window coordinates.
+  static func panel(at point: NSPoint, in window: NSWindow?, except side: Int) -> LibraryPanel? {
+    panels(in: window).first {
+      $0.side != side && !$0.isHiddenOrHasHiddenAncestor && $0.bounds.contains($0.convert(point, from: nil))
+    }
+  }
+  static func card(side: Int, id: String, in window: NSWindow?) -> CardView? {
+    panels(in: window).first { $0.side == side }?.cards.first { !$0.receiving && $0.package.id == id }
+  }
+  static func syncHover(in window: NSWindow?) {
+    for panel in panels(in: window) { panel.cards.forEach { $0.syncHover() } }
+  }
   /// NAS side only: one tab per saved location (for example several NAS
   /// devices, or an SSD and an HDD share), and a "+" that adds another.
   struct LocationTab {
@@ -1328,7 +1425,11 @@ final class LibraryPanel: SurfaceView {
       chooseButton, registerButton, dropBanner,
     ] { addSubview(v) }
     addSubview(ledgeView, positioned: .above, relativeTo: scroll)
+    addSubview(stageHost, positioned: .above, relativeTo: ledgeView)
+    stageHost.wantsLayer = true
+    stageHost.layer?.masksToBounds = true
     addSubview(duplicatesButton)
+    LibraryPanel.all.add(self)
     countField.alignment = .right
     capacityField.alignment = .right
     capacityField.font = .monospacedDigitSystemFont(ofSize: ShelfStyle.captionSize, weight: .regular)
@@ -1346,6 +1447,7 @@ final class LibraryPanel: SurfaceView {
     ) { [weak self] _ in
       self?.cards.forEach { $0.syncHover() }
       self?.updateGrooves()
+      self?.placeStages()
     }
     ledgeView.wantsLayer = true
     emptyIcon.imageScaling = .scaleProportionallyUpOrDown
@@ -1357,7 +1459,6 @@ final class LibraryPanel: SurfaceView {
     dropBanner.addSubview(dropField)
     dropField.lineBreakMode = .byTruncatingMiddle
     dropField.alignment = .center
-    registerForDraggedTypes([dragType])
     pathField.lineBreakMode = .byTruncatingMiddle
   }
   required init?(coder: NSCoder) { fatalError() }
@@ -1367,7 +1468,99 @@ final class LibraryPanel: SurfaceView {
     return (frame.minX + frame.width * 0.09)...(frame.maxX - frame.width * 0.09)
   }
   private func updateGrooves() {
-    ledgeView.grooves = cards.filter(\.receiving).map(span)
+    // An open book needs no slot yet.
+    ledgeView.grooves = cards.filter { $0.receiving && !(stages[$0.package.name]?.wide ?? false) }.map(span)
+  }
+  /// The room a module takes on the shelf.
+  private func slotWidth(of card: CardView) -> CGFloat {
+    if card.receiving, let stage = stages[card.package.name] { return stage.width }
+    return card.moduleSize.width
+  }
+  /// Books on their way here are shown open while they are copied, shut and
+  /// pushed in when they arrive. Called whenever the shelf or a task changes.
+  func syncStages() {
+    guard Skin.current == .books else {
+      stages.values.forEach { $0.dismiss() }
+      return
+    }
+    var coming = [String: CardView]()
+    for card in cards where card.receiving { coming[card.package.name] = coming[card.package.name] ?? card }
+    for (name, card) in coming {
+      card.staged = true
+      let stage: BookStage
+      if let known = stages[name], known.phase != .gone {
+        stage = known
+      } else {
+        stage = BookStage(
+          look: CardView.arrivingLook(card.package, side: side), opening: card.arrival.active && !card.arrival.done)
+        stage.onWidth = { [weak self] in self?.relayoutAnimated() }
+        stage.onImpact = { [weak self] in self?.stageImpact(name) }
+        stage.onGone = { [weak self, weak stage] in self?.stageGone(name, stage) }
+        stages[name] = stage
+        stageHost.layer?.addSublayer(stage.root)
+        relayoutAnimated()
+        layoutSubtreeIfNeeded()
+        // A book carried here by hand appears once it has landed.
+        if !(ShelfCarry.landing.map { $0.name == name && $0.side == side } ?? false) { stage.appear(landed: false) }
+      }
+      stage.progress = card.progressValue ?? (card.arrival.done ? 1 : 0)
+      stage.active = card.arrival.active && !card.arrival.done
+      if card.arrival.done { stage.finish() }
+    }
+    for (name, stage) in stages where coming[name] == nil {
+      if let arrived = cards.first(where: { !$0.receiving && $0.package.name == name }) {
+        arrived.awaitingSeat = true
+        stage.seat()
+      } else {
+        stage.dismiss()
+      }
+    }
+  }
+  private func stageImpact(_ name: String) {
+    guard let card = cards.first(where: { !$0.receiving && $0.package.name == name }) else { return }
+    Clack.play(.insert)
+    ledgeView.thump(span(of: card), after: 0)
+    ledgeView.sparkle(span(of: card), after: 0, lively: false)
+  }
+  private func stageGone(_ name: String, _ stage: BookStage?) {
+    guard let stage, stages[name] === stage else { return }
+    stages[name] = nil
+    for card in cards where card.package.name == name { card.awaitingSeat = false }
+    relayoutAnimated()
+  }
+  /// Each open book stands at its module's place on the shelf.
+  private func placeStages() {
+    guard !stages.isEmpty else { return }
+    let ledge = Skin.current.topPad + Skin.current.maxHeight - Skin.current.sink
+    for (name, stage) in stages {
+      guard
+        let card = cards.first(where: { $0.receiving && $0.package.name == name })
+          ?? cards.first(where: { $0.package.name == name })
+      else { continue }
+      stage.place(slot: stageHost.convert(NSPoint(x: card.frame.minX, y: ledge), from: document))
+    }
+  }
+  private func relayoutAnimated() {
+    slideFrom = slideFrom ?? Dictionary(cards.map { ($0.package.name, $0.frame.minX) }, uniquingKeysWith: { a, _ in a })
+    needsLayout = true
+  }
+  /// Modules that changed place glide there; the ones beside an opening book make room.
+  private func applySlide() {
+    guard let from = slideFrom else { return }
+    slideFrom = nil
+    guard Book.motion else { return }
+    for card in cards {
+      guard let old = from[card.package.name], let layer = card.layer else { continue }
+      let dx = old - card.frame.minX
+      guard abs(dx) > 0.5 else { continue }
+      let slide = CABasicAnimation(keyPath: "transform.translation.x")
+      slide.fromValue = dx
+      slide.toValue = 0
+      slide.isAdditive = true
+      slide.duration = 0.38
+      slide.timingFunction = Book.curve(0.2, 0.8, 0.2, 1)
+      layer.add(slide, forKey: "slide")
+    }
   }
   /// Set before `replaceCards`: names that a finished move has just brought
   /// here, and packages that one has just taken away. A small model can be
@@ -1420,6 +1613,7 @@ final class LibraryPanel: SurfaceView {
     let leaving = cards.filter {
       !$0.receiving && departedIDs.contains($0.package.id) && !staying.contains($0.package.id)
     }
+    let places = Dictionary(cards.map { ($0.package.name, $0.frame.minX) }, uniquingKeysWith: { a, _ in a })
     // The shelf may have been redrawn twice in one go; the cards on it then
     // have no place yet, and a departing one would fade at the left edge.
     if !leaving.isEmpty { layoutSubtreeIfNeeded() }
@@ -1442,9 +1636,11 @@ final class LibraryPanel: SurfaceView {
     var arrivals = [(CardView, Double)](), comers = [CardView]()
     for card in new {
       let id = card.package.id
+      // A book that is copied here is shown open, and pushed in, by the shelf.
+      let staged = Skin.current == .books && (card.receiving || stages[card.package.name] != nil)
       if card.receiving {
         if !awaited.contains(card.package.name) {
-          card.appear()
+          if !staged { card.appear() }
           comers.append(card)
         }
       } else if card.lifted {
@@ -1453,7 +1649,7 @@ final class LibraryPanel: SurfaceView {
       } else if raised.contains(id) {
         // The move was called off: back into its own slot.
         arrivals.append((card, card.insert(from: 18, appearing: false)))
-      } else if awaited.contains(card.package.name), !known.contains(id) {
+      } else if awaited.contains(card.package.name), !known.contains(id), !staged {
         arrivals.append((card, card.insert(from: 18)))
       }
     }
@@ -1480,6 +1676,8 @@ final class LibraryPanel: SurfaceView {
       card.cover.pattern = pattern
       recent.append(pattern)
     }
+    if !places.isEmpty, !new.isEmpty { slideFrom = places }
+    syncStages()
     if entrancePending, !new.isEmpty {
       // Positions are needed before the modules can fall into them.
       layoutSubtreeIfNeeded()
@@ -1548,17 +1746,20 @@ final class LibraryPanel: SurfaceView {
     let ledgeY = skin.topPad + skin.maxHeight - skin.sink
     var x: CGFloat = 18
     for card in cards {
-      let size = card.moduleSize
+      let size = card.moduleSize, width = slotWidth(of: card)
+      let raised = (card.lifted || card.receiving) && !card.staged
       card.frame = NSRect(
-        x: x, y: ledgeY + skin.sink - size.height - (card.lifted || card.receiving ? 18 : 0), width: size.width,
-        height: size.height)
-      x += size.width + skin.gap
+        x: x, y: ledgeY + skin.sink - size.height - (raised ? 18 : 0), width: width, height: size.height)
+      x += width + skin.gap
     }
     document.frame = NSRect(
       x: 0, y: 0, width: max(dw, x - skin.gap + 18), height: scroll.contentSize.height)
     ledgeView.frame = scroll.frame
     ledgeView.ledges = [ledgeY]
     updateGrooves()
+    stageHost.frame = NSRect(x: 0, y: 0, width: w, height: scroll.frame.maxY)
+    placeStages()
+    applySlide()
     emptyIcon.frame = NSRect(x: dw / 2 - 24, y: 30, width: 48, height: 40)
     empty.frame = NSRect(x: 24, y: 78, width: dw - 48, height: 38)
     empty.preferredMaxLayoutWidth = dw - 48
@@ -1583,45 +1784,33 @@ final class LibraryPanel: SurfaceView {
   func neededHeight(width: CGFloat) -> CGFloat {
     38 + Skin.current.row
   }
-  override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { feedback(sender) }
-  override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation { feedback(sender) }
-  func feedback(_ sender: NSDraggingInfo) -> NSDragOperation {
-    guard let token = sender.draggingPasteboard.string(forType: dragType) else {
-      return rejectDropFeedback(L("只能拖动书架上的模型", "Only models from a shelf can be dropped here"))
-    }
+  /// A module carried over this shelf: says whether it can be put here.
+  @discardableResult
+  func dragHover(_ token: String) -> Bool {
     let parts = token.split(separator: "|", maxSplits: 1, omittingEmptySubsequences: false)
-    guard parts.count == 2, let sourceSide = Int(parts[0]), [0, 1].contains(sourceSide),
-      !parts[1].isEmpty
-    else {
+    guard parts.count == 2, let sourceSide = Int(parts[0]), [0, 1].contains(sourceSide), !parts[1].isEmpty else {
       return rejectDropFeedback(L("请重新拖动", "Please drag again"))
     }
     guard sourceSide != side else {
-      // Dragging over its own shelf is not an error worth a red banner.
       showDropFeedback("", accepting: false)
-      return []
+      return false
     }
     guard let text = preview?(token, side) else {
-      return rejectDropFeedback(
-        rejectionReason?(token, side)
-          ?? L("现在不能移动", "Cannot move right now"))
+      return rejectDropFeedback(rejectionReason?(token, side) ?? L("现在不能移动", "Cannot move right now"))
     }
     showDropFeedback(text, accepting: true)
-    return .move
-  }
-  override func draggingExited(_ sender: NSDraggingInfo?) { showDropFeedback("", accepting: false) }
-  override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
-    defer { showDropFeedback("", accepting: false) }
-    guard let token = sender.draggingPasteboard.string(forType: dragType),
-      preview?(token, side) != nil
-    else { return false }
-    drop?(token, side)
     return true
   }
-  private func rejectDropFeedback(_ text: String) -> NSDragOperation {
+  func dragLeave() { showDropFeedback("", accepting: false) }
+  private func rejectDropFeedback(_ text: String) -> Bool {
     showDropFeedback(text, accepting: false)
-    return []
+    return false
   }
   private func showDropFeedback(_ text: String, accepting: Bool) {
+    // Asked on every pointer move during a drag; only a change is worth a redraw.
+    guard text != dropField.stringValue || accepting != dropAccepting || dropBanner.isHidden != text.isEmpty else {
+      return
+    }
     dropAccepting = accepting
     dropField.stringValue = text
     dropBanner.toolTip = text.isEmpty ? nil : text
