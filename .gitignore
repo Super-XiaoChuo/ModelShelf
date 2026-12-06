@@ -9,3 +9,6 @@ __pycache__/
 # Test records and early experiments stay on this Mac; they are not published
 evidence/
 experiments/
+
+# Notes for the next working session stay on this Mac
+.local/

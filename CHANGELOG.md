@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `docs/` keeps only the current documents (specification, acceptance, AI integration, development, updates and copies, install notes, original requirements). The records of earlier versions and the working notes were removed; they remain in the git history.
 - Books skin: a model being moved onto a shelf is shown as a 3D book (design 2, "leaning back").
   - Pressing a book tips it forward, top towards you; dragging lifts it out of its slot and carries it with a soft shadow.
   - Let go over the other shelf: it flies to its place there and lies open, leaning back a little, while it is copied. The neighbours slide aside to make room. Pages turn while the copy runs (900 ms a page, two pages half a turn apart) and the right page shows the percentage; the left page shows copied / total.
@@ -46,7 +47,7 @@
 - "Which program is using it" is looked up with the library's current device number plus the file number, not the device number recorded at scan time: after the NAS reconnects and before the rescan finishes, a model in use can still be recognized and will not be moved or deleted.
 - If another disk is mounted inside a task's staging folder, cleanup does not go in to delete it; it is kept.
 - Equality comparison of `Stamp` no longer includes the device number either; scanning does not read mounted volumes when deciding a folder's type either.
-- The changes went through a separate review, and all review comments have been addressed (see `docs/NEXT_SESSION.md`).
+- The changes went through a separate review, and all review comments have been addressed.
 - The repository is now in English: commit messages (rewritten), documents, the changelog, script comments and the plugin. Only `README.zh-CN.md` stays in Chinese; the app itself is still bilingual. The install notes in the zip are now `INSTALL.txt`. Plugin version 0.10.2 (its README and one error message changed).
 
 ## 0.10.1 · 2026-12-04
@@ -462,4 +463,4 @@ The transfer engine, task rows, location management in Settings, member details 
 
 ## 0.1.10 and earlier
 
-See `docs/ACCEPTANCE_0.1.*.md`, `docs/DELIVERY_0.1.*.md`, `docs/WORK_STATUS.md` (historical, no longer updated).
+The acceptance, delivery and UI records of 0.1.x were in `docs/` until 2026-12-06; they remain in the git history.
