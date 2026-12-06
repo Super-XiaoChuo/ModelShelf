@@ -48,8 +48,8 @@ Finder copies files. ModelShelf moves models.
 Prebuilt downloads are not published yet. To build it yourself:
 
 ```sh
-git clone https://github.com/Super-XiaoChuo/Model_Switch.git
-cd Model_Switch
+git clone https://github.com/Super-XiaoChuo/ModelShelf.git
+cd ModelShelf
 ./scripts/build-macos.sh        # builds dist/ModelShelf.app
 ```
 

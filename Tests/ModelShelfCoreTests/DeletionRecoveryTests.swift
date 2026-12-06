@@ -15,7 +15,7 @@ final class DeletionRecoveryTests: XCTestCase {
     service = DeletionService(store: store)
   }
   override func tearDownWithError() throws {
-    guard base.contains("/Model_Switch/.test-data/unit/recovery-") else { return }
+    guard base.contains("/.test-data/unit/recovery-") else { return }
     try FileManager.default.removeItem(atPath: base)
   }
   func put(_ path: String, text: String = "SYNTHETIC recovery fixture") throws {

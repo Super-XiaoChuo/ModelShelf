@@ -63,7 +63,7 @@ final class DeletionIntentTests: XCTestCase {
   }
   override func tearDownWithError() throws {
     if ProcessInfo.processInfo.environment["MODELSHELF_INTENT_PROCESS_ROOT"] != nil { return }
-    guard base.contains("/Model_Switch/.test-data/unit/deletion-intent-") else { return }
+    guard base.contains("/.test-data/unit/deletion-intent-") else { return }
     try FileManager.default.removeItem(atPath: base)
   }
   func put(_ path: String, text: String = "SYNTHETIC intent fixture", at fs: SafeRoot? = nil) throws {

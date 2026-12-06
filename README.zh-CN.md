@@ -48,8 +48,8 @@
 暂时没有发布预编译的安装包，请自行构建：
 
 ```sh
-git clone https://github.com/Super-XiaoChuo/Model_Switch.git
-cd Model_Switch
+git clone https://github.com/Super-XiaoChuo/ModelShelf.git
+cd ModelShelf
 ./scripts/build-macos.sh        # 生成 dist/ModelShelf.app
 ```
 

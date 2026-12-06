@@ -19,7 +19,7 @@ final class CoreTests: XCTestCase {
     engine = TransferEngine(store: store)
   }
   override func tearDownWithError() throws {  // All fixtures are disposable and confined to this project's test root.
-    guard base.contains("/Model_Switch/.test-data/unit/") else { return }
+    guard base.contains("/.test-data/unit/") else { return }
     try FileManager.default.removeItem(atPath: base)
   }
   func put(_ path: String, _ data: Data = Data("synthetic fixture".utf8), root: LibraryRoot? = nil)
