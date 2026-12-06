@@ -314,15 +314,51 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
   var openShelves: (() -> Void)?, openDashboard: (() -> Void)?, openSettings: (() -> Void)?, openUpdates: (() -> Void)?
   /// Models with a newer version, for the menu.
   var updateCount: (() -> Int)?
+  private var panel: StatusMenuPanel?
   init(model: Coordinator) {
     self.model = model
     super.init()
     StatsHub.shared.listeners.append { [weak self] in self?.update() }
+    // After the screen was locked or the Mac slept, the menu bar has been
+    // seen to keep showing an old picture of the item (the readings of the
+    // moment the screen locked, wider than the item, over its neighbour)
+    // while the item itself was current. A new item is drawn afresh.
+    let workspace = NSWorkspace.shared.notificationCenter
+    for name in [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification] {
+      workspace.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in self?.renew() }
+    }
+    DistributedNotificationCenter.default().addObserver(
+      forName: Notification.Name("com.apple.screenIsUnlocked"), object: nil, queue: .main
+    ) { [weak self] _ in self?.renew() }
     update()
+  }
+  /// Replaces the item with a new one.
+  private func renew() {
+    panel?.dismiss()
+    if let item { NSStatusBar.system.removeStatusItem(item) }
+    item = nil
+    update()
+  }
+  /// Opens or closes the menu.
+  @objc private func toggle(_ sender: Any?) {
+    if let open = panel {
+      open.dismiss()
+      return
+    }
+    guard let button = item?.button else { return }
+    let menu = NSMenu()
+    menuNeedsUpdate(menu)
+    let shown = StatusMenuPanel(items: menu.items, below: button)
+    shown.onClose = { [weak self, weak shown] in
+      if self?.panel === shown { self?.panel = nil }
+    }
+    panel = shown
+    shown.open()
   }
   /// Applies the settings and the newest readings.
   func update() {
     guard Prefs.menuBar else {
+      panel?.dismiss()
       if let item { NSStatusBar.system.removeStatusItem(item) }
       item = nil
       return
@@ -331,15 +367,21 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
       let created = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
       created.button?.image = NSImage(systemSymbolName: "books.vertical", accessibilityDescription: "ModelShelf")
       created.button?.imagePosition = .imageLeading
-      let menu = NSMenu()
-      menu.delegate = self
-      created.menu = menu
+      // The menu is a panel (see StatusMenuPanel), opened on press as a menu is.
+      created.button?.target = self
+      created.button?.action = #selector(toggle(_:))
+      created.button?.sendAction(on: [.leftMouseDown, .rightMouseDown])
       item = created
     }
     let s = StatsHub.shared.latest, space = StatsHub.shared.space
     var parts = [(key: String, text: String)]()
     if let job = model.jobs.first(where: { $0.id == model.activeID }) {
-      parts.append(("move", percentText(Double(job.completedBytes) / Double(max(1, job.package.size)))))
+      // While the copy is read back and checked, a shield and how far that is.
+      if job.state == .verifying, let checked = job.verifiedBytes {
+        parts.append(("verify", percentText(Double(checked) / Double(max(1, job.package.size)))))
+      } else {
+        parts.append(("move", percentText(Double(job.completedBytes) / Double(max(1, job.package.size)))))
+      }
     }
     for key in Prefs.menuChoices.map(\.key) where Prefs.menuItems.contains(key) {
       switch key {
@@ -359,7 +401,7 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
       : MenuIcon.strip(parts)
     item?.button?.title = ""
     item?.button?.setAccessibilityLabel(
-      "ModelShelf " + parts.map { "\(Prefs.menuHelp[$0.key] ?? L("搬运", "Moving")) \($0.text)" }.joined(separator: ", "))
+      "ModelShelf " + parts.map { "\(Prefs.menuHelp[$0.key] ?? ($0.key == "verify" ? L("校验", "Verifying") : L("搬运", "Moving"))) \($0.text)" }.joined(separator: ", "))
   }
   func menuNeedsUpdate(_ menu: NSMenu) {
     model.refreshUsage(cooldown: 8)
@@ -379,7 +421,11 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
     let held = model.localPackages.filter { !model.users(of: $0).isEmpty }
     info(L("使用中的模型", "Models in use"), held.isEmpty ? L("没有", "None") : held.map(\.name).joined(separator: "、"), "use")
     if let job = model.jobs.first(where: { $0.id == model.activeID }) {
-      info(L("正在搬运", "Moving"), "\(job.package.name) · \(percentText(Double(job.completedBytes) / Double(max(1, job.package.size))))")
+      if job.state == .verifying, let checked = job.verifiedBytes {
+        info(L("正在校验", "Verifying"), "\(job.package.name) · \(percentText(Double(checked) / Double(max(1, job.package.size))))", "verify")
+      } else {
+        info(L("正在搬运", "Moving"), "\(job.package.name) · \(percentText(Double(job.completedBytes) / Double(max(1, job.package.size))))", "move")
+      }
     }
     menu.addItem(.separator())
     menu.addItem(ActionItem(L("书架", "Shelves"), symbol: "books.vertical") { [weak self] in self?.openShelves?() })
