@@ -12,6 +12,8 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
       size: ShelfStyle.captionSize, color: .tertiaryLabelColor),
     noticeIcon = NSImageView()
   var panels = [LibraryPanel](), panelKeys = ["", ""], detailsWindows = [NSWindowController]()
+  /// Open task details, by task.
+  var taskDetailWindows = [String: TaskDetailsWindow]()
   private var taskCountAtLastLayout = -1, locationTabKey = "-"
   /// Free space of each NAS location, for the tabs' tooltips. Read off the
   /// main thread: a share that answers slowly must not stall the window.
@@ -678,7 +680,7 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
             package: j.package, side: side,
             state: L("接收中 · \(j.displayStateLabel(active: model.activeID == j.id))", "Receiving · \(j.displayStateLabel(active: model.activeID == j.id))"),
             tone: tone(j),
-            enabled: false, details: { [weak self] in self?.taskDetails(j) }, delete: {}, move: {})
+            enabled: false, details: { [weak self] in self?.taskDetails(j.id) }, delete: {}, move: {})
           slot.receiving = true
           slot.arrival = (active: model.activeID == j.id, done: j.published || j.state == .completed)
           cards.append(slot)
@@ -761,7 +763,8 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
         direction: job.direction(
           localID: model.config.local?.id, remoteID: model.config.remote?.id),
         active: active, finishing: model.finishingJobs.contains(job.id),
-        details: { [weak self] in self?.taskDetails(job) },
+        verifyEstimate: model.verifyEstimate(for: job),
+        details: { [weak self] in self?.taskDetails(job.id) },
         pauseOrResume: { [weak self] in
           if active { self?.model.pause(job) } else { self?.model.resume(job) }
         },
@@ -769,6 +772,12 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
         rename: { [weak self] in self?.rename(job) })
       row.frame = NSRect(x: 2, y: nextY, width: width - 4, height: TaskRowView.height(job))
       nextY += TaskRowView.height(job) + ShelfStyle.taskRowGap
+    }
+    // Open task details follow their task.
+    for (id, window) in taskDetailWindows {
+      if let job = model.jobs.first(where: { $0.id == id }) {
+        window.update(job, active: model.activeID == id, direction: direction(of: job))
+      }
     }
   }
   func parse(_ token: String) -> (Int, ModelPackage)? {
@@ -1146,11 +1155,20 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
     detail.center()
     controller.showWindow(nil)
   }
-  func taskDetails(_ j: TransferJob) {
-    let remaining = j.package.members.filter { !j.cleaned.contains($0.relative) }.map(\.relative)
-    alert(
-      L("\(j.package.name) · \(j.displayStateLabel(active: model.activeID == j.id))\n\n目标：\(j.finalPath)\n临时文件：\(join(j.destination.path,j.payload))\n待删除的原文件：\(join(j.source.path,j.quarantine))\n复制 \(String(format:"%.1f",j.copySeconds)) 秒 · 校验 \(String(format:"%.1f",j.verifySeconds)) 秒\n\(j.memberProgressDescription ?? "")\n原文件还剩 \(remaining.count) 个：\n\(remaining.joined(separator:"\n"))\n\n\(j.error ?? "")", "\(j.package.name) · \(j.displayStateLabel(active: model.activeID == j.id))\n\nDestination: \(j.finalPath)\nTemporary files: \(join(j.destination.path,j.payload))\nOriginals pending deletion: \(join(j.source.path,j.quarantine))\nCopy \(String(format:"%.1f",j.copySeconds)) s · verify \(String(format:"%.1f",j.verifySeconds)) s\n\(j.memberProgressDescription ?? "")\nOriginals left: \(remaining.count)\n\(remaining.joined(separator:"\n"))\n\n\(j.error ?? "")")
-    )
+  /// Opens (or brings forward) the details of a task.
+  func taskDetails(_ id: String) {
+    guard let job = model.jobs.first(where: { $0.id == id }) else { return }
+    let window = taskDetailWindows[id] ?? {
+      let made = TaskDetailsWindow(job: job)
+      made.onClose = { [weak self] in self?.taskDetailWindows[id] = nil }
+      taskDetailWindows[id] = made
+      return made
+    }()
+    window.show(job, active: model.activeID == id, direction: direction(of: job))
+    window.window?.makeKeyAndOrderFront(nil)
+  }
+  private func direction(of job: TransferJob) -> String {
+    job.direction(localID: model.config.local?.id, remoteID: model.config.remote?.id)
   }
   func alert(_ text: String) {
     let a = NSAlert()
