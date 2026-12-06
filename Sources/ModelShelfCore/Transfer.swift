@@ -29,6 +29,14 @@ public final class TransferEngine {
   /// (a task resumed after publication) always hashes it in full first.
   public enum Recheck { case full, stamps }
   public var recheck: Recheck = .full
+  /// false ("fast moves"): a file just written is not read back. Its size
+  /// and modification time are noted when it has been written, and the
+  /// verification only confirms they did not change; if they did, it is
+  /// read back and hashed as usual. Corruption that keeps both, such as a
+  /// bad write on the server, is not found. Only with `.stamps`.
+  public var readBack = true
+  /// Files whose stamps were noted when written, not read back, this run.
+  private var notedWhenWritten = Set<String>()
   private var contentVerified = false
   /// Size and modification time of each target member as observed around its
   /// SHA-256 read-back in this run.
@@ -66,15 +74,15 @@ public final class TransferEngine {
   }
   private func timedHash(
     _ fs: SafeRoot, _ path: String, _ job: TransferJob, _ control: TaskControl,
-    requireSource: Bool = true
+    requireSource: Bool = true, read: (Int) -> Void = { _ in }
   )
     throws -> String
   {
     let start = ProcessInfo.processInfo.systemUptime
     defer { verifyElapsed += ProcessInfo.processInfo.systemUptime - start }
-    return try fs.hash(path) {
+    return try fs.hash(path, checkpoint: {
       try self.checkpoint(job, control: control, requireSource: requireSource)
-    }
+    }, read: read)
   }
   public init(store: JournalStore, smbFactory: @escaping SMBTransportFactory = { _ in
     throw ShelfError.message("SMB 凭据未在本次运行中提供；保留任务数据")
@@ -91,6 +99,7 @@ public final class TransferEngine {
     if let state = state {
       job.state = state
       if state != .copying { job.rate = 0 }
+      job.verifiedBytes = state == .verifying ? 0 : nil
     }
     statistics(&job)
     job.updated = Date()
@@ -318,6 +327,10 @@ public final class TransferEngine {
         close(output)
         try dst.renameOwned(part, toRoot: dst, to: target)
         try keepModified(dst, target, m)
+        if !readBack, recheck == .stamps {
+          verifiedStamps[m.relative] = try dst.stamp(target)
+          notedWhenWritten.insert(m.relative)
+        }
         let seconds = clock() - fileStart
         transferLog.notice(
           "copy \(index + 1, privacy: .public)/\(total, privacy: .public): \(Self.megabytes(m.stamp.size), privacy: .public) MB in \(Self.round(seconds), privacy: .public) s = \(Self.megabytes(UInt64(Double(m.stamp.size) / max(seconds, 0.001))), privacy: .public) MB/s; source wait \(Self.round(waited), privacy: .public) s, write \(Self.round(writing), privacy: .public) s, hash wait \(Self.round(hashing), privacy: .public) s, flush \(Self.round(flushing), privacy: .public) s, close and rename \(Self.round(clock() - closing), privacy: .public) s")
@@ -334,8 +347,10 @@ public final class TransferEngine {
         source: job.source)
       try emit(&job, .verifying)
       try hook?(.beforeVerify, job)
-      try verifyTarget(job, fs: dst, base: job.payload, control: control)
+      try verifyTarget(job, fs: dst, base: job.payload, control: control, report: true)
       contentVerified = true
+      // Some files were only confirmed by size and time: say so on the task.
+      if !notedWhenWritten.isEmpty { job.readBack = false }
       try requireUnchanged(
         job.package, Scanner.inspect(job.source, spec: job.package.spec, fs: src),
         source: job.source)
@@ -634,8 +649,20 @@ public final class TransferEngine {
   }
   func verifyTarget(
     _ job: TransferJob, fs: SafeRoot, base: String, control: TaskControl,
-    requireSource: Bool = true, content: Bool = true
+    requireSource: Bool = true, content: Bool = true, report: Bool = false
   ) throws {
+    // How far the read-back is, for the window: bytes checked and speed.
+    var shown = job, checked: UInt64 = 0, recent = RecentRate(), tick = Date.distantPast
+    func checkedMore(_ n: Int) {
+      guard report else { return }
+      checked += UInt64(n)
+      shown.verifiedBytes = checked
+      shown.rate = recent.add(total: checked)
+      if Date().timeIntervalSince(tick) > 0.2 {
+        progress?(shown)
+        tick = Date()
+      }
+    }
     if base == job.targetName {
       guard let identity = job.finalIdentity,
         identity.sameIdentity(try fs.stamp(base))
@@ -680,9 +707,12 @@ public final class TransferEngine {
       if recheck == .stamps, job.hashes[m.relative] != nil, stamp.size == m.stamp.size,
         let seen = verifiedStamps[m.relative], seen.size == stamp.size,
         seen.seconds == stamp.seconds, seen.nanos == stamp.nanos
-      { continue }
+      {
+        checkedMore(Int(clamping: m.stamp.size))
+        continue
+      }
       guard let expected = job.hashes[m.relative], stamp.size == m.stamp.size,
-        try timedHash(fs, target, job, control, requireSource: requireSource) == expected
+        try timedHash(fs, target, job, control, requireSource: requireSource, read: checkedMore) == expected
       else { throw ShelfError.message("SHA-256 内容校验失败：\(m.relative)") }
       // Remember the stamp only if it did not move while the file was read.
       let after = try fs.stamp(target)
@@ -692,6 +722,7 @@ public final class TransferEngine {
         verifiedStamps[m.relative] = nil
       }
     }
+    if report { progress?(shown) }
   }
   func cleanSource(_ job: inout TransferJob, src: SafeRoot, dst: SafeRoot, control: TaskControl)
     throws

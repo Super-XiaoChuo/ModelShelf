@@ -724,8 +724,9 @@ public final class ControlService {
       finished: !running, succeeded: job.state == .completed, needsUser: !running && !job.state.terminal,
       placed: job.state == .completed || job.published,
       bytesDone: job.state == .completed ? job.package.size : job.completedBytes, bytesTotal: job.package.size,
-      bytesPerSecond: job.state == .copying ? job.rate : 0, error: job.error, requestedBy: job.requestedBy,
-      targetPath: job.finalPath, created: job.created, updated: job.updated)
+      bytesPerSecond: job.state == .copying || job.state == .verifying ? job.rate : 0, error: job.error, requestedBy: job.requestedBy,
+      targetPath: job.finalPath, created: job.created, updated: job.updated,
+      verifiedBytes: job.state == .verifying ? job.verifiedBytes : nil)
   }
 
   // MARK: Hook index

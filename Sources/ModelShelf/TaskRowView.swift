@@ -87,8 +87,10 @@ final class TaskRowView: SurfaceView {
   }
   required init?(coder: NSCoder) { fatalError() }
 
+  /// `verifyEstimate`: while copying, about how long the read-back after it
+  /// will take.
   func configure(
-    job: TransferJob, direction: String, active: Bool, finishing: Bool = false,
+    job: TransferJob, direction: String, active: Bool, finishing: Bool = false, verifyEstimate: Double? = nil,
     details: @escaping () -> Void, pauseOrResume: @escaping () -> Void,
     cancel: @escaping () -> Void, rename: @escaping () -> Void
   ) {
@@ -108,14 +110,21 @@ final class TaskRowView: SurfaceView {
     nameField.stringValue = job.package.name
     let origin = job.requestedBy.map { L(" · 来自 \($0)", " · from \($0)") } ?? ""
     nameField.toolTip = "\(job.package.name) · \(direction) · \(stateLabel)\(origin)"
+    // While verifying, how much of the copy has been read back and checked.
+    let checked = job.state == .verifying ? job.verifiedBytes : nil
     let copied =
       job.state == .completed
       ? bytesText(Int64(job.package.size))
-      : "\(bytesText(Int64(job.completedBytes))) / \(bytesText(Int64(job.package.size)))"
+      : checked.map { L("已校验 \(bytesText(Int64($0))) / \(bytesText(Int64(job.package.size)))", "checked \(bytesText(Int64($0))) / \(bytesText(Int64(job.package.size)))") }
+        ?? "\(bytesText(Int64(job.completedBytes))) / \(bytesText(Int64(job.package.size)))"
     let speed: String
     if job.state == .copying && job.rate > 0 {
       let seconds =
         Double(job.package.size - min(job.completedBytes, job.package.size)) / job.rate
+      speed = L("\(bytesText(Int64(job.rate)))/s · 剩余 \(durationText(seconds))", "\(bytesText(Int64(job.rate)))/s · \(durationText(seconds)) left")
+        + (verifyEstimate.map { L("，之后校验\(roughDuration($0))", ", then verifying for \(roughDuration($0))") } ?? "")
+    } else if let checked, job.rate > 0 {
+      let seconds = Double(job.package.size - min(checked, job.package.size)) / job.rate
       speed = L("\(bytesText(Int64(job.rate)))/s · 剩余 \(durationText(seconds))", "\(bytesText(Int64(job.rate)))/s · \(durationText(seconds)) left")
     } else if publicationUncertain {
       speed = publishing ? L("入库中", "Placing") : active || finishing ? L("核对中", "Checking") : L("结果待核对", "Result needs checking")
@@ -201,9 +210,10 @@ final class TaskRowView: SurfaceView {
     phases.color = accent
     phases.current = Self.stage(job)
     progress.color = accent
+    // Verification runs the bar again from the start.
     progress.fraction =
       job.state == .completed
-      ? 1 : Double(job.completedBytes) / Double(max(1, job.package.size))
+      ? 1 : Double(checked ?? job.completedBytes) / Double(max(1, job.package.size))
 
     let primaryTitle: String
     if publicationUncertain {

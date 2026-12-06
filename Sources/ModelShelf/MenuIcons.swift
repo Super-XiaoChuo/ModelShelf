@@ -105,6 +105,21 @@ enum MenuIcon {
       NSGraphicsContext.current?.compositingOperation = .sourceOver
       dot(4.4, 4.6, 1.75)
       dot(12, 4.6, 1.75)
+    case "verify":  // a shield with a tick: the copy is being read back and checked
+      let shield = NSBezierPath()
+      shield.move(to: NSPoint(x: 8, y: 14.8))
+      shield.line(to: NSPoint(x: 13.6, y: 12.6))
+      shield.line(to: NSPoint(x: 13.6, y: 8.2))
+      shield.curve(to: NSPoint(x: 8, y: 1.2), controlPoint1: NSPoint(x: 13.6, y: 4.8), controlPoint2: NSPoint(x: 11, y: 2.4))
+      shield.curve(to: NSPoint(x: 2.4, y: 8.2), controlPoint1: NSPoint(x: 5, y: 2.4), controlPoint2: NSPoint(x: 2.4, y: 4.8))
+      shield.line(to: NSPoint(x: 2.4, y: 12.6))
+      shield.close()
+      stroke(shield)
+      let tick = NSBezierPath()
+      tick.move(to: NSPoint(x: 5.3, y: 8.3))
+      tick.line(to: NSPoint(x: 7.3, y: 6.2))
+      tick.line(to: NSPoint(x: 10.8, y: 10.1))
+      stroke(tick, 1.3)
     default:
       break
     }

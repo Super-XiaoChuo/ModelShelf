@@ -163,7 +163,7 @@ final class SettingsView: FlippedView {
   private func signature() -> String {
     guard let model = main?.model else { return "" }
     return ([model.config.local?.path ?? "", model.root(1)?.id ?? "",
-      "\(model.config.strictRecheck ?? false)", "\(model.config.nasRecycle ?? false)", model.config.aiAccess ?? "",
+      "\(model.config.strictRecheck ?? false)", "\(model.config.fastMoves ?? false)", "\(model.config.nasRecycle ?? false)", model.config.aiAccess ?? "",
       model.config.nasCopies ?? "", model.config.updateChecks ?? ""] + model.remoteLocations.map { $0.id + $0.path })
       .joined(separator: "|")
   }
@@ -227,10 +227,15 @@ final class SettingsView: FlippedView {
     y += 44
 
     section(L("校验", "Verification"), &y)
+    let strict = model.config.strictRecheck ?? false
+    row(
+      L("快速搬运（不读回校验）", "Fast moves (no read-back)"),
+      tip: L("关闭时（默认）：每个文件写入后都从目标整份读回做 SHA-256 校验，全部通过才删除原文件；搬到 NAS 时校验和复制差不多一样久。开启后只核对大小和修改时间，校验几秒就完；但 NAS 写坏了而大小和时间没变时查不出来，原文件照样删除。开着“删除原文件前再完整校验一遍”时不起作用。", "Off (default): every file is read back from the destination in full and checked with SHA-256, and originals are deleted only when all pass; moving to the NAS, this takes about as long as the copy. On: only sizes and modification times are checked, which takes seconds; but a bad write on the NAS that keeps both is not found, and the originals are deleted anyway. Has no effect while \u{201C}Verify everything again before deleting originals\u{201D} is on."),
+      controls: [toggle(model.config.fastMoves ?? false, #selector(toggleFast(_:)), enabled: !strict, named: L("快速搬运（不读回校验）", "Fast moves (no read-back)"))], &y)
     row(
       L("删除原文件前再完整校验一遍", "Verify everything again before deleting originals"),
-      tip: L("无论是否开启：每个文件写入后都会从目标读回做 SHA-256 校验，全部通过后才删除原文件。开启后在删除前把两侧再各校验一遍，更慢。", "Either way, every file is read back from the destination and checked with SHA-256, and originals are deleted only when all pass. When on, both sides are hashed once more before deletion, which is slower."),
-      controls: [toggle(model.config.strictRecheck ?? false, #selector(toggleStrict(_:)), named: L("删除原文件前再完整校验一遍", "Verify everything again before deleting originals"))], &y)
+      tip: L("开启后在删除原文件前把两侧再各校验一遍，更慢。", "When on, both sides are hashed once more before the originals are deleted, which is slower."),
+      controls: [toggle(strict, #selector(toggleStrict(_:)), named: L("删除原文件前再完整校验一遍", "Verify everything again before deleting originals"))], &y)
     y += 12
 
     section(L("NAS 副本", "NAS copies"), &y)
@@ -428,6 +433,14 @@ final class SettingsView: FlippedView {
   @objc private func toggleStrict(_ sender: NSSwitch) {
     guard let main else { return }
     main.model.config.strictRecheck = sender.state == .on
+    do { try main.model.store.saveConfig(main.model.config) } catch {
+      main.alert(error.localizedDescription)
+    }
+    reload()
+  }
+  @objc private func toggleFast(_ sender: NSSwitch) {
+    guard let main else { return }
+    main.model.config.fastMoves = sender.state == .on
     do { try main.model.store.saveConfig(main.model.config) } catch {
       main.alert(error.localizedDescription)
     }

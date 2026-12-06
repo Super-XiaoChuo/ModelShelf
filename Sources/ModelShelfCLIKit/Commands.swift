@@ -31,7 +31,9 @@ enum Format {
   }
   static func quoted(_ path: String) -> String { "'" + path.replacingOccurrences(of: "'", with: "'\\''") + "'" }
   static func progress(_ job: JobInfo) -> String {
-    let percent = job.bytesTotal > 0 ? Int(Double(job.bytesDone) / Double(job.bytesTotal) * 100) : 0
+    // While verifying, how much of the copy has been read back and checked.
+    let done = job.verifiedBytes ?? job.bytesDone
+    let percent = job.bytesTotal > 0 ? Int(Double(done) / Double(job.bytesTotal) * 100) : 0
     var text = "\(job.model) · \(side(job.from)) → \(side(job.to)) · \(job.stateLabel) · \(percent)%"
     if job.bytesPerSecond > 0 { text += " · \(size(UInt64(job.bytesPerSecond)))/s" }
     return text

@@ -284,6 +284,12 @@ public struct TransferJob: Codable, Identifiable {
   // durable hashes and live source/target validation remain authoritative.
   public var currentMember: String? = nil
   public var currentMemberBytes: UInt64? = nil
+  /// While the copy is read back and checked: how much has been checked.
+  /// Display only, like the two above.
+  public var verifiedBytes: UInt64? = nil
+  /// false: a fast move; some files were confirmed only by size and
+  /// modification time after being written, not read back (nil: all were).
+  public var readBack: Bool? = nil
   public var created = Date(), updated = Date()
   public var incoming: String { ".modelshelf-incoming/\(id)" }
   public var payload: String { incoming + "/payload" }
@@ -361,6 +367,11 @@ public struct Configuration: Codable {
   /// source cleanup. Default (nil/false): confirm by size and modification
   /// time that nothing changed since the SHA-256 verification of this run.
   public var strictRecheck: Bool? = nil
+  /// true ("fast moves"): files just written are not read back; the check
+  /// only confirms their size and modification time (see TransferEngine.readBack).
+  /// Default (nil/false): every file is read back and hashed. Ignored with
+  /// strictRecheck.
+  public var fastMoves: Bool? = nil
   /// true: leave what the app deletes on the NAS in the share's recycle bin.
   /// Default (nil/false): also remove the recycled copies, so the space is freed.
   public var nasRecycle: Bool? = nil

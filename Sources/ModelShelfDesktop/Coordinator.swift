@@ -150,6 +150,21 @@ public final class Coordinator {
     let keys = InUseScanner.keys(of: package, device: device)
     return InUseScanner.users(of: package, device: device, in: InUseScanner.scan(keys))
   }
+  /// While a copy runs: about how long reading it back afterwards will take,
+  /// at the speed of the last read-back into the same library (else, for a
+  /// network share, at the copy's own speed). Nil for fast moves, which do
+  /// not read back.
+  public func verifyEstimate(for job: TransferJob) -> Double? {
+    guard job.state == .copying, (config.strictRecheck ?? false) || !(config.fastMoves ?? false) else { return nil }
+    let past = jobs.filter {
+      $0.state == .completed && $0.destination.id == job.destination.id && $0.readBack != false
+        && $0.verifySeconds > 1 && $0.package.size >= 1 << 30
+    }.max { $0.updated < $1.updated }
+    guard let past else {
+      return job.destination.isSMB && job.rate > 0 ? Double(job.package.size) / job.rate : nil
+    }
+    return Double(job.package.size) * past.verifySeconds / Double(past.package.size)
+  }
   /// `cooldown` skips the check when the last one is more recent than that.
   public func refreshUsage(cooldown: TimeInterval = 0) {
     guard !usageScanning, Date().timeIntervalSince(lastUsageScan) >= cooldown else { return }
@@ -660,10 +675,12 @@ public final class Coordinator {
     // Notify the UI of activation now without changing the durable queued state.
     onChange?()
     let strict = config.strictRecheck ?? false
+    let fast = config.fastMoves ?? false
     let keep = config.nasRecycle ?? false
     work.async {
       let engine = TransferEngine(store: self.store, smbFactory: self.smbFactory)
       engine.recheck = strict ? .full : .stamps
+      engine.readBack = strict || !fast
       engine.progress = { value in DispatchQueue.main.async { self.replace(value) } }
       let result = engine.run(job, control: c)
       if result.state == .completed || result.state == .cancelled {

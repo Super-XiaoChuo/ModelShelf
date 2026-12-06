@@ -226,6 +226,9 @@ public struct JobInfo: Codable, Equatable {
   public var placed: Bool
   public var bytesDone: UInt64
   public var bytesTotal: UInt64
+  /// While the copy is read back and checked: how much has been checked.
+  public var verifiedBytes: UInt64?
+  /// Copy speed, or read-back speed while verifying.
   public var bytesPerSecond: Double
   public var error: String?
   public var requestedBy: String?
@@ -236,8 +239,9 @@ public struct JobInfo: Codable, Equatable {
   public init(
     id: String, model: String, from: String, to: String, state: String, stateLabel: String,
     finished: Bool, succeeded: Bool, needsUser: Bool, placed: Bool, bytesDone: UInt64, bytesTotal: UInt64, bytesPerSecond: Double,
-    error: String?, requestedBy: String?, targetPath: String, created: Date, updated: Date
+    error: String?, requestedBy: String?, targetPath: String, created: Date, updated: Date, verifiedBytes: UInt64? = nil
   ) {
+    self.verifiedBytes = verifiedBytes
     self.id = id
     self.model = model
     self.from = from

@@ -49,6 +49,69 @@ final class FastRecheckTests: XCTestCase {
     let moved = try remote.openVerified().stamp("Model/weights.bin")
     XCTAssertTrue(p.members.first { $0.relative == "weights.bin" }!.stamp.modifiedWithinTolerance(moved))
   }
+  /// The read-back reports how far it is; the count is display only and is
+  /// gone once the task has moved on.
+  func testVerificationReportsProgress() throws {
+    let p = try package()
+    var seen = [UInt64]()
+    engine.progress = { job in
+      if job.state == .verifying, let checked = job.verifiedBytes { seen.append(checked) }
+    }
+    let done = engine.run(TransferJob(source: local, destination: remote, package: p))
+    XCTAssertEqual(done.state, .completed, done.error ?? "")
+    XCTAssertEqual(seen.first, 0)
+    XCTAssertEqual(seen.max(), p.size)
+    XCTAssertEqual(seen, seen.sorted())
+    XCTAssertNil(done.verifiedBytes)
+    XCTAssertNil(try store.jobs().first { $0.id == done.id }?.verifiedBytes)
+  }
+  /// Rewrites a staged file with other bytes of the same length; `keepTime`
+  /// puts its modification time back afterwards.
+  func corruptStaged(_ j: TransferJob, keepTime: Bool) throws {
+    let m = j.package.members.first { $0.relative == "weights.bin" }!
+    let path = join(remote.path, join(j.payload, m.relative))
+    var before = stat()
+    XCTAssertEqual(stat(path, &before), 0)
+    let fd = open(path, O_WRONLY)
+    _ = Data(repeating: 7, count: 4096).withUnsafeBytes { write(fd, $0.baseAddress, 4096) }
+    close(fd)
+    if keepTime {
+      var times = [before.st_atimespec, before.st_mtimespec]
+      XCTAssertEqual(utimensat(AT_FDCWD, path, &times, 0), 0)
+    }
+  }
+  /// Fast moves: what was written is confirmed by size and time only, so a
+  /// change that keeps both goes through. This is the trade-off the setting
+  /// names, and the task says that it was not read back.
+  func testFastMoveConfirmsOnlySizeAndTime() throws {
+    let p = try package()
+    engine.readBack = false
+    engine.hook = { event, j in if event == .beforeVerify { try self.corruptStaged(j, keepTime: true) } }
+    let done = engine.run(TransferJob(source: local, destination: remote, package: p))
+    XCTAssertEqual(done.state, .completed, done.error ?? "")
+    XCTAssertEqual(done.readBack, false)
+    XCTAssertEqual(try store.jobs().first { $0.id == done.id }?.readBack, false)
+  }
+  /// Fast moves still read back and hash a file whose size or time moved.
+  func testFastMoveStillHashesAFileThatChanged() throws {
+    let p = try package()
+    engine.readBack = false
+    engine.hook = { event, j in if event == .beforeVerify { try self.corruptStaged(j, keepTime: false) } }
+    let done = engine.run(TransferJob(source: local, destination: remote, package: p))
+    XCTAssertEqual(done.state, .failed)
+    XCTAssertTrue(done.error?.contains("SHA-256") == true, done.error ?? "")
+    XCTAssertTrue(try local.openVerified().exists("Model/weights.bin"))
+    XCTAssertFalse(try remote.openVerified().exists("Model"))
+  }
+  /// The default reads everything back: the same change is found.
+  func testDefaultReadBackFindsWhatFastMoveMisses() throws {
+    let p = try package()
+    engine.hook = { event, j in if event == .beforeVerify { try self.corruptStaged(j, keepTime: true) } }
+    let done = engine.run(TransferJob(source: local, destination: remote, package: p))
+    XCTAssertEqual(done.state, .failed)
+    XCTAssertNil(done.readBack)
+    XCTAssertTrue(try local.openVerified().exists("Model/weights.bin"))
+  }
   func testTargetRewrittenAfterVerificationStopsCleanup() throws {
     let p = try package()
     engine.hook = { event, job in

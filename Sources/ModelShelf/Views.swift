@@ -61,6 +61,13 @@ func durationText(_ seconds: Double) -> String {
   if s < 3600 { return L("\(s / 60) 分 \(String(format: "%02d", s % 60)) 秒", "\(s / 60)m \(String(format: "%02d", s % 60))s") }
   return L("\(s / 3600) 小时 \(String(format: "%02d", s % 3600 / 60)) 分", "\(s / 3600)h \(String(format: "%02d", s % 3600 / 60))m")
 }
+/// A rough length of time for an estimate: "约 20 分钟".
+func roughDuration(_ seconds: Double) -> String {
+  let minutes = Int((max(0, seconds) / 60).rounded(.up))
+  if minutes <= 1 { return L("约 1 分钟", "about a minute") }
+  if minutes < 60 { return L("约 \(minutes) 分钟", "about \(minutes) minutes") }
+  return L("约 \(minutes / 60) 小时 \(minutes % 60) 分", "about \(minutes / 60)h \(minutes % 60)m")
+}
 class FlippedView: NSView {
   override var isFlipped: Bool { true }
   override func setFrameSize(_ newSize: NSSize) {

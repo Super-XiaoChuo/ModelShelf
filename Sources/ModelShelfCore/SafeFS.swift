@@ -240,14 +240,15 @@ public final class SafeRoot {
     }
     try check(ms_sync(f), "同步 \(relative)")
   }
-  public func hash(_ relative: String, checkpoint: () throws -> Void = {}) throws -> String {
+  /// `read` is told the size of each piece as it is hashed, for progress.
+  public func hash(_ relative: String, checkpoint: () throws -> Void = {}, read: (Int) -> Void = { _ in }) throws -> String {
     let f = try file(relative)
     defer { close(f) }
     // Verification must read what the volume actually stores. Without this a
     // file that was just written is served from the local cache (measured on
     // a mounted SMB share: the read-back never reached the server).
     guard fcntl(f, F_NOCACHE, 1) == 0 else { throw ShelfError.posix("关闭读缓存 \(relative)", errno) }
-    return try streamHash(f, checkpoint: checkpoint)
+    return try streamHash(f, checkpoint: checkpoint, read: read)
   }
   public func removeOwnedTree(_ relative: String) throws {  // Only callers that validated the per-job ownership token may call this.
     let s = try stamp(relative)
@@ -279,7 +280,7 @@ func stampFD(_ fd: Int32) throws -> Stamp {
   guard ms_fstat(fd, &s) == 0 else { throw ShelfError.posix("文件描述符状态", errno) }
   return convert(s)
 }
-func streamHash(_ fd: Int32, checkpoint: () throws -> Void = {}) throws -> String {
+func streamHash(_ fd: Int32, checkpoint: () throws -> Void = {}, read: (Int) -> Void = { _ in }) throws -> String {
   // Reading runs ahead on its own thread while this thread hashes.
   let reader = ReadAhead(fd: fd, operation: "SHA-256 读取")
   defer { reader.close() }
@@ -289,6 +290,7 @@ func streamHash(_ fd: Int32, checkpoint: () throws -> Void = {}) throws -> Strin
     guard let (buffer, n) = try reader.next() else { break }
     hasher.update(bufferPointer: UnsafeRawBufferPointer(start: buffer, count: n))
     reader.recycle(buffer)
+    read(n)
   }
   return hasher.finalize().map { String(format: "%02x", $0) }.joined()
 }
