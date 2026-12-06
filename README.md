@@ -21,7 +21,7 @@ The models in these recordings are empty placeholder files.
 Finder copies files. ModelShelf moves models.
 
 - **It knows what a model is.** A Hugging Face–style folder (config, tokenizer, weights and subfolders) moves as one unit. Split GGUF files (`-00001-of-00003.gguf`) are grouped together. Folders that only sort your models (`image/`, `loras/`) are opened, and each model inside them is its own item.
-- **The original is deleted only after the copy has been verified.** Each file is read back from the destination and checked with SHA-256. Only then is the source removed.
+- **The original is deleted only after the copy has been verified.** Each file is read back from the destination and checked with SHA-256. Only then is the source removed. The window shows how far the read-back is and how long it has left; over Wi-Fi it takes about as long as the copy. If you prefer speed, Settings → Verification → Fast moves checks only sizes and modification times instead (off by default; a bad write that keeps both is then not found).
 - **It doesn't move a model that is in use.** If a running program has the model open, the move is refused. If a model looks like it has been loaded into memory (for example by a PyTorch or MLX program), you are warned first.
 - **Interrupted moves can be finished.** If the network drops or the Mac sleeps, the task stays in the list. You can resume it, retry it or cancel it. Nothing is overwritten or merged into a folder with the same name.
 
