@@ -159,8 +159,8 @@ final class ControlUnitTests: XCTestCase {
   private struct HookFixture {
     var base: String, mac: String, nas: String, index: AIIndex
   }
-  private func hookFixture(access: String = "fetch") throws -> HookFixture {
-    let base = FileManager.default.currentDirectoryPath + "/.test-data/hook/" + UUID().uuidString
+  private func hookFixture(access: String = "fetch", folder: String = "") throws -> HookFixture {
+    let base = FileManager.default.currentDirectoryPath + "/.test-data/hook/" + UUID().uuidString + folder
     let mac = PathKey.canonical(base + "/Mac Models"), nas = PathKey.canonical(base + "/nas")
     try FileManager.default.createDirectory(atPath: mac + "/image/local-one", withIntermediateDirectories: true)
     try FileManager.default.createDirectory(atPath: nas + "/video/ltx", withIntermediateDirectories: true)
@@ -198,6 +198,22 @@ final class ControlUnitTests: XCTestCase {
     XCTAssertEqual(embedded?["permissionDecision"] as? String, "deny")
     let relative = specific(Hook.preBash(bash("python gen.py ltx/model.safetensors", session: UUID().uuidString, cwd: f.mac + "/video"), index: f.index))
     XCTAssertEqual(relative?["permissionDecision"] as? String, "deny")
+  }
+
+  /// Only running `modelshelf` lets a command through, not the word in a path.
+  func testHookTellsItsOwnCommandFromAFolderName() throws {
+    for own in [
+      "modelshelf ensure '/m/video/ltx' --wait && python gen.py", "cd /m; modelshelf jobs",
+      "/Applications/ModelShelf.app/Contents/Helpers/modelshelf where x", "\"${CLAUDE_PLUGIN_ROOT}/bin/modelshelf\" hook pre-bash",
+    ] {
+      XCTAssertTrue(Hook.runsModelShelf(own), own)
+    }
+    for other in ["python gen.py --ckpt='/u/modelshelf-models/ltx/a.bin'", "ls /data/modelshelf/video", "cat '/u/ModelShelf Demo/x'"] {
+      XCTAssertFalse(Hook.runsModelShelf(other), other)
+    }
+    let f = try hookFixture(folder: "/modelshelf-library")
+    let output = specific(Hook.preBash(bash("cat '\(f.mac)/video/ltx/x'", session: UUID().uuidString), index: f.index))
+    XCTAssertEqual(output?["permissionDecision"] as? String, "deny", "A library inside a folder named modelshelf-… is still looked at")
   }
 
   func testHookExplainsOtherLocationsAndLowAccess() throws {

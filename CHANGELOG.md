@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The AI tool hook lets a command through unchecked only when it runs `modelshelf` itself. It used to skip any command with "modelshelf" anywhere in it, so a model library inside a folder named like `~/modelshelf-models` was never checked (and the tests failed in a clone placed in such a folder).
 - `docs/` keeps only the current documents (specification, acceptance, AI integration, development, updates and copies, install notes, original requirements). The records of earlier versions and the working notes were removed; they remain in the git history.
 - Books skin: a model being moved onto a shelf is shown as a 3D book (design 2, "leaning back").
   - Pressing a book tips it forward, top towards you; dragging lifts it out of its slot and carries it with a soft shadow.

@@ -36,12 +36,19 @@ enum Hook {
 
   // MARK: Before a command
 
+  /// Whether the command runs `modelshelf` itself: the word as a command, on
+  /// its own or at the end of a path, not inside a folder name such as
+  /// `~/modelshelf-models/…`.
+  static func runsModelShelf(_ command: String) -> Bool {
+    command.range(of: #"(^|[\s;&|(`'"])([^\s;&|()`'"]*/)?modelshelf(?=$|[\s;&|)`'"])"#, options: .regularExpression) != nil
+  }
+
   static func preBash(_ event: [String: Any], index: AIIndex) -> [String: Any]? {
     guard event["tool_name"] as? String == "Bash",
       let command = (event["tool_input"] as? [String: Any])?["command"] as? String, command.utf8.count < 256 * 1024
     else { return nil }
     // The fix itself (`modelshelf ensure … && python run.py`) must run.
-    if command.contains("modelshelf") { return nil }
+    if runsModelShelf(command) { return nil }
     let cwd = event["cwd"] as? String
     let memory = SessionMemory(event["session_id"] as? String)
     let finder = IndexFinder(index: index)
