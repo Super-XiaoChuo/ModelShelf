@@ -90,6 +90,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         approvals.present(approval, answer)
       }
       service.appPath = Bundle.main.bundlePath
+      if Bundle.main.bundlePath.hasSuffix(".app") {
+        DownloadMark.clear([CommandLineTool.helper, CommandLineTool.pluginMarketplace])
+      }
       service.cliPath = FileManager.default.isExecutableFile(atPath: CommandLineTool.helper) ? CommandLineTool.helper : nil
       coordinator.onLibraryChange = { [weak service] in service?.libraryChanged() }
       let server = ControlServer(state: state) { request, reply in service.handle(request, reply: reply) }
