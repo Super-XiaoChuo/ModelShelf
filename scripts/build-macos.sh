@@ -35,7 +35,7 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 <key>CFBundleName</key><string>ModelShelf</string>
 <key>CFBundleDisplayName</key><string>ModelShelf</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.10.2</string>
+<key>CFBundleShortVersionString</key><string>0.11.0</string>
 <key>CFBundleVersion</key><string>1</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSHighResolutionCapable</key><true/>
@@ -51,5 +51,6 @@ STAGING="$(mktemp -d "$PWD/.build/package-XXXXXX")"
 trap 'rm -rf "$STAGING"' EXIT
 ditto "$APP" "$STAGING/ModelShelf.app"
 cp docs/INSTALL.txt "$STAGING/INSTALL.txt"
-ditto -c -k --sequesterRsrc "$STAGING" dist/ModelShelf-0.10.2-arm64.zip
-shasum -a 256 dist/ModelShelf-0.10.2-arm64.zip > dist/SHA256SUMS.txt
+# No extended attributes: macOS adds its own to files made here, and users need none.
+ditto -c -k --norsrc --noextattr --noacl "$STAGING" dist/ModelShelf-0.11.0-arm64.zip
+shasum -a 256 dist/ModelShelf-0.11.0-arm64.zip > dist/SHA256SUMS.txt

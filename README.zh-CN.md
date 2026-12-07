@@ -45,7 +45,11 @@
 
 ## 安装
 
-暂时没有发布预编译的安装包，请自行构建：
+从[最新发布](https://github.com/Super-XiaoChuo/ModelShelf/releases/latest)下载 `ModelShelf-…-arm64.zip`，解压后把 `ModelShelf.app` 拖进“应用程序”。
+
+App 只有 ad-hoc 签名，没有经过苹果公证，所以第一次打开会被系统拦下。到 **系统设置 → 隐私与安全性**，在提到 ModelShelf 的那一行点 **仍要打开**，再确认一次，之后就能正常打开。
+
+也可以自己构建：
 
 ```sh
 git clone https://github.com/Super-XiaoChuo/ModelShelf.git
@@ -53,7 +57,7 @@ cd ModelShelf
 ./scripts/build-macos.sh        # 生成 dist/ModelShelf.app
 ```
 
-把 `dist/ModelShelf.app` 拖进“应用程序”。构建只有 ad-hoc 签名，没有公证；如果系统阻止首次打开，到 **系统设置 → 隐私与安全性** 点 **仍要打开**。
+再把 `dist/ModelShelf.app` 拖进“应用程序”。
 
 ## 使用
 

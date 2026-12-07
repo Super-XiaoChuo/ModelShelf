@@ -45,7 +45,11 @@ Finder copies files. ModelShelf moves models.
 
 ## Install
 
-Prebuilt downloads are not published yet. To build it yourself:
+Download `ModelShelf-…-arm64.zip` from the [latest release](https://github.com/Super-XiaoChuo/ModelShelf/releases/latest), unzip it and drag `ModelShelf.app` into Applications.
+
+The app has an ad-hoc signature and is not notarized, so macOS stops it the first time. Open **System Settings → Privacy & Security**, click **Open Anyway** next to the line about ModelShelf, and confirm. After that it opens normally.
+
+To build it yourself instead:
 
 ```sh
 git clone https://github.com/Super-XiaoChuo/ModelShelf.git
@@ -53,7 +57,7 @@ cd ModelShelf
 ./scripts/build-macos.sh        # builds dist/ModelShelf.app
 ```
 
-Copy `dist/ModelShelf.app` into Applications. The build has an ad-hoc signature and is not notarized. If macOS blocks the first launch, open **System Settings → Privacy & Security** and click **Open Anyway**.
+Then copy `dist/ModelShelf.app` into Applications.
 
 ## Use
 
@@ -83,7 +87,7 @@ To install:
    ```
 2. To use `modelshelf` in a terminal, click **Command-line tool → Install** (it adds a link in `~/.local/bin`). Other tools that support MCP can run `modelshelf mcp` as a stdio server.
 
-Choose what AI tools may do in **Settings → AI tools**: off, look only, bring back to the Mac (the default), or both ways. AI tools cannot delete models or change locations and settings. The commands and the design are described in [docs/AI_INTEGRATION.md](docs/AI_INTEGRATION.md) (in Chinese).
+Choose what AI tools may do in **Settings → AI tools**: off, look only, bring back to the Mac (the default), or both ways. AI tools cannot delete models or change locations and settings. The commands and the design are described in [docs/AI_INTEGRATION.md](docs/AI_INTEGRATION.md).
 
 ## What it doesn't do
 
@@ -110,7 +114,7 @@ python3 scripts/package-source.py   # source archive for the bundled LGPL librar
 
 Settings, the folder cache and task logs are kept in `~/Library/Application Support/ModelShelf/`. Inside your model folders, ModelShelf adds only two hidden working folders, `.modelshelf-incoming` and `.modelshelf-cleanup`. It never writes its records into a model.
 
-How it was built is recorded in the [changelog](CHANGELOG.md), the [project spec and scope](docs/PROJECT_SPEC.md) and the [acceptance checklist](docs/ACCEPTANCE.md) (all in Chinese).
+How it was built is recorded in the [changelog](CHANGELOG.md), the [project spec and scope](docs/PROJECT_SPEC.md) and the [acceptance checklist](docs/ACCEPTANCE.md).
 
 ## License
 

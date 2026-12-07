@@ -1,8 +1,8 @@
-ModelShelf 0.10.2 / Apple Silicon / macOS 14+
-Required acceptance A01–A23 has passed; for each item see docs/ACCEPTANCE.md in the source package.
+ModelShelf 0.11.0 / Apple Silicon / macOS 14+
+Required acceptance A01–A23 has passed; the engine items were run again on a real NAS for 0.11.0. For each item see docs/ACCEPTANCE.md in the source package.
 
 Shortest install and usage steps:
-1. Unzip ModelShelf-0.10.2-arm64.zip, drag ModelShelf.app into your own "Applications" folder, and double-click to open it.
+1. Unzip ModelShelf-0.11.0-arm64.zip, drag ModelShelf.app into your own "Applications" folder, and double-click to open it.
 2. On the left, choose the Mac model library. On the right, choose a folder that holds only models, in a NAS share already mounted by the system or on an external volume (do not choose the whole share directly, or the other files in the share will also appear on the shelf); first log in to smb://server/share in Finder with "Go → Connect to Server"; the system keeps the password.
 3. The NAS side can save several locations (for example folders on the SSD volume and on the HDD volume). Add and switch them in the "Locations" menu at the top right of the NAS panel or in the Settings window; models dragged to the NAS go to the location currently shown.
 4. Click "Files" on a card to check the complete package, then drag the whole card to the other side. The source is cleaned up only after per-file SHA-256 verification and after the complete target is published.
@@ -18,7 +18,7 @@ Known limits:
 
 Signing and dependencies:
 Signed ad-hoc, without Developer ID signing or notarization. If the system blocks opening, use only the "Open Anyway" option that the system offers for this app; do not turn off system protection globally.
-The app's Contents/Resources/ThirdParty contains libsmb2 COPYING, the full LGPL 2.1 text, the attribution notes and the locked source hashes. Please keep ModelShelf-0.10.2-source.zip of the same version.
+The app's Contents/Resources/ThirdParty contains libsmb2 COPYING, the full LGPL 2.1 text, the attribution notes and the locked source hashes. Please keep ModelShelf-0.11.0-source.zip of the same version.
 
 Shortest build inside the source package: in the ModelShelf folder run /bin/zsh scripts/build-macos.sh.
 The build first checks Vendor/libsmb2/SOURCE_LOCK.json and forbids network dependency resolution; for updating the lock and relinking after changing the library, see LICENSES.md.

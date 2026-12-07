@@ -114,7 +114,7 @@ This version does not cover Civitai.
    - names that are the same as the folder name come first. The folder name is chosen by the user; it is only used for sorting, is never sent, and is never used to build a repository name or to search.
    - `base_model` in the front matter is the upstream, not the model itself, and is not used to recognize the source.
 3. **Check**: request `GET /api/models/{repo}/revision/{commit}` one by one, at most 8. Only a 200 response whose `sha` equals the local commit counts as recognized; the returned `id` is used as the canonical repository name. Recognized results are cached; unrecognized models are not tried again for 30 days.
-   - **Without a download record** (added after 0.10.2): a repository the card names whose name equals the folder name (ignoring case) is asked for; the folder name only picks among names the card already gives and is never sent. It is accepted as the source (`how: "model-card"`) when every weight file here that the repository also has is the same size there (or has the same SHA-256), and at least one does. At most 2 such names per model.
+   - **Without a download record** (added in 0.11.0): a repository the card names whose name equals the folder name (ignoring case) is asked for; the folder name only picks among names the card already gives and is never sent. It is accepted as the source (`how: "model-card"`) when every weight file here that the repository also has is the same size there (or has the same SHA-256), and at least one does. At most 2 such names per model.
 4. **By hand and by AI**:
    - In the details window, "Set Source…" accepts a pasted `huggingface.co/<org>/<repo>` or `org/repo`.
    - AI tools can set it with the new op `set_source`, which needs the "Bring back" permission or higher.
@@ -290,7 +290,7 @@ Not accepted:
 
 - The review suggested dropping scheduled checks and keeping only "Check Now" (now "Check for Upgrades"): scheduled checks are the requirement itself, so they stay, off by default.
 - The review suggested dropping the AI's `set_source`: kept, but a source that does not match is marked "not verified" and gets no in-place update command, so even if the AI sets it wrong, another model's files are not mixed in.
-- The review suggested dropping guesses of newer versions by the same author: kept in 0.10.0, but only up to "Worth a look", and both the interface and the AI said it was guessed from the name. After 0.10.2 it was replaced by the generation check (2.3a), which reads the facts Hugging Face gives (task, licence, parameters, architecture, base model tags) instead of guessing from names alone.
+- The review suggested dropping guesses of newer versions by the same author: kept in 0.10.0, but only up to "Worth a look", and both the interface and the AI said it was guessed from the name. In 0.11.0 it was replaced by the generation check (2.3a), which reads the facts Hugging Face gives (task, licence, parameters, architecture, base model tags) instead of guessing from names alone.
 - The daily details of the usage record stay on this Mac (needed to compute the last 30/90 days) and are not given out through the interface.
 
 Known limits:
