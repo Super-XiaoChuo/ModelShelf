@@ -94,7 +94,11 @@ def packages(root):
     return {p['spec']['name']: p for p in value}
 
 def expected_layout(pkg):
-    """source relative path -> destination relative path for one package."""
+    """source relative path -> destination relative path for one package.
+    A model of one loose file stays a single file at the same path (since
+    0.7.9, `TransferJob.flat`); loose shards go into a folder of the model's name."""
+    if not pkg['spec']['directory'] and len(pkg['members']) == 1 and not pkg.get('directories'):
+        return {m['source']: m['source'] for m in pkg['members']}
     return {m['source']: os.path.join(pkg['spec']['name'], m['relative']) for m in pkg['members']}
 
 steps = []
