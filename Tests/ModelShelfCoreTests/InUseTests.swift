@@ -50,6 +50,35 @@ final class InUseTests: XCTestCase {
     }
     XCTAssertEqual(users, ["tail"])
   }
+  func testSimulatorSystemProgramsAreRecognised() {
+    let runtime = "/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 26.4.simruntime/Contents/Resources/RuntimeRoot"
+    XCTAssertTrue(InUseScanner.simulatorSystem(path: "/private/var/run/com.apple.security.cryptexd/mnt/iOS_23E244" + runtime + "/usr/libexec/logd"))
+    XCTAssertTrue(InUseScanner.simulatorSystem(path: runtime + "/System/Library/CoreServices/SpringBoard.app/SpringBoard"))
+    // An app installed in a simulator, the simulator's services on the Mac
+    // and ordinary programs are checked in full.
+    XCTAssertFalse(InUseScanner.simulatorSystem(path: "/Users/me/Library/Developer/CoreSimulator/Devices/0A1B2C3D-0000-4000-8000-000000000000/data/Containers/Bundle/Application/4E5F6A7B-0000-4000-8000-000000000000/Demo.app/Demo"))
+    XCTAssertFalse(InUseScanner.simulatorSystem(path: "/Library/Developer/PrivateFrameworks/CoreSimulator.framework/Versions/A/Resources/SimRenderingServices.simdeviceio/Contents/XPCServices/SimRenderServer.xpc/Contents/MacOS/SimRenderServer"))
+    XCTAssertFalse(InUseScanner.simulatorSystem(path: "/opt/homebrew/bin/python3.12"))
+    XCTAssertFalse(InUseScanner.simulatorSystem(path: ""))
+  }
+  func testSkippedMappingsStillCountOpenDescriptors() throws {
+    let (path, key) = try makeFile()
+    defer { unlink(path) }
+    var buffer = [CChar](repeating: 0, count: 4096)
+    XCTAssertGreaterThan(proc_pidpath(getpid(), &buffer, UInt32(buffer.count)), 0)
+    let own = String(cString: buffer)
+    let skipped: (String) -> Bool = { $0 == own }
+    let fd = open(path, O_RDONLY)
+    let map = mmap(nil, 32 * 1024, PROT_READ, MAP_PRIVATE, fd, 0)
+    XCTAssertNotEqual(map, MAP_FAILED)
+    // The descriptor is seen although the mappings are not walked.
+    XCTAssertFalse(InUseScanner.scanProcesses([key], includeSelf: true, mappingsSkipped: skipped)[key, default: []].isEmpty)
+    close(fd)
+    // Only the mapping is left: not seen for a skipped program, seen otherwise.
+    XCTAssertTrue(InUseScanner.scanProcesses([key], includeSelf: true, mappingsSkipped: skipped).isEmpty)
+    XCTAssertFalse(InUseScanner.scanProcesses([key], includeSelf: true)[key, default: []].isEmpty)
+    munmap(map, 32 * 1024)
+  }
   func testScanIsFast() throws {
     let (path, key) = try makeFile()
     defer { unlink(path) }

@@ -134,7 +134,15 @@ public final class Coordinator {
   /// Running programs that have an inference runtime loaded and hold a lot of
   /// memory, whether or not their models are in this library.
   public private(set) var runtimes = [ModelRuntime]()
-  private var usageScanning = false, lastUsageScan = Date.distantPast
+  private var usageScanning = false, lastUsageScan = Date.distantPast, lastUsageScanTook: TimeInterval = 0
+  /// How long after the start of the last check a routine one (asked for
+  /// with a cooldown) has to wait: the cooldown, or twenty times what the
+  /// last check took when that is longer. Routine checks then take at most a
+  /// twentieth of the time, however many programs are running. A check asked
+  /// for without a cooldown runs at once.
+  static func usageWait(cooldown: TimeInterval, lastTook: TimeInterval) -> TimeInterval {
+    cooldown > 0 ? max(cooldown, lastTook * 20) : 0
+  }
   /// Names of the programs using this package, from the last background scan.
   public func users(of package: ModelPackage) -> [String] {
     guard let device = usageDevices[package.rootID] else { return [] }
@@ -167,12 +175,16 @@ public final class Coordinator {
   }
   /// `cooldown` skips the check when the last one is more recent than that.
   public func refreshUsage(cooldown: TimeInterval = 0) {
-    guard !usageScanning, Date().timeIntervalSince(lastUsageScan) >= cooldown else { return }
+    guard !usageScanning,
+      Date().timeIntervalSince(lastUsageScan) >= Self.usageWait(cooldown: cooldown, lastTook: lastUsageScanTook)
+    else { return }
     usageScanning = true
     lastUsageScan = Date()
     let shown = [(config.local, localPackages), (config.remote, remotePackages)]
     let local = online[0] ? root(0) : nil, packages = localPackages
     scans.async {
+      // Timed from here: waiting behind other work on the queue is not the check's own length.
+      let began = Date()
       var devices = [String: UInt64](), keys = Set<FileKey>()
       for case let (root?, packages) in shown {
         guard let device = try? root.openVerified().stamp("").device else { continue }
@@ -207,8 +219,10 @@ public final class Coordinator {
           }
         }
       }
+      let took = Date().timeIntervalSince(began)
       DispatchQueue.main.async {
         self.usageScanning = false
+        self.lastUsageScanTook = took
         self.usageProcesses = detailed
         self.noteUse(found: found, devices: devices, loaded: loaded)
         guard found != self.usage || devices != self.usageDevices || loaded != self.loaded || runtimes != self.runtimes

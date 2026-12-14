@@ -26,6 +26,17 @@ public enum InUseScanner {
     "fileproviderd", "revisiond", "QuickLookSatellite", "quicklookd", "fseventsd",
   ]
   private static let regionPathInfo2: Int32 = 22  // PROC_PIDREGIONPATHINFO2: vnode-backed regions only
+  /// Whether the program at `path` is one of an iOS simulator's own system
+  /// programs (inside the simulator's runtime). A running simulator has about
+  /// 300 of them, and when the runtime has no shared library cache each maps
+  /// the system libraries file by file (about 2,900 mappings each was
+  /// measured): walking those took nearly all of a scan's time, minutes with
+  /// several simulators open. They work on the simulator's own files, so their
+  /// mappings are not walked; their open files are still looked at, and apps
+  /// installed in a simulator are checked in full.
+  static func simulatorSystem(path: String) -> Bool {
+    path.contains(".simruntime/Contents/Resources/RuntimeRoot/")
+  }
 
   /// For each wanted file that is in use: the names of the processes using it.
   public static func scan(_ wanted: Set<FileKey>, includeSelf: Bool = false) -> [FileKey: Set<String>] {
@@ -58,8 +69,16 @@ public enum InUseScanner {
   }
   /// Like `scan`, with the process ids.
   public static func scanProcesses(_ wanted: Set<FileKey>, includeSelf: Bool = false) -> [FileKey: Set<ProcessUse>] {
+    scanProcesses(wanted, includeSelf: includeSelf, mappingsSkipped: simulatorSystem)
+  }
+  /// `mappingsSkipped` says, from a program's path, that its memory mappings
+  /// need not be walked (see `simulatorSystem`).
+  static func scanProcesses(_ wanted: Set<FileKey>, includeSelf: Bool, mappingsSkipped: (String) -> Bool)
+    -> [FileKey: Set<ProcessUse>]
+  {
     guard !wanted.isEmpty else { return [:] }
     var found = [FileKey: Set<ProcessUse>]()
+    var pathBuffer = [CChar](repeating: 0, count: 4096)
     let count = proc_listallpids(nil, 0)
     guard count > 0 else { return [:] }
     var pids = [pid_t](repeating: 0, count: Int(count) + 64)
@@ -85,11 +104,13 @@ public enum InUseScanner {
         }
       }
       // File-backed memory mappings.
+      let pathLength = proc_pidpath(pid, &pathBuffer, UInt32(pathBuffer.count))
+      let walked = !mappingsSkipped(pathLength > 0 ? String(cString: pathBuffer) : "")
       var address: UInt64 = 0
       var region = proc_regionwithpathinfo()
       let regionSize = Int32(MemoryLayout<proc_regionwithpathinfo>.size)
       var guardCount = 0
-      while guardCount < 20_000,
+      while walked, guardCount < 20_000,
         proc_pidinfo(pid, regionPathInfo2, address, &region, regionSize) == regionSize
       {
         guardCount += 1

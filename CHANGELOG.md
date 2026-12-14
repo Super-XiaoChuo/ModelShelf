@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- With iOS simulators open, the app could keep most of a processor core busy all the time. The check of which programs use the models goes through every running program's memory mappings. A running simulator adds about 300 system programs, and when its runtime has no shared library cache each of them maps the system libraries file by file (about 2,900 mappings each was measured), so with several simulators open one check walked millions of mappings and, running in the background every five minutes, was not finished when the next was due. The mappings of a simulator's own system programs are no longer walked: they work on the simulator's files, not on a model library. Their open files are still looked at, and apps installed in a simulator are checked in full. Measured with one such simulator open: a check took 2.4 s before and 0.14 s after.
+- Routine checks of which programs use the models (the five-minute timer, opening the menu, pointing at a model, the status page) now leave at least twenty times their own length between them, so they take at most a twentieth of the time however many programs are running. The check before a move or a delete and the refresh button still run at once.
+
 ## 0.11.0 · 2026-12-07
 
 - First release published on GitHub: the install zip, the source archive and their SHA-256 sums are attached to the release. The README now points to it.
