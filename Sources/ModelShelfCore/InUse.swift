@@ -13,6 +13,22 @@ public struct FileKey: Hashable {
 public struct ProcessUse: Hashable {
   public let pid: Int32, name: String
 }
+/// What routine scans remember between runs: for each program, which wanted
+/// files its memory mappings held, and its address-space size at the time. A
+/// program whose address space has not changed size since is not walked
+/// again (mapping or unmapping a file changes the size). A mapping swapped
+/// for another of exactly the same size goes unseen until the remembered walk
+/// runs out (`lifetime`), so this is for the display only: the check before a
+/// move or a delete scans without it. Use from one queue.
+public final class MappingMemo {
+  struct Entry {
+    let started: UInt64, virtualSize: UInt64, hits: Set<FileKey>, walked: Date
+  }
+  var wanted = Set<FileKey>(), entries = [pid_t: Entry]()
+  /// A remembered walk is used for this long at most.
+  var lifetime: TimeInterval = 300
+  public init() {}
+}
 /// Finds which processes on this Mac currently hold given files, either
 /// through an open descriptor or a memory mapping (model runners usually map
 /// the weights and may close the descriptor afterwards).
@@ -68,17 +84,28 @@ public enum InUseScanner {
     return all.sorted { ($0.name, $0.pid) < ($1.name, $1.pid) }
   }
   /// Like `scan`, with the process ids.
-  public static func scanProcesses(_ wanted: Set<FileKey>, includeSelf: Bool = false) -> [FileKey: Set<ProcessUse>] {
-    scanProcesses(wanted, includeSelf: includeSelf, mappingsSkipped: simulatorSystem)
+  /// With a `memo` (routine scans only), programs whose address space has not
+  /// changed since the last scan are not walked again.
+  public static func scanProcesses(_ wanted: Set<FileKey>, includeSelf: Bool = false, memo: MappingMemo? = nil)
+    -> [FileKey: Set<ProcessUse>]
+  {
+    scanProcesses(wanted, includeSelf: includeSelf, memo: memo, mappingsSkipped: simulatorSystem)
   }
   /// `mappingsSkipped` says, from a program's path, that its memory mappings
   /// need not be walked (see `simulatorSystem`).
-  static func scanProcesses(_ wanted: Set<FileKey>, includeSelf: Bool, mappingsSkipped: (String) -> Bool)
-    -> [FileKey: Set<ProcessUse>]
-  {
+  static func scanProcesses(
+    _ wanted: Set<FileKey>, includeSelf: Bool, memo: MappingMemo? = nil, mappingsSkipped: (String) -> Bool
+  ) -> [FileKey: Set<ProcessUse>] {
     guard !wanted.isEmpty else { return [:] }
     var found = [FileKey: Set<ProcessUse>]()
     var pathBuffer = [CChar](repeating: 0, count: 4096)
+    // What was remembered answers for the same files only.
+    if let memo, memo.wanted != wanted {
+      memo.wanted = wanted
+      memo.entries.removeAll()
+    }
+    var remembered = [pid_t: MappingMemo.Entry]()
+    let now = Date()
     let count = proc_listallpids(nil, 0)
     guard count > 0 else { return [:] }
     var pids = [pid_t](repeating: 0, count: Int(count) + 64)
@@ -105,21 +132,44 @@ public enum InUseScanner {
       }
       // File-backed memory mappings.
       let pathLength = proc_pidpath(pid, &pathBuffer, UInt32(pathBuffer.count))
-      let walked = !mappingsSkipped(pathLength > 0 ? String(cString: pathBuffer) : "")
-      var address: UInt64 = 0
-      var region = proc_regionwithpathinfo()
-      let regionSize = Int32(MemoryLayout<proc_regionwithpathinfo>.size)
-      var guardCount = 0
-      while walked, guardCount < 20_000,
-        proc_pidinfo(pid, regionPathInfo2, address, &region, regionSize) == regionSize
-      {
-        guardCount += 1
-        let stat = region.prp_vip.vip_vi.vi_stat
-        let key = FileKey(device: UInt64(stat.vst_dev), inode: stat.vst_ino)
-        if wanted.contains(key) { hits.insert(key) }
-        let next = region.prp_prinfo.pri_address &+ region.prp_prinfo.pri_size
-        if next <= address { break }
-        address = next
+      if !mappingsSkipped(pathLength > 0 ? String(cString: pathBuffer) : "") {
+        // Read before the walk: a change during it then shows at the next scan.
+        var signature: (started: UInt64, virtualSize: UInt64)?
+        if memo != nil {
+          var all = proc_taskallinfo()
+          let size = Int32(MemoryLayout<proc_taskallinfo>.size)
+          if proc_pidinfo(pid, PROC_PIDTASKALLINFO, 0, &all, size) == size {
+            signature = (all.pbsd.pbi_start_tvsec &* 1_000_000 &+ all.pbsd.pbi_start_tvusec, all.ptinfo.pti_virtual_size)
+          }
+        }
+        if let memo, let signature, let old = memo.entries[pid], old.started == signature.started,
+          old.virtualSize == signature.virtualSize, now.timeIntervalSince(old.walked) < memo.lifetime
+        {
+          hits.formUnion(old.hits)
+          remembered[pid] = old
+        } else {
+          var mapped = Set<FileKey>()
+          var address: UInt64 = 0
+          var region = proc_regionwithpathinfo()
+          let regionSize = Int32(MemoryLayout<proc_regionwithpathinfo>.size)
+          var guardCount = 0
+          while guardCount < 20_000,
+            proc_pidinfo(pid, regionPathInfo2, address, &region, regionSize) == regionSize
+          {
+            guardCount += 1
+            let stat = region.prp_vip.vip_vi.vi_stat
+            let key = FileKey(device: UInt64(stat.vst_dev), inode: stat.vst_ino)
+            if wanted.contains(key) { mapped.insert(key) }
+            let next = region.prp_prinfo.pri_address &+ region.prp_prinfo.pri_size
+            if next <= address { break }
+            address = next
+          }
+          hits.formUnion(mapped)
+          if let signature {
+            remembered[pid] = MappingMemo.Entry(
+              started: signature.started, virtualSize: signature.virtualSize, hits: mapped, walked: now)
+          }
+        }
       }
       guard !hits.isEmpty else { continue }
       var nameBuffer = [CChar](repeating: 0, count: 256)
@@ -132,6 +182,7 @@ public enum InUseScanner {
         found[key, default: []].insert(ProcessUse(pid: pid, name: shown))
       }
     }
+    memo?.entries = remembered
     return found
   }
   /// Process names using any member of the package, sorted (`device`: see `keys`).

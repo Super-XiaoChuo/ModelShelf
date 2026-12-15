@@ -79,6 +79,48 @@ final class InUseTests: XCTestCase {
     XCTAssertFalse(InUseScanner.scanProcesses([key], includeSelf: true)[key, default: []].isEmpty)
     munmap(map, 32 * 1024)
   }
+  func testRememberedWalkSeesAMappingComeAndGo() throws {
+    let (path, key) = try makeFile()
+    defer { unlink(path) }
+    let memo = MappingMemo()
+    XCTAssertTrue(InUseScanner.scanProcesses([key], includeSelf: true, memo: memo).isEmpty)
+    let fd = open(path, O_RDONLY)
+    let map = mmap(nil, 32 * 1024, PROT_READ, MAP_PRIVATE, fd, 0)
+    XCTAssertNotEqual(map, MAP_FAILED)
+    close(fd)
+    // The address space grew by the mapping: walked again, and found.
+    XCTAssertFalse(InUseScanner.scanProcesses([key], includeSelf: true, memo: memo)[key, default: []].isEmpty)
+    munmap(map, 32 * 1024)
+    XCTAssertTrue(InUseScanner.scanProcesses([key], includeSelf: true, memo: memo).isEmpty)
+  }
+  func testUnchangedProgramIsNotWalkedAgain() throws {
+    let (path, key) = try makeFile()
+    defer { unlink(path) }
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/bin/sleep")
+    process.arguments = ["30"]
+    try process.run()
+    defer { process.terminate() }
+    usleep(300_000)
+    let pid = process.processIdentifier
+    let memo = MappingMemo()
+    _ = InUseScanner.scanProcesses([key], memo: memo)
+    let first = try XCTUnwrap(memo.entries[pid]).walked
+    usleep(20_000)
+    _ = InUseScanner.scanProcesses([key], memo: memo)
+    // Still the first walk: the sleeping program was not gone through again.
+    XCTAssertEqual(memo.entries[pid]?.walked, first)
+    // Past its lifetime it is walked anew.
+    memo.lifetime = 0
+    _ = InUseScanner.scanProcesses([key], memo: memo)
+    let second = try XCTUnwrap(memo.entries[pid]).walked
+    XCTAssertGreaterThan(second, first)
+    // So it is when the scan asks about other files.
+    memo.lifetime = 300
+    usleep(20_000)
+    _ = InUseScanner.scanProcesses([key, FileKey(device: key.device, inode: key.inode &+ 1)], memo: memo)
+    XCTAssertGreaterThan(try XCTUnwrap(memo.entries[pid]).walked, second)
+  }
   func testScanIsFast() throws {
     let (path, key) = try makeFile()
     defer { unlink(path) }
@@ -87,6 +129,11 @@ final class InUseTests: XCTestCase {
     let seconds = Date().timeIntervalSince(start)
     print("in-use scan of all processes: \(String(format: "%.3f", seconds)) s")
     XCTAssertLessThan(seconds, 3)
+    let memo = MappingMemo()
+    _ = InUseScanner.scanProcesses([key], memo: memo)
+    let again = Date()
+    _ = InUseScanner.scanProcesses([key], memo: memo)
+    print("the same with remembered walks: \(String(format: "%.3f", Date().timeIntervalSince(again))) s")
   }
 }
 

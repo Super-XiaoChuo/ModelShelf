@@ -135,6 +135,8 @@ public final class Coordinator {
   /// memory, whether or not their models are in this library.
   public private(set) var runtimes = [ModelRuntime]()
   private var usageScanning = false, lastUsageScan = Date.distantPast, lastUsageScanTook: TimeInterval = 0
+  /// For the routine scans only, and only on `scans` (see `MappingMemo`).
+  private let usageMemo = MappingMemo()
   /// How long after the start of the last check a routine one (asked for
   /// with a cooldown) has to wait: the cooldown, or twenty times what the
   /// last check took when that is longer. Routine checks then take at most a
@@ -191,7 +193,7 @@ public final class Coordinator {
         devices[root.id] = device
         for package in packages { keys.formUnion(InUseScanner.keys(of: package, device: device)) }
       }
-      let detailed = InUseScanner.scanProcesses(keys)
+      let detailed = InUseScanner.scanProcesses(keys, memo: self.usageMemo)
       let found = detailed.mapValues { Set($0.map(\.name)) }
       var loaded = [String: [ModelRuntime]]()
       let runtimes = RuntimeScanner.scan().sorted { $0.footprint > $1.footprint }

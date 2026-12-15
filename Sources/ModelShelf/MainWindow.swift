@@ -138,6 +138,8 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
     for view in [taskHeading, taskCount, taskHint, clearButton] as [NSView] { rootView.addSubview(view) }
     NotificationCenter.default.addObserver(
       self, selector: #selector(layout), name: NSWindow.didResizeNotification, object: window)
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(visibilityChanged), name: NSWindow.didChangeOcclusionStateNotification, object: window)
     // A share that is mounted or unmounted while the app is open shows up
     // right away instead of at the next manual refresh.
     for name in [NSWorkspace.didMountNotification, NSWorkspace.didUnmountNotification] {
@@ -187,19 +189,30 @@ final class MainWindow: NSWindowController, NSSearchFieldDelegate {
       statsButton.title = title
       if abs(statsButton.fittingWidth - old) > 0.5 { layout() }
     }
-    if !dashboard.isHidden {
+    if dashboardSeen {
       // While the status page is up, keep the list of running programs current.
       model.refreshUsage(cooldown: 10)
       dashboard.needsDisplay = true
     }
   }
+  /// The status page is up and can be seen: the window is not covered,
+  /// minimised, on another desktop or behind a sleeping display. Only then is
+  /// the page kept current (it also comes up by itself when the app is left
+  /// alone, and then stays up for as long as nobody touches the app).
+  private var dashboardSeen: Bool {
+    !dashboard.isHidden && window?.occlusionState.contains(.visible) == true
+  }
+  @objc private func visibilityChanged() {
+    StatsHub.shared.detail = dashboardSeen
+    if dashboardSeen { statsChanged() }
+  }
   func showDashboard() {
     guard dashboard.isHidden else { return }
-    StatsHub.shared.detail = true
     model.refreshUsage()
     dashboard.frame = rootView.bounds
     dashboard.alphaValue = 0
     dashboard.isHidden = false
+    StatsHub.shared.detail = dashboardSeen
     dashboard.needsDisplay = true
     window?.makeFirstResponder(dashboard)
     NSAnimationContext.runAnimationGroup { context in
